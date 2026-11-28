@@ -31,6 +31,7 @@ def test_inline_javascript_is_found(markup):
     '<a href="https://example.test/javascript:">Docs</a>',
     '<script type="text/template"><p>{{ row }}</p></script>',
     '<script type="text/javascript; charset=utf-8">start()</script>',
+    '{# <script>start()</script> #}',
 ])
 def test_external_scripts_and_data_are_fine(markup):
     assert not template_has_inline_code(f"<div>{markup}</div>")
@@ -40,14 +41,14 @@ TRUSTED_TYPES = "require-trusted-types-for 'script'; trusted-types docsight"
 
 
 def _module(tmp_path, name, template, script=False, template_name="tab.html", script_name="main.js", **info):
-    path = tmp_path / name / "templates"
-    path.mkdir(parents=True)
-    (path / template_name).write_text(template, encoding="utf-8")
+    path = tmp_path / name / "templates" / template_name
+    path.parent.mkdir(parents=True)
+    path.write_text(template, encoding="utf-8")
     (tmp_path / name / "static" / "lib.js").mkdir(parents=True)  # a directory, not a script
     if script:
         (tmp_path / name / "static" / script_name).write_text("start()", encoding="utf-8")
     return SimpleNamespace(id=f"community.{name}", path=str(tmp_path / name), builtin=False, enabled=True,
-                           error=None, contributes={"tab": f"templates/{template_name}"}, **info)
+                           error=None, **info)
 
 
 def test_only_enabled_community_modules_with_inline_code_count(tmp_path):
@@ -72,7 +73,7 @@ def test_modules_running_undeclared_javascript_keep_trusted_types_report_only(tm
     entry = _module(tmp_path, "entry", "<p>x</p>", script=True, script_name="app.mjs", trusted_types=False)
     jinja = _module(tmp_path, "jinja", "<a onclick='x()'>x</a>", template_name="tab.jinja", trusted_types=False)
     route = _module(tmp_path, "route", '<script src="/community/route/app"></script>', trusted_types=False)
-    text = _module(tmp_path, "text", "<a onclick='x()'>x</a>", template_name="view.txt", trusted_types=False)
+    text = _module(tmp_path, "text", "<a onclick='x()'>x</a>", template_name="partials/row.txt", trusted_types=False)
 
     found = modules_without_trusted_types([script, inline, declared, markup, entry, jinja, route, text])
     assert found == ("community.script", "community.inline", "community.entry", "community.jinja",
