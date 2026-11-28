@@ -9,10 +9,10 @@ policy relaxes that rule and Doctor names the module. A module declares
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from bs4 import BeautifulSoup
+from jinja2 import Environment, TemplateSyntaxError
 
 # Script types the browser runs or checks like inline code (HTML Standard); any other type,
 # parameters included, is an inert data block.
@@ -21,9 +21,9 @@ SCRIPT_TYPES = {"", "module", "importmap", "speculationrules", "text/javascript"
                 "text/livescript", "text/x-ecmascript", "text/x-javascript",
                 *(f"text/javascript1.{n}" for n in range(6))}
 URL_ATTRIBUTES = {"href", "src", "action", "formaction"}
-PAGE_SUFFIXES = {".html", ".htm"}
+PAGE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
 SCRIPT_SUFFIXES = {".js", ".mjs"}
-JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
+JINJA = Environment()
 
 
 def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
@@ -31,9 +31,18 @@ def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
 
 
 def _templates(module_path: str | Path) -> list[Path]:
-    """Everything Jinja can render from templates/, whatever its name, and HTML pages anywhere."""
+    """Everything Jinja can render from templates/, whatever its name, and template files anywhere."""
     rendered = {p for p in (Path(module_path) / "templates").rglob("*") if p.is_file()}
     return sorted(rendered.union(_files(module_path, PAGE_SUFFIXES)))
+
+
+def _rendered_markup(text: str) -> str:
+    """The markup Jinja emits: comments and tags dropped, raw blocks kept, each {{ value }} as x."""
+    try:
+        return "".join(value if kind == "data" else "x" if kind == "variable_end" else ""
+                       for _, kind, value in JINJA.lex(text))
+    except TemplateSyntaxError:
+        return text
 
 
 def template_has_inline_code(text: str, external: bool = False) -> bool:
@@ -41,7 +50,7 @@ def template_has_inline_code(text: str, external: bool = False) -> bool:
 
     With external=True a <script src> counts too, since it may come from a module route.
     """
-    for tag in BeautifulSoup(JINJA_COMMENT.sub("", text), "html.parser").find_all(True):
+    for tag in BeautifulSoup(_rendered_markup(text), "html.parser").find_all(True):
         if tag.name == "script" and (external or not tag.get("src")):
             if str(tag.get("type", "")).strip().lower() in SCRIPT_TYPES:
                 return True
