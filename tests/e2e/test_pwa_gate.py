@@ -134,6 +134,12 @@ def test_static_js_and_css_requests_include_app_version(page, live_server):
     )
 
     assert offenders == []
+    # A module update without a DOCSight update must not leave the cached main.js and style.css in place.
+    module_assets = page.evaluate(r"""() => Array.from(document.querySelectorAll('script[src*="/main.js"], link[href*="/style.css"]'))
+        .map((el) => new URL(el.getAttribute('src') || el.getAttribute('href'), window.location.origin))
+        .filter((url) => url.pathname.startsWith('/modules/'))
+        .map((url) => url.searchParams.get('m'))""")
+    assert module_assets and all(module_assets)
 
 
 @pytest.mark.allow_browser_errors("offline, the signal API fetch fails on purpose; the hero chart logs the handled failure")
