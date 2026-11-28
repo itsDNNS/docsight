@@ -15,7 +15,7 @@ from . import web, web_auth
 from .base_path import configure_base_path
 from .config import reset_module_config_schema
 from .i18n import reset_module_translations
-from .module_inline_code import modules_with_inline_code
+from .module_inline_code import modules_with_inline_code, modules_without_trusted_types
 from .module_loader import ModuleLoader
 from .version import get_app_version
 from .registration import (
@@ -159,14 +159,18 @@ def create_app(
     configure_base_path(app, env)
     apply_reverse_proxy(app, env)
     fingerprint = manifest_fingerprint(canonical_manifest(app, loader))
-    inline_modules = modules_with_inline_code(getattr(loader, "get_modules", tuple)())
-    app.extensions["docsight_inline_script_modules"] = inline_modules
-    if inline_modules:
-        LOG.warning(
-            "Inline scripts stay allowed for community modules that need them: %s. "
-            "Update these modules so DOCSight can block inline scripts.",
-            ", ".join(inline_modules),
-        )
+    modules = getattr(loader, "get_modules", tuple)()
+    for key, found, warning in (
+        ("docsight_inline_script_modules", modules_with_inline_code(modules),
+         "Inline scripts stay allowed for community modules that need them: %s. "
+         "Update these modules so DOCSight can block inline scripts."),
+        ("docsight_trusted_types_report_only_modules", modules_without_trusted_types(modules),
+         "Trusted Types stay report-only for community modules that do not declare them: %s. "
+         "Update these modules so DOCSight can enforce Trusted Types."),
+    ):
+        app.extensions[key] = found
+        if found:
+            LOG.warning(warning, ", ".join(found))
     app.extensions["docsight_registration_fingerprint"] = fingerprint
     LOG.info("registration manifest sha256=%s", fingerprint)
     return app

@@ -57,6 +57,7 @@ class ModuleInfo:
     theme_data: dict[str, object] | None = None
     has_css: bool = False
     has_js: bool = False
+    trusted_types: bool = False
 
 
 def validate_manifest(
@@ -87,6 +88,7 @@ def validate_manifest(
         config_private=raw.get("configPrivate", []),
         menu={**{"order": 999}, **raw.get("menu", {})},
         hints=raw.get("hints", {}),
+        trusted_types=raw.get("trustedTypes", False),
     )
 
 

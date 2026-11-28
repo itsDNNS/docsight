@@ -2,8 +2,9 @@
    passes through docsightHTML(); the markup is built by DOCSight's own scripts,
    which escape outside values with escapeHtml before this point. Script URLs
    (the service worker) pass through docsightScriptURL() and must stay on this
-   origin. The CSP names only this policy, so the browser reports anything that
-   reaches a sink any other way. Loaded first, before every script that writes HTML. */
+   origin. The CSP names only this policy, so the browser blocks anything that
+   reaches a sink any other way (it only reports it while an enabled community
+   module has not declared Trusted Types). Loaded first, before every script that writes HTML. */
 (function () {
     'use strict';
     function sameOrigin(url) {

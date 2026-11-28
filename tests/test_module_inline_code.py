@@ -1,4 +1,4 @@
-"""Inline JavaScript in community modules decides whether the CSP allows inline scripts."""
+"""Community modules decide whether the CSP allows inline scripts and enforces Trusted Types."""
 
 import json
 from types import SimpleNamespace
@@ -6,7 +6,9 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 
-from app.module_inline_code import module_has_inline_code, modules_with_inline_code, template_has_inline_code
+from app.module_inline_code import (
+    module_has_inline_code, modules_with_inline_code, modules_without_trusted_types, template_has_inline_code,
+)
 from app.web import add_security_headers
 
 
@@ -31,10 +33,16 @@ def test_external_scripts_and_data_are_fine(markup):
     assert not template_has_inline_code(f"<div>{markup}</div>")
 
 
-def _module(tmp_path, name, template, **info):
+TRUSTED_TYPES = "require-trusted-types-for 'script'; trusted-types docsight"
+
+
+def _module(tmp_path, name, template, script=False, **info):
     path = tmp_path / name / "templates"
     path.mkdir(parents=True)
     (path / "tab.html").write_text(template, encoding="utf-8")
+    if script:
+        (tmp_path / name / "static").mkdir()
+        (tmp_path / name / "static" / "main.js").write_text("start()", encoding="utf-8")
     return SimpleNamespace(id=f"community.{name}", path=str(tmp_path / name),
                            builtin=False, enabled=True, error=None, **info)
 
@@ -53,9 +61,19 @@ def test_only_enabled_community_modules_with_inline_code_count(tmp_path):
     assert modules_with_inline_code([inline, clean, disabled, broken, builtin]) == ("community.old",)
 
 
-def _headers(inline_modules):
+def test_modules_running_undeclared_javascript_keep_trusted_types_report_only(tmp_path):
+    script = _module(tmp_path, "script", "<p>x</p>", script=True, trusted_types=False)
+    inline = _module(tmp_path, "inline", "<button onclick='x()'>x</button>", trusted_types=False)
+    declared = _module(tmp_path, "declared", "<script>x()</script>", script=True, trusted_types=True)
+    markup = _module(tmp_path, "markup", "<p>x</p>", trusted_types=False)
+
+    assert modules_without_trusted_types([script, inline, declared, markup]) == ("community.script", "community.inline")
+
+
+def _headers(inline_modules, report_only=()):
     app = Flask(__name__)
     app.extensions["docsight_inline_script_modules"] = inline_modules
+    app.extensions["docsight_trusted_types_report_only_modules"] = report_only
     with app.test_request_context("/"):
         return add_security_headers(app.response_class("ok")).headers
 
@@ -68,49 +86,68 @@ def test_scripts_are_strict_unless_a_module_needs_inline_code():
     assert "script-src 'self' 'unsafe-inline';" in bridged["Content-Security-Policy"]
 
 
-def test_trusted_types_are_reported_for_the_one_policy():
-    report_only = _headers(())["Content-Security-Policy-Report-Only"]
-    assert report_only == "require-trusted-types-for 'script'; trusted-types docsight"
+def test_trusted_types_are_enforced_unless_a_module_has_not_declared_them():
+    enforced = _headers(())
+    assert enforced["Content-Security-Policy"].endswith(f"; {TRUSTED_TYPES}")
+    assert "Content-Security-Policy-Report-Only" not in enforced
+    relaxed = _headers((), ("community.old",))
+    assert TRUSTED_TYPES not in relaxed["Content-Security-Policy"]
+    assert relaxed["Content-Security-Policy-Report-Only"] == TRUSTED_TYPES
 
 
-def test_doctor_names_enabled_modules_with_inline_code(tmp_path, monkeypatch):
+def _manifest(path, module_id, **fields):
+    (path / "manifest.json").write_text(json.dumps({"id": module_id, **fields}), encoding="utf-8")
+
+
+def test_doctor_names_enabled_modules_that_relax_the_csp(tmp_path, monkeypatch):
     from app.doctor import build_report
 
     modules = tmp_path / "modules"
-    for name, template in (("old", "<script>x()</script>"), ("new", "<p>x</p>"), ("off", "<script>x()</script>")):
-        _module(modules, name, template)
-        (modules / name / "manifest.json").write_text(json.dumps({"id": f"community.{name}"}), encoding="utf-8")
+    for name, template, script, declared in (
+        ("old", "<script>x()</script>", False, False), ("new", "<p>x</p>", False, False),
+        ("off", "<script>x()</script>", False, False), ("script", "<p>x</p>", True, False),
+        ("declared", "<p>x</p>", True, True),
+    ):
+        _module(modules, name, template, script=script)
+        _manifest(modules / name, f"community.{name}", trustedTypes=declared)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     (data_dir / "config.json").write_text(json.dumps({"disabled_modules": "community.off"}), encoding="utf-8")
     monkeypatch.setenv("MODULES_DIR", str(modules))
 
-    check = next(c for c in build_report(data_dir=str(data_dir))["checks"] if c["id"] == "modules.inline_scripts")
-    assert check["status"] == "warn"
-    assert check["details"]["modules"] == ["community.old"]
+    def checks():
+        return {c["id"]: c for c in build_report(data_dir=str(data_dir))["checks"] if c["id"].startswith("modules.")}
+
+    found = checks()
+    assert found["modules.inline_scripts"]["status"] == found["modules.trusted_types"]["status"] == "warn"
+    assert found["modules.inline_scripts"]["details"]["modules"] == ["community.old"]
+    assert found["modules.trusted_types"]["details"]["modules"] == ["community.old", "community.script"]
 
     (modules / "old" / "templates" / "tab.html").write_text("<p>x</p>", encoding="utf-8")
-    check = next(c for c in build_report(data_dir=str(data_dir))["checks"] if c["id"] == "modules.inline_scripts")
-    assert check["status"] == "pass"
+    _manifest(modules / "script", "community.script", trustedTypes=True)
+    found = checks()
+    assert found["modules.inline_scripts"]["status"] == found["modules.trusted_types"]["status"] == "pass"
 
 
-@pytest.mark.parametrize(("tab", "strict"), [
-    ('<div id="old-tab"><button onclick="refresh()">Refresh</button></div>', False),
-    ('<div id="new-tab"><button id="refresh">Refresh</button></div>', True),
+OLD_TAB = '<div id="old-tab"><button onclick="refresh()">Refresh</button></div>'
+NEW_TAB = '<div id="new-tab"><button id="refresh">Refresh</button></div>'
+
+
+@pytest.mark.parametrize(("tab", "script", "declared", "strict", "enforced"), [
+    (OLD_TAB, False, False, False, False),
+    (NEW_TAB, False, False, True, True),
+    (NEW_TAB, True, False, True, False),
+    (NEW_TAB, True, True, True, True),
 ])
-def test_the_app_keeps_inline_scripts_only_for_a_module_that_needs_them(tmp_path, tab, strict):
+def test_the_app_relaxes_the_csp_only_for_a_module_that_needs_it(tmp_path, tab, script, declared, strict, enforced):
     from app.app_factory import create_app, default_module_loader_factory
     from app.config import ConfigManager
 
-    module_dir = tmp_path / "modules" / "legacy"
-    (module_dir / "templates").mkdir(parents=True)
-    (module_dir / "templates" / "tab.html").write_text(tab, encoding="utf-8")
-    (module_dir / "manifest.json").write_text(json.dumps({
-        "id": "community.legacy", "name": "Legacy", "description": "Legacy tab",
-        "version": "1.0.0", "author": "Test", "minAppVersion": "2026.2", "type": "integration",
-        "contributes": {"tab": "templates/tab.html"},
-        "menu": {"label_key": "community.legacy.title", "icon": "puzzle", "order": 90},
-    }), encoding="utf-8")
+    _module(tmp_path / "modules", "legacy", tab, script=script)
+    _manifest(tmp_path / "modules" / "legacy", "community.legacy",
+              name="Legacy", description="Legacy tab", version="1.0.0", author="Test", minAppVersion="2026.2",
+              type="integration", contributes={"tab": "templates/tab.html"}, trustedTypes=declared,
+              menu={"label_key": "community.legacy.title", "icon": "puzzle", "order": 90})
     manager = ConfigManager(str(tmp_path / "data"))
     app = create_app(
         config_manager=manager, storage=None, environ={}, testing=True,
@@ -120,3 +157,4 @@ def test_the_app_keeps_inline_scripts_only_for_a_module_that_needs_them(tmp_path
     assert app.extensions["docsight_inline_script_modules"] == (() if strict else ("community.legacy",))
     csp = app.test_client().get("/health").headers["Content-Security-Policy"]
     assert ("script-src 'self';" in csp) is strict
+    assert (TRUSTED_TYPES in csp) is enforced

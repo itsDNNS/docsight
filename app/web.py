@@ -699,7 +699,7 @@ def add_security_headers(response):
     # Inline scripts stay allowed only while an enabled community module still needs them.
     inline_modules = current_app.extensions.get("docsight_inline_script_modules", ())
     script_src = "'self' 'unsafe-inline'" if inline_modules else "'self'"
-    response.headers["Content-Security-Policy"] = (
+    csp = (
         "default-src 'self'; "
         f"script-src {script_src}; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -709,10 +709,14 @@ def add_security_headers(response):
         "object-src 'none'; "
         "base-uri 'none'"
     )
-    # Reports HTML written past the docsight policy (static/js/trusted-html.js) without blocking it.
-    response.headers["Content-Security-Policy-Report-Only"] = (
-        "require-trusted-types-for 'script'; trusted-types docsight"
-    )
+    # HTML has to pass the docsight policy (static/js/trusted-html.js). While an enabled
+    # community module has not declared that it does, the browser only reports the rest.
+    trusted_types = "require-trusted-types-for 'script'; trusted-types docsight"
+    if current_app.extensions.get("docsight_trusted_types_report_only_modules", ()):
+        response.headers["Content-Security-Policy-Report-Only"] = trusted_types
+    else:
+        csp = f"{csp}; {trusted_types}"
+    response.headers["Content-Security-Policy"] = csp
     return response
 
 

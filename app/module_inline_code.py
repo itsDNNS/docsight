@@ -1,8 +1,10 @@
-"""Find community modules whose templates still carry inline JavaScript.
+"""Find community modules that still need a relaxed Content-Security-Policy.
 
-DOCSight's Content-Security-Policy blocks inline scripts. A community module
-written before that rule needs them, so while such a module is enabled the
-policy keeps allowing them and Doctor names the module.
+DOCSight's policy blocks inline scripts and enforces Trusted Types. A community
+module written before these rules may carry inline JavaScript or write HTML past
+the docsight policy (window.docsightHTML), so while such a module is enabled the
+policy relaxes that rule and Doctor names the module. A module declares
+"trustedTypes": true in its manifest once all its HTML goes through the policy.
 """
 
 from __future__ import annotations
@@ -41,9 +43,20 @@ def module_has_inline_code(module_path: str | Path) -> bool:
     return False
 
 
+def module_needs_report_only(declared: bool, module_path: str | Path) -> bool:
+    """True when a module runs JavaScript without declaring Trusted Types support."""
+    return declared is not True and (any(Path(module_path).rglob("*.js")) or module_has_inline_code(module_path))
+
+
+def _enabled_community(modules, needs) -> tuple[str, ...]:
+    return tuple(mod.id for mod in modules if not mod.builtin and mod.enabled and not mod.error and needs(mod))
+
+
 def modules_with_inline_code(modules) -> tuple[str, ...]:
     """Ids of enabled community modules that need inline scripts."""
-    return tuple(
-        mod.id for mod in modules
-        if not mod.builtin and mod.enabled and not mod.error and module_has_inline_code(mod.path)
-    )
+    return _enabled_community(modules, lambda mod: module_has_inline_code(mod.path))
+
+
+def modules_without_trusted_types(modules) -> tuple[str, ...]:
+    """Ids of enabled community modules that keep Trusted Types in report-only mode."""
+    return _enabled_community(modules, lambda mod: module_needs_report_only(mod.trusted_types, mod.path))

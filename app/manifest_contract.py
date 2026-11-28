@@ -57,6 +57,7 @@ OPTIONAL_FIELDS = frozenset(
         "configPrivate",
         "menu",
         "hints",
+        "trustedTypes",
     }
 )
 ALLOWED_FIELDS = REQUIRED_FIELDS | OPTIONAL_FIELDS
@@ -134,6 +135,9 @@ def validate_manifest_contract(
     unsupported = sorted(fields - ALLOWED_FIELDS)
     if unsupported:
         errors.append(f"Unsupported manifest fields: {', '.join(unsupported)}")
+
+    if not isinstance(raw.get("trustedTypes", False), bool):
+        errors.append("'trustedTypes' must be true or false")
 
     for field in ("name", "description", "version", "author", "minAppVersion"):
         if field in raw and (

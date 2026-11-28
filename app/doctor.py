@@ -20,7 +20,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
 
 from app.storage.sqlite import open_readonly
@@ -461,45 +461,50 @@ def _check_admin_password(raw_config: Mapping[str, Any], environ: Mapping[str, s
     return result("warn", "no admin password yet: open DOCSight within 15 minutes after it starts and set one")
 
 
-def _check_module_inline_code(raw_config: Mapping[str, Any], environ: Mapping[str, str]) -> CheckResult:
-    """Enabled community modules with inline JavaScript keep inline scripts allowed in the CSP."""
-    from .module_inline_code import module_has_inline_code
+def _check_community_modules(
+    raw_config: Mapping[str, Any], environ: Mapping[str, str], check_id: str,
+    needs: Callable[[dict[str, Any], Path], bool], warn: str, passed: str,
+) -> CheckResult:
+    """Name the enabled community modules that keep a CSP rule relaxed."""
     from .module_paths import DEFAULT_MODULES_DIR
 
     root = Path(environ.get("MODULES_DIR") or DEFAULT_MODULES_DIR)
     disabled = parse_disabled_modules(_config_value(raw_config, environ, "disabled_modules"))
     if not root.is_dir():
-        return CheckResult(
-            id="modules.inline_scripts",
-            category="modules",
-            status="skipped",
-            message="no community modules directory",
-            core=False,
-        )
+        return CheckResult(id=check_id, category="modules", status="skipped",
+                           message="no community modules directory", core=False)
     needing = []
     for manifest in sorted(root.glob("*/manifest.json")):
         try:
-            module_id = json.loads(manifest.read_text(encoding="utf-8")).get("id")
+            raw = json.loads(manifest.read_text(encoding="utf-8"))
+            module_id = raw.get("id")
         except (OSError, ValueError, AttributeError):
             continue
-        if isinstance(module_id, str) and module_id not in disabled and module_has_inline_code(manifest.parent):
+        if isinstance(module_id, str) and module_id not in disabled and needs(raw, manifest.parent):
             needing.append(module_id)
     if needing:
-        return CheckResult(
-            id="modules.inline_scripts",
-            category="modules",
-            status="warn",
-            message="community modules with inline JavaScript keep inline scripts allowed; update them",
-            core=False,
-            details={"modules": needing},
-        )
-    return CheckResult(
-        id="modules.inline_scripts",
-        category="modules",
-        status="pass",
-        message="no enabled community module needs inline scripts",
-        core=False,
-    )
+        return CheckResult(id=check_id, category="modules", status="warn", message=warn,
+                           core=False, details={"modules": needing})
+    return CheckResult(id=check_id, category="modules", status="pass", message=passed, core=False)
+
+
+def _check_module_csp(raw_config: Mapping[str, Any], environ: Mapping[str, str]) -> list[CheckResult]:
+    """Enabled community modules with inline JavaScript or without Trusted Types relax the CSP."""
+    from .module_inline_code import module_has_inline_code, module_needs_report_only
+
+    return [
+        _check_community_modules(
+            raw_config, environ, "modules.inline_scripts", lambda raw, path: module_has_inline_code(path),
+            "community modules with inline JavaScript keep inline scripts allowed; update them",
+            "no enabled community module needs inline scripts",
+        ),
+        _check_community_modules(
+            raw_config, environ, "modules.trusted_types",
+            lambda raw, path: module_needs_report_only(raw.get("trustedTypes", False), path),
+            "community modules without Trusted Types keep them in report-only mode; update them",
+            "no enabled community module keeps Trusted Types in report-only mode",
+        ),
+    ]
 
 
 def _integration_check(
@@ -616,7 +621,7 @@ def build_report(data_dir: str | None = None, environ: Mapping[str, str] | None 
         _check_backup(raw_config, env),
         *_check_integrations(raw_config, env),
         _check_admin_password(raw_config, env),
-        _check_module_inline_code(raw_config, env),
+        *_check_module_csp(raw_config, env),
     ]
 
     serializable_checks = [asdict(check) for check in checks]
