@@ -468,19 +468,24 @@ def _check_community_modules(
     """Name the enabled community modules that keep a CSP rule relaxed."""
     from .manifest_contract import validate_manifest_contract
     from .module_paths import DEFAULT_MODULES_DIR
+    from .module_registry import (
+        discover_builtin_modules, discover_builtin_theme_modules, discover_builtin_threshold_modules,
+    )
 
     root = Path(environ.get("MODULES_DIR") or DEFAULT_MODULES_DIR)
     disabled = parse_disabled_modules(_config_value(raw_config, environ, "disabled_modules"))
     if not root.is_dir():
         return CheckResult(id=check_id, category="modules", status="skipped",
                            message="no community modules directory", core=False)
-    needing, seen = [], set()
+    builtin = (*discover_builtin_modules(str(Path(__file__).parent / "modules")),
+               *discover_builtin_threshold_modules(), *discover_builtin_theme_modules())
+    needing, seen = [], {mod.id for mod in builtin}  # the loader reserves built-in ids first
     for manifest in sorted(root.glob("*/manifest.json"), key=lambda path: path.parent.name):  # loader order
         try:
             raw = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        # DOCSight loads neither a manifest that breaks the contract nor a second module with the same id.
+        # DOCSight loads neither a manifest that breaks the contract nor a module whose id is taken.
         if validate_manifest_contract(raw) or raw["id"] in seen:
             continue
         seen.add(raw["id"])

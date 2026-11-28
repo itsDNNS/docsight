@@ -123,8 +123,9 @@ def test_doctor_names_enabled_modules_that_relax_the_csp(tmp_path, monkeypatch):
     ):
         _module(modules, name, template, script=script)
         _manifest(modules / name, f"community.{name}", **({} if declared is None else {"trustedTypes": declared}))
-    _module(modules, "old.bak", "<p>x</p>", script=True)  # a copy with the same id loads second and counts once
-    _manifest(modules / "old.bak", "community.old")
+    for name, module_id in (("old.bak", "community.old"), ("bqm", "docsight.bqm")):  # ids the loader already has
+        _module(modules, name, "<p>x</p>", script=True)
+        _manifest(modules / name, module_id)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     (data_dir / "config.json").write_text(json.dumps({"disabled_modules": "community.off"}), encoding="utf-8")
