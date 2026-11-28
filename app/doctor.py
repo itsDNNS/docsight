@@ -474,14 +474,17 @@ def _check_community_modules(
     if not root.is_dir():
         return CheckResult(id=check_id, category="modules", status="skipped",
                            message="no community modules directory", core=False)
-    needing = []
-    for manifest in sorted(root.glob("*/manifest.json")):
+    needing, seen = [], set()
+    for manifest in sorted(root.glob("*/manifest.json"), key=lambda path: path.parent.name):  # loader order
         try:
             raw = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        # DOCSight does not load a module whose manifest breaks the contract, so it relaxes nothing.
-        if not validate_manifest_contract(raw) and raw["id"] not in disabled and needs(raw, manifest.parent):
+        # DOCSight loads neither a manifest that breaks the contract nor a second module with the same id.
+        if validate_manifest_contract(raw) or raw["id"] in seen:
+            continue
+        seen.add(raw["id"])
+        if raw["id"] not in disabled and needs(raw, manifest.parent):
             needing.append(raw["id"])
     if needing:
         return CheckResult(id=check_id, category="modules", status="warn", message=warn,
