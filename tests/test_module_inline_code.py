@@ -20,6 +20,7 @@ from app.web import add_security_headers
     '<a href="javascript:start()">Go</a>',
     '<script type="importmap">{"imports": {"app": "./app.js"}}</script>',
     '{% raw %}{# <script>start()</script> #}{% endraw %}',
+    '<script type="{{ script_type }}">start()</script>',
 ])
 def test_inline_javascript_is_found(markup):
     assert template_has_inline_code(f"<div>{{{{ t.title }}}}{markup}</div>")

@@ -24,6 +24,7 @@ URL_ATTRIBUTES = {"href", "src", "action", "formaction"}
 PAGE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
 SCRIPT_SUFFIXES = {".js", ".mjs"}
 JINJA = Environment()
+VALUE = "\ufffc"  # stands in for each {{ value }}; a script type built from one may be executable
 
 
 def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
@@ -37,9 +38,9 @@ def _templates(module_path: str | Path) -> list[Path]:
 
 
 def _rendered_markup(text: str) -> str:
-    """The markup Jinja emits: comments and tags dropped, raw blocks kept, each {{ value }} as x."""
+    """The markup Jinja emits: comments and tags dropped, raw blocks kept, each {{ value }} as VALUE."""
     try:
-        return "".join(value if kind == "data" else "x" if kind == "variable_end" else ""
+        return "".join(value if kind == "data" else VALUE if kind == "variable_end" else ""
                        for _, kind, value in JINJA.lex(text))
     except TemplateSyntaxError:
         return text
@@ -52,7 +53,8 @@ def template_has_inline_code(text: str, external: bool = False) -> bool:
     """
     for tag in BeautifulSoup(_rendered_markup(text), "html.parser").find_all(True):
         if tag.name == "script" and (external or not tag.get("src")):
-            if str(tag.get("type", "")).strip().lower() in SCRIPT_TYPES:
+            script_type = str(tag.get("type", "")).strip().lower()
+            if script_type in SCRIPT_TYPES or VALUE in script_type:
                 return True
         for name, value in tag.attrs.items():
             if name.lower().startswith("on") and len(name) > 2:
