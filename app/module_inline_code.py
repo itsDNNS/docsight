@@ -13,18 +13,29 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-# Script types the browser runs (HTML Standard); any other type is an inert data block.
-SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "application/ecmascript",
+# Script types the browser runs or checks like inline code (HTML Standard); any other type,
+# parameters included, is an inert data block.
+SCRIPT_TYPES = {"", "module", "importmap", "speculationrules", "text/javascript", "application/javascript", "application/ecmascript",
                 "application/x-ecmascript", "application/x-javascript", "text/ecmascript", "text/jscript",
                 "text/livescript", "text/x-ecmascript", "text/x-javascript",
                 *(f"text/javascript1.{n}" for n in range(6))}
 URL_ATTRIBUTES = {"href", "src", "action", "formaction"}
 TEMPLATE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
+TEMPLATE_CONTRIBUTIONS = ("tab", "card", "settings", "dialogs")
 SCRIPT_SUFFIXES = {".js", ".mjs"}
 
 
 def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
     return sorted(p for p in Path(module_path).rglob("*") if p.suffix.lower() in suffixes and p.is_file())
+
+
+def _templates(module_path: str | Path, contributes: object) -> list[Path]:
+    """Template files by name, plus declared templates the loader accepts under any name."""
+    root = Path(module_path).resolve()
+    declared = [(root / str(contributes[key])).resolve() for key in TEMPLATE_CONTRIBUTIONS
+                if isinstance(contributes, dict) and contributes.get(key)]
+    inside = {p for p in declared if p.is_relative_to(root) and p.is_file()}
+    return sorted(inside.union(_files(root, TEMPLATE_SUFFIXES)))
 
 
 def template_has_inline_code(text: str, external: bool = False) -> bool:
@@ -34,7 +45,7 @@ def template_has_inline_code(text: str, external: bool = False) -> bool:
     """
     for tag in BeautifulSoup(text, "html.parser").find_all(True):
         if tag.name == "script" and (external or not tag.get("src")):
-            if str(tag.get("type", "")).split(";")[0].strip().lower() in SCRIPT_TYPES:
+            if str(tag.get("type", "")).strip().lower() in SCRIPT_TYPES:
                 return True
         for name, value in tag.attrs.items():
             if name.lower().startswith("on") and len(name) > 2:
@@ -44,9 +55,9 @@ def template_has_inline_code(text: str, external: bool = False) -> bool:
     return False
 
 
-def module_has_inline_code(module_path: str | Path, external: bool = False) -> bool:
+def module_has_inline_code(module_path: str | Path, contributes: object = None, external: bool = False) -> bool:
     """True when any HTML template of the module carries inline JavaScript."""
-    for path in _files(module_path, TEMPLATE_SUFFIXES):
+    for path in _templates(module_path, contributes):
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
@@ -56,9 +67,11 @@ def module_has_inline_code(module_path: str | Path, external: bool = False) -> b
     return False
 
 
-def module_needs_report_only(declared: bool, module_path: str | Path) -> bool:
+def module_needs_report_only(declared: object, module_path: str | Path, contributes: object = None) -> bool:
     """True when a module runs JavaScript without declaring Trusted Types support."""
-    return declared is not True and (bool(_files(module_path, SCRIPT_SUFFIXES)) or module_has_inline_code(module_path, True))
+    return declared is not True and (
+        bool(_files(module_path, SCRIPT_SUFFIXES)) or module_has_inline_code(module_path, contributes, external=True)
+    )
 
 
 def _enabled_community(modules, needs) -> tuple[str, ...]:
@@ -67,9 +80,9 @@ def _enabled_community(modules, needs) -> tuple[str, ...]:
 
 def modules_with_inline_code(modules) -> tuple[str, ...]:
     """Ids of enabled community modules that need inline scripts."""
-    return _enabled_community(modules, lambda mod: module_has_inline_code(mod.path))
+    return _enabled_community(modules, lambda mod: module_has_inline_code(mod.path, mod.contributes))
 
 
 def modules_without_trusted_types(modules) -> tuple[str, ...]:
     """Ids of enabled community modules that keep Trusted Types in report-only mode."""
-    return _enabled_community(modules, lambda mod: module_needs_report_only(mod.trusted_types, mod.path))
+    return _enabled_community(modules, lambda mod: module_needs_report_only(mod.trusted_types, mod.path, mod.contributes))

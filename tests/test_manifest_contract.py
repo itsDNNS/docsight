@@ -36,12 +36,14 @@ def test_dialogs_are_a_template_contribution():
     assert validate_manifest_contract(manifest) == []
 
 
-@pytest.mark.parametrize(("value", "errors"), [
-    (True, []), (False, []), ("true", ["'trustedTypes' must be true or false"]),
-    (1, ["'trustedTypes' must be true or false"]),
+@pytest.mark.parametrize(("field", "value", "errors"), [
+    ("trustedTypes", True, []), ("trustedTypes", False, []),
+    ("trustedTypes", "true", ["'trustedTypes' must be true or false"]),
+    ("trustedTypes", 1, ["'trustedTypes' must be true or false"]),
+    ("type", [], ["Invalid type '[]': must be one of ['analysis', 'driver', 'integration', 'theme']"]),
 ])
-def test_modules_declare_trusted_types_with_a_boolean(value, errors):
-    assert validate_manifest_contract({**_valid_manifest(), "trustedTypes": value}) == errors
+def test_field_values_are_reported_not_raised(field, value, errors):
+    assert validate_manifest_contract({**_valid_manifest(), field: value}) == errors
 
 
 def test_contract_cli_validates_manifests_without_loading_application(tmp_path):

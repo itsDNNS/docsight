@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/modals.css', v=version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/settings.css', v=version) }}">
     {% for mod in modules|sort(attribute='menu.order') if mod.has_css %}
-    <link rel="stylesheet" href="{{ module_static_url(mod.id, 'style.css', v=version, m=mod.version) }}">
+    <link rel="stylesheet" href="{{ module_static_url(mod.id, 'style.css', v=version) }}">
     {% endfor %}
     {% include 'partials/theme_vars.html' %}
     {% include 'partials/browser_url_bootstrap.html' %}
@@ -208,7 +208,7 @@
 <script defer src="{{ url_for('static', filename='js/settings.js', v=version) }}"></script>
 <script defer src="{{ url_for('static', filename='js/actions.js', v=version) }}"></script>
 {% for mod in modules if mod.has_js %}
-<script defer src="{{ module_static_url(mod.id, 'main.js', v=version, m=mod.version) }}"></script>
+<script defer src="{{ module_static_url(mod.id, 'main.js', v=version) }}"></script>
 {% endfor %}
 
 </body>

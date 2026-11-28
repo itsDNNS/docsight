@@ -155,7 +155,7 @@ def validate_manifest_contract(
         )
 
     module_type = raw.get("type")
-    if "type" in raw and module_type not in VALID_TYPES:
+    if "type" in raw and (not isinstance(module_type, str) or module_type not in VALID_TYPES):
         errors.append(
             f"Invalid type '{module_type}': must be one of {sorted(VALID_TYPES)}"
         )
