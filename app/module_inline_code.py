@@ -13,15 +13,28 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-DATA_SCRIPT_TYPES = {"application/json", "application/ld+json"}
+# Script types the browser runs (HTML Standard); any other type is an inert data block.
+SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript", "application/ecmascript",
+                "application/x-ecmascript", "application/x-javascript", "text/ecmascript", "text/jscript",
+                "text/livescript", "text/x-ecmascript", "text/x-javascript",
+                *(f"text/javascript1.{n}" for n in range(6))}
 URL_ATTRIBUTES = {"href", "src", "action", "formaction"}
+TEMPLATE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
+SCRIPT_SUFFIXES = {".js", ".mjs"}
 
 
-def template_has_inline_code(text: str) -> bool:
-    """True for an executable inline <script>, an on*= attribute or a javascript: URL."""
+def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
+    return sorted(p for p in Path(module_path).rglob("*") if p.suffix.lower() in suffixes and p.is_file())
+
+
+def template_has_inline_code(text: str, external: bool = False) -> bool:
+    """True for an executable inline <script>, an on*= attribute or a javascript: URL.
+
+    With external=True a <script src> counts too, since it may come from a module route.
+    """
     for tag in BeautifulSoup(text, "html.parser").find_all(True):
-        if tag.name == "script" and not tag.get("src"):
-            if str(tag.get("type", "")).strip().lower() not in DATA_SCRIPT_TYPES:
+        if tag.name == "script" and (external or not tag.get("src")):
+            if str(tag.get("type", "")).split(";")[0].strip().lower() in SCRIPT_TYPES:
                 return True
         for name, value in tag.attrs.items():
             if name.lower().startswith("on") and len(name) > 2:
@@ -31,21 +44,21 @@ def template_has_inline_code(text: str) -> bool:
     return False
 
 
-def module_has_inline_code(module_path: str | Path) -> bool:
+def module_has_inline_code(module_path: str | Path, external: bool = False) -> bool:
     """True when any HTML template of the module carries inline JavaScript."""
-    for path in sorted(Path(module_path).rglob("*.html")):
+    for path in _files(module_path, TEMPLATE_SUFFIXES):
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        if template_has_inline_code(text):
+        if template_has_inline_code(text, external):
             return True
     return False
 
 
 def module_needs_report_only(declared: bool, module_path: str | Path) -> bool:
     """True when a module runs JavaScript without declaring Trusted Types support."""
-    return declared is not True and (any(Path(module_path).rglob("*.js")) or module_has_inline_code(module_path))
+    return declared is not True and (bool(_files(module_path, SCRIPT_SUFFIXES)) or module_has_inline_code(module_path, True))
 
 
 def _enabled_community(modules, needs) -> tuple[str, ...]:

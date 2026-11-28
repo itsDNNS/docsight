@@ -4,7 +4,8 @@
    (the service worker) pass through docsightScriptURL() and must stay on this
    origin. The CSP names only this policy, so the browser blocks anything that
    reaches a sink any other way (it only reports it while an enabled community
-   module has not declared Trusted Types). Loaded first, before every script that writes HTML. */
+   module has not declared Trusted Types). Loaded in <head> without defer, so it runs
+   before every script that writes HTML, inline module scripts included. */
 (function () {
     'use strict';
     function sameOrigin(url) {

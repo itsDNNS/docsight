@@ -38,6 +38,7 @@ def test_dialogs_are_a_template_contribution():
 
 @pytest.mark.parametrize(("value", "errors"), [
     (True, []), (False, []), ("true", ["'trustedTypes' must be true or false"]),
+    (1, ["'trustedTypes' must be true or false"]),
 ])
 def test_modules_declare_trusted_types_with_a_boolean(value, errors):
     assert validate_manifest_contract({**_valid_manifest(), "trustedTypes": value}) == errors

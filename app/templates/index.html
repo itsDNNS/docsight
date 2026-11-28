@@ -38,7 +38,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glossary.css', v=version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/segment-utilization.css', v=version) }}">
     {% for mod in modules|sort(attribute='menu.order') if mod.has_css %}
-    <link rel="stylesheet" href="{{ module_static_url(mod.id, 'style.css', v=version) }}">
+    <link rel="stylesheet" href="{{ module_static_url(mod.id, 'style.css', v=version ~ '+' ~ mod.version) }}">
     {% endfor %}
     {% include 'partials/theme_vars.html' %}
     {% if config.font_family == 'system' %}
@@ -46,7 +46,7 @@
     {% endif %}
     {% include 'partials/browser_url_bootstrap.html' %}
     {% include 'partials/theme_bootstrap.html' %}
-    <script defer src="{{ url_for('static', filename='js/trusted-html.js', v=version) }}"></script>
+    <script src="{{ url_for('static', filename='js/trusted-html.js', v=version) }}"></script>
     <script defer src="{{ url_for('static', filename='vendor/lucide.min.js', v=version) }}"></script>
 </head>
 <body>
@@ -1969,7 +1969,7 @@
 <script defer src="{{ url_for('static', filename='js/glossary.js', v=version) }}"></script>
 
 {% for mod in modules if mod.has_js %}
-<script defer src="{{ module_static_url(mod.id, 'main.js', v=version) }}"></script>
+<script defer src="{{ module_static_url(mod.id, 'main.js', v=version ~ '+' ~ mod.version) }}"></script>
 {% endfor %}
 
 <script defer src="{{ url_for('static', filename='js/dashboard-routing.js', v=version) }}"></script>

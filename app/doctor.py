@@ -466,6 +466,7 @@ def _check_community_modules(
     needs: Callable[[dict[str, Any], Path], bool], warn: str, passed: str,
 ) -> CheckResult:
     """Name the enabled community modules that keep a CSP rule relaxed."""
+    from .manifest_contract import validate_manifest_contract
     from .module_paths import DEFAULT_MODULES_DIR
 
     root = Path(environ.get("MODULES_DIR") or DEFAULT_MODULES_DIR)
@@ -477,11 +478,11 @@ def _check_community_modules(
     for manifest in sorted(root.glob("*/manifest.json")):
         try:
             raw = json.loads(manifest.read_text(encoding="utf-8"))
-            module_id = raw.get("id")
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError):
             continue
-        if isinstance(module_id, str) and module_id not in disabled and needs(raw, manifest.parent):
-            needing.append(module_id)
+        # DOCSight does not load a module whose manifest breaks the contract, so it relaxes nothing.
+        if not validate_manifest_contract(raw) and raw["id"] not in disabled and needs(raw, manifest.parent):
+            needing.append(raw["id"])
     if needing:
         return CheckResult(id=check_id, category="modules", status="warn", message=warn,
                            core=False, details={"modules": needing})
