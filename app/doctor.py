@@ -509,7 +509,7 @@ def _check_module_csp(raw_config: Mapping[str, Any], environ: Mapping[str, str])
         ),
         _check_community_modules(
             raw_config, environ, "modules.trusted_types",
-            lambda raw, path: module_needs_report_only(raw.get("trustedTypes", False), path),
+            lambda raw, path: module_needs_report_only(raw.get("trustedTypes", False), path, raw["contributes"]),
             "community modules without Trusted Types keep them in report-only mode; update them",
             "no enabled community module keeps Trusted Types in report-only mode",
         ),

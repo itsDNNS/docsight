@@ -1,6 +1,7 @@
 """Community modules decide whether the CSP allows inline scripts and enforces Trusted Types."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -48,7 +49,7 @@ def _module(tmp_path, name, template, script=False, template_name="tab.html", sc
     if script:
         (tmp_path / name / "static" / script_name).write_text("start()", encoding="utf-8")
     return SimpleNamespace(id=f"community.{name}", path=str(tmp_path / name), builtin=False, enabled=True,
-                           error=None, **info)
+                           error=None, **{"contributes": {}, **info})
 
 
 def test_only_enabled_community_modules_with_inline_code_count(tmp_path):
@@ -74,10 +75,23 @@ def test_modules_running_undeclared_javascript_keep_trusted_types_report_only(tm
     jinja = _module(tmp_path, "jinja", "<a onclick='x()'>x</a>", template_name="tab.jinja", trusted_types=False)
     route = _module(tmp_path, "route", '<script src="/community/route/app"></script>', trusted_types=False)
     text = _module(tmp_path, "text", "<a onclick='x()'>x</a>", template_name="partials/row.txt", trusted_types=False)
+    routes = _module(tmp_path, "routes", "<p>x</p>", trusted_types=False, contributes={"routes": "routes.py"})
 
-    found = modules_without_trusted_types([script, inline, declared, markup, entry, jinja, route, text])
+    found = modules_without_trusted_types([script, inline, declared, markup, entry, jinja, route, text, routes])
     assert found == ("community.script", "community.inline", "community.entry", "community.jinja",
-                     "community.route", "community.text")
+                     "community.route", "community.text", "community.routes")
+
+
+def test_the_scan_finds_a_page_named_only_html_and_skips_entries_it_cannot_read(tmp_path, monkeypatch):
+    module = _module(tmp_path, "page", "<p>x</p>")
+    (tmp_path / "page" / "views").mkdir()
+    (tmp_path / "page" / "views" / ".html").write_text("<a onclick='x()'>x</a>", encoding="utf-8")
+    assert module_has_inline_code(module.path)
+
+    def unreadable(path):
+        raise PermissionError(path)
+    monkeypatch.setattr(Path, "is_file", unreadable)
+    assert not module_has_inline_code(module.path)
 
 
 def _headers(inline_modules, report_only=()):

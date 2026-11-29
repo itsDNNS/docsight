@@ -17,18 +17,24 @@ from bs4 import BeautifulSoup
 # counting one too many keeps today's relaxed policy.
 DATA_SCRIPT_TYPES = {"application/json", "application/ld+json"}
 URL_ATTRIBUTES = {"href", "src", "action", "formaction"}
-TEMPLATE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
-SCRIPT_SUFFIXES = {".js", ".mjs"}
+TEMPLATE_SUFFIXES = (".html", ".htm", ".jinja", ".jinja2", ".j2")
+SCRIPT_SUFFIXES = (".js", ".mjs")
 
 
-def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
-    return sorted(p for p in Path(module_path).rglob("*") if p.suffix.lower() in suffixes and p.is_file())
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:  # an unreadable entry is skipped, as its read would be
+        return False
+
+
+def _files(module_path: str | Path, suffixes: tuple[str, ...] = ("",)) -> list[Path]:
+    return sorted(p for p in Path(module_path).rglob("*") if p.name.lower().endswith(suffixes) and _is_file(p))
 
 
 def _templates(module_path: str | Path) -> list[Path]:
     """Everything Jinja can render from templates/, whatever its name, and template files anywhere."""
-    rendered = {p for p in (Path(module_path) / "templates").rglob("*") if p.is_file()}
-    return sorted(rendered.union(_files(module_path, TEMPLATE_SUFFIXES)))
+    return sorted({*_files(Path(module_path) / "templates"), *_files(module_path, TEMPLATE_SUFFIXES)})
 
 
 def template_has_inline_code(text: str, external: bool = False) -> bool:
@@ -60,10 +66,14 @@ def module_has_inline_code(module_path: str | Path, external: bool = False) -> b
     return False
 
 
-def module_needs_report_only(declared: object, module_path: str | Path) -> bool:
-    """True when a module runs JavaScript without declaring Trusted Types support."""
+def module_needs_report_only(declared: object, module_path: str | Path, contributes: object) -> bool:
+    """True when a module may run JavaScript without declaring Trusted Types support.
+
+    Its own routes can serve pages and scripts that no file shows, so they count too.
+    """
     return declared is not True and (
-        bool(_files(module_path, SCRIPT_SUFFIXES)) or module_has_inline_code(module_path, external=True)
+        (isinstance(contributes, dict) and "routes" in contributes)
+        or bool(_files(module_path, SCRIPT_SUFFIXES)) or module_has_inline_code(module_path, external=True)
     )
 
 
@@ -78,4 +88,4 @@ def modules_with_inline_code(modules) -> tuple[str, ...]:
 
 def modules_without_trusted_types(modules) -> tuple[str, ...]:
     """Ids of enabled community modules that keep Trusted Types in report-only mode."""
-    return _enabled_community(modules, lambda mod: module_needs_report_only(mod.trusted_types, mod.path))
+    return _enabled_community(modules, lambda mod: module_needs_report_only(mod.trusted_types, mod.path, mod.contributes))
