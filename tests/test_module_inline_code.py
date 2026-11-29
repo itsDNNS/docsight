@@ -8,7 +8,7 @@ import pytest
 from flask import Flask
 
 from app.module_inline_code import (
-    module_has_inline_code, modules_with_inline_code, modules_without_trusted_types, template_has_inline_code,
+    module_has_inline_code, modules_with_inline_code, modules_needing_report_only, template_has_inline_code,
 )
 from app.web import add_security_headers
 
@@ -77,7 +77,7 @@ def test_modules_running_undeclared_javascript_keep_trusted_types_report_only(tm
     text = _module(tmp_path, "text", "<a onclick='x()'>x</a>", template_name="partials/row.txt", trusted_types=False)
     routes = _module(tmp_path, "routes", "<p>x</p>", trusted_types=False, contributes={"routes": "routes.py"})
 
-    found = modules_without_trusted_types([script, inline, declared, markup, entry, jinja, route, text, routes])
+    found = modules_needing_report_only([script, inline, declared, markup, entry, jinja, route, text, routes])
     assert found == ("community.script", "community.inline", "community.entry", "community.jinja",
                      "community.route", "community.text", "community.routes")
 

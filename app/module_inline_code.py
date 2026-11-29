@@ -87,6 +87,6 @@ def modules_with_inline_code(modules) -> tuple[str, ...]:
     return _enabled_community(modules, lambda mod: module_has_inline_code(mod.path))
 
 
-def modules_without_trusted_types(modules) -> tuple[str, ...]:
+def modules_needing_report_only(modules) -> tuple[str, ...]:
     """Ids of enabled community modules that keep Trusted Types in report-only mode."""
     return _enabled_community(modules, lambda mod: module_needs_report_only(mod.trusted_types, mod.path, mod.contributes))

@@ -15,7 +15,7 @@ from . import web, web_auth
 from .base_path import configure_base_path
 from .config import reset_module_config_schema
 from .i18n import reset_module_translations
-from .module_inline_code import modules_with_inline_code, modules_without_trusted_types
+from .module_inline_code import modules_with_inline_code, modules_needing_report_only
 from .module_loader import ModuleLoader
 from .version import get_app_version
 from .registration import (
@@ -164,7 +164,7 @@ def create_app(
         ("docsight_inline_script_modules", modules_with_inline_code(modules),
          "Inline scripts stay allowed for community modules that need them: %s. "
          "Update these modules so DOCSight can block inline scripts."),
-        ("docsight_trusted_types_report_only_modules", modules_without_trusted_types(modules),
+        ("docsight_trusted_types_report_only_modules", modules_needing_report_only(modules),
          "Trusted Types stay report-only for community modules that do not declare them: %s. "
          "Update these modules so DOCSight can enforce Trusted Types."),
     ):
