@@ -141,6 +141,18 @@ class TestEscapeHtmlPresence:
         assert "&lt;" in result
 
 
+@pytest.mark.allow_browser_errors("the test writes raw HTML to see the browser block it")
+def test_the_browser_blocks_html_that_skips_the_docsight_policy(demo_page):
+    blocked, written = demo_page.evaluate("""() => {
+        const el = document.createElement('div');
+        let blocked = false;
+        try { el.innerHTML = '<b>raw</b>'; } catch (error) { blocked = error instanceof TypeError; }
+        el.innerHTML = docsightHTML('<b>policy</b>');
+        return [blocked, el.innerHTML];
+    }""")
+    assert (blocked, written) == (True, "<b>policy</b>")
+
+
 class TestXSSNoScriptExecution:
     """Navigate all affected views and verify no JS errors from escapeHtml changes."""
 

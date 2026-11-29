@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from app.manifest_contract import validate_manifest_contract
 
 
@@ -32,6 +34,16 @@ def test_dialogs_are_a_template_contribution():
     manifest = _valid_manifest()
     manifest["contributes"] = {"dialogs": "templates/dialogs.html"}
     assert validate_manifest_contract(manifest) == []
+
+
+@pytest.mark.parametrize(("field", "value", "errors"), [
+    ("trustedTypes", True, []), ("trustedTypes", False, []),
+    ("trustedTypes", "true", ["'trustedTypes' must be true or false"]),
+    ("trustedTypes", 1, ["'trustedTypes' must be true or false"]),
+    ("type", [], ["Invalid type '[]': must be one of ['analysis', 'driver', 'integration', 'theme']"]),
+])
+def test_field_values_are_reported_not_raised(field, value, errors):
+    assert validate_manifest_contract({**_valid_manifest(), field: value}) == errors
 
 
 def test_contract_cli_validates_manifests_without_loading_application(tmp_path):

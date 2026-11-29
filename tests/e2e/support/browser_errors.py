@@ -12,8 +12,8 @@ ALLOWED_CONSOLE_ERRORS = (
     re.compile(r"^Failed to load resource: net::ERR_"),
 )
 
-# Trusted Types run in report-only mode, where the browser logs a violation only as info.
-# Every HTML string has to go through the docsight policy, so a violation is a fault too.
+# Every HTML string has to go through the docsight policy, so a Trusted Types violation is a
+# fault: enforced it blocks the write, in report-only mode the browser logs it only as info.
 TRUSTED_TYPES_VIOLATION = re.compile(r"requires 'Trusted(HTML|Script|ScriptURL)' assignment")
 
 
