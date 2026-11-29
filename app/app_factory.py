@@ -160,7 +160,7 @@ def create_app(
     apply_reverse_proxy(app, env)
     fingerprint = manifest_fingerprint(canonical_manifest(app, loader))
     modules = getattr(loader, "get_modules", tuple)()
-    for key, found, warning in (
+    for extension, found, warning in (
         ("docsight_inline_script_modules", modules_with_inline_code(modules),
          "Inline scripts stay allowed for community modules that need them: %s. "
          "Update these modules so DOCSight can block inline scripts."),
@@ -168,7 +168,7 @@ def create_app(
          "Trusted Types stay report-only for community modules that do not declare them: %s. "
          "Update these modules so DOCSight can enforce Trusted Types."),
     ):
-        app.extensions[key] = found
+        app.extensions[extension] = found
         if found:
             LOG.warning(warning, ", ".join(found))
     app.extensions["docsight_registration_fingerprint"] = fingerprint
