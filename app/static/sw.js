@@ -142,12 +142,17 @@ function isUnversionedModuleAsset(url) {
   return logicalPathname(url).indexOf('/modules/') === 0 && !url.searchParams.get('m');
 }
 
-function handleNetworkFirstStatic(request) {
+function handleNetworkFirstStatic(event) {
+  var request = event.request;
   return fetch(request).then(function(res) {
-    if (!res.ok) return res;
-    return caches.open(STATIC_CACHE)
-      .then(function(cache) { return cache.put(request.url, res.clone()); })
-      .then(function() { return res; }, function() { return res; });
+    // The page gets the response at once; the worker keeps the copy for offline use afterwards.
+    if (res.ok) {
+      var copy = res.clone();
+      event.waitUntil(caches.open(STATIC_CACHE)
+        .then(function(cache) { return cache.put(request.url, copy); })
+        .catch(function() { return undefined; }));
+    }
+    return res;
   }, function(error) {
     return caches.open(STATIC_CACHE)
       .then(function(cache) { return cache.match(request); })
@@ -258,7 +263,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   if (isStaticRequest(url)) {
-    event.respondWith(isUnversionedModuleAsset(url) ? handleNetworkFirstStatic(request) : handleStaticRequest(request));
+    event.respondWith(isUnversionedModuleAsset(url) ? handleNetworkFirstStatic(event) : handleStaticRequest(request));
     return;
   }
 

@@ -123,6 +123,7 @@ async function probeFetch(probe) {
   const beforeFetch = fetchCount;
   const beforeOpened = operations.opened.length;
   let responsePromise = null;
+  const pending = [];
   const event = {
     request: {
       method: probe.method,
@@ -130,11 +131,13 @@ async function probeFetch(probe) {
       mode: probe.mode || 'cors',
       headers: {get: function(name) { return name.toLowerCase() === 'accept' ? (probe.accept || '') : null; }}
     },
-    respondWith: function(value) { responsePromise = Promise.resolve(value); }
+    respondWith: function(value) { responsePromise = Promise.resolve(value); },
+    waitUntil: function(value) { pending.push(Promise.resolve(value)); }
   };
   listeners.fetch(event);
   let response = null;
   if (responsePromise) response = await responsePromise;
+  await Promise.all(pending);
   const result = {
     responded: responsePromise !== null,
     fetches: fetchCount - beforeFetch,
@@ -455,6 +458,7 @@ NETWORK_BODY = "<html><head></head><body>DOCSight</body></html>"
     (MODULE_FILE + "main.js?v=1&m=3.3.4", None, False, "cached"),
     (MODULE_FILE + "main.js?v=1&m=3.3.4", MODULE_FILE + "main.js?v=1&m=3.3.5", False, "network"),  # module update
     (MODULE_FILE + "js/helper.mjs", None, False, "network"),  # an import without the module version
+    (MODULE_FILE + "main.js?v=1&m=", None, False, "network"),  # an empty version is no version
     (MODULE_FILE + "js/helper.mjs", None, True, "cached"),  # offline, the cached copy answers
 ])
 def test_a_module_update_replaces_cached_module_files(cached, requested, offline, body):
