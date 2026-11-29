@@ -38,10 +38,13 @@ def _templates(module_path: str | Path) -> list[Path]:
 
 
 def _rendered_markup(text: str) -> str:
-    """The markup Jinja emits: comments and tags dropped, raw blocks kept, each {{ value }} as VALUE."""
+    """The markup Jinja emits: comments and tags dropped, raw blocks kept, each {{ value }} as VALUE.
+
+    String literals in tags and values stay, since a template can emit markup from one.
+    """
     try:
-        return "".join(value if kind == "data" else VALUE if kind == "variable_end" else ""
-                       for _, kind, value in JINJA.lex(text))
+        return "".join(value if kind == "data" else value[1:-1] if kind == "string"
+                       else VALUE if kind == "variable_end" else "" for _, kind, value in JINJA.lex(text))
     except TemplateSyntaxError:
         return text
 

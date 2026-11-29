@@ -21,6 +21,7 @@ from app.web import add_security_headers
     '<script type="importmap">{"imports": {"app": "./app.js"}}</script>',
     '{% raw %}{# <script>start()</script> #}{% endraw %}',
     '<script type="{{ script_type }}">start()</script>',
+    "{{ '<script>start()</script>' | safe }}",
 ])
 def test_inline_javascript_is_found(markup):
     assert template_has_inline_code(f"<div>{{{{ t.title }}}}{markup}</div>")
