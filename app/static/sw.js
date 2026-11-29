@@ -1,4 +1,4 @@
-var CACHE_VERSION = 'v113';
+var CACHE_VERSION = 'v114';
 /* The worker has its own Trusted Types context, so the shared URL checks are imported
    through a worker-side 'docsight' policy with the same-origin rule of trusted-html.js. */
 function sameOriginScriptURL(url) {
@@ -135,6 +135,34 @@ function handleFragmentRequest(request) {
   });
 }
 
+/* Template URLs of module files carry the module version (m). A module's own imports do not,
+   so a cached copy could outlive a module update: they come from the network, and from the
+   cache only offline. */
+function isUnversionedModuleAsset(url) {
+  return logicalPathname(url).indexOf('/modules/') === 0 && !url.searchParams.get('m');
+}
+
+function handleNetworkFirstStatic(event) {
+  var request = event.request;
+  return fetch(request).then(function(res) {
+    // The page gets the response at once; the worker keeps the copy for offline use afterwards.
+    if (res.ok) {
+      var copy = res.clone();
+      event.waitUntil(caches.open(STATIC_CACHE)
+        .then(function(cache) { return cache.put(request.url, copy); })
+        .catch(function() { return undefined; }));
+    }
+    return res;
+  }, function(error) {
+    return caches.open(STATIC_CACHE)
+      .then(function(cache) { return cache.match(request); })
+      .then(function(cached) {
+        if (cached) return cached;
+        throw error;
+      });
+  });
+}
+
 function handleStaticRequest(request) {
   return caches.open(STATIC_CACHE).then(function(cache) {
     return cache.match(request).then(function(cached) {
@@ -166,7 +194,8 @@ function shellAssetUrls(html) {
   while ((match = pattern.exec(html))) {
     var url;
     try {
-      url = new URL(match[1].replace(/&amp;/g, '&'), REGISTRATION_SCOPE);
+      // Undo the HTML escaping Jinja applies to attribute values (a module version may hold a quote).
+      url = new URL(match[1].replace(/&#39;/g, "'").replace(/&#34;/g, '"').replace(/&amp;/g, '&'), REGISTRATION_SCOPE);
     } catch (error) {
       continue;
     }
@@ -234,7 +263,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   if (isStaticRequest(url)) {
-    event.respondWith(handleStaticRequest(request));
+    event.respondWith(isUnversionedModuleAsset(url) ? handleNetworkFirstStatic(event) : handleStaticRequest(request));
     return;
   }
 

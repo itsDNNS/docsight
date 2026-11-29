@@ -321,6 +321,7 @@ def inject_auth():
     _module_loader = current_runtime().module_loader
     auth_enabled = bool(_get_admin_password())
     modules = _module_loader.get_enabled_modules() if _module_loader else []
+    versions = {mod.id: mod.version for mod in modules}
 
     active_theme_data, active_theme_id = (
         resolve_active_theme(_config_manager.get("active_theme", ""), _module_loader.get_theme_modules())
@@ -339,7 +340,9 @@ def inject_auth():
         "auth_enabled": auth_enabled,
         # Deliberately open: everyone who reaches DOCSight can change everything.
         "auth_open_warning": bool(current_app.config.get("DOCSIGHT_AUTH_DISABLED")) and not auth_enabled,
-        "module_static_url": module_static_url,
+        # The module version in module file URLs lets a module update replace cached copies.
+        "module_static_url": lambda module_id, filename, **values: module_static_url(
+            module_id, filename, **{**values, "m": versions.get(module_id)}),
         "version": APP_VERSION,
         "update_available": current_runtime().update_checker.latest(),
         "modules": modules,

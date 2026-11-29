@@ -84,6 +84,7 @@ class TestSettingsRoute:
         module = SimpleNamespace(
             id="community.runtime",
             name="Runtime Module",
+            version="1.0.0",
             menu={},
             enabled=True,
             has_css=False,
