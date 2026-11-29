@@ -137,7 +137,7 @@ def test_static_js_and_css_requests_include_app_version(page, live_server):
     # Module files also carry the module version, so a module update replaces their cached copies.
     module_versions = page.evaluate(r"""() => Array.from(document.querySelectorAll('script[src], link[rel="stylesheet"][href]'))
         .map((el) => new URL(el.getAttribute('src') || el.getAttribute('href'), window.location.origin))
-        .filter((url) => url.pathname.startsWith('/modules/'))
+        .filter((url) => url.origin === window.location.origin && url.pathname.startsWith('/modules/'))
         .map((url) => url.searchParams.get('m'))""")
     assert module_versions and all(module_versions)
 

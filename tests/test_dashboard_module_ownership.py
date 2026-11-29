@@ -1,5 +1,6 @@
 """Enabled modules own their complete dashboard surface."""
 
+import json
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -106,7 +107,8 @@ def test_unconfigured_modules_keep_setup_without_empty_views(dashboard, prefix):
         )
         assert script is not None
         assert script["src"].startswith(prefix + "/modules/")
-        assert "&m=" in script["src"]  # a module update replaces the cached copy
+        manifest = json.loads((ROOT / f"app/modules/{name}/manifest.json").read_text())
+        assert script["src"].endswith(f"&m={manifest['version']}")  # a module update replaces the cached copy
 
 
 def test_module_asset_cache_generation():

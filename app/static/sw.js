@@ -139,10 +139,26 @@ function handleFragmentRequest(request) {
    so a cached copy could outlive a module update: they come from the network, and from the
    cache only offline. */
 function isUnversionedModuleAsset(url) {
-  return logicalPathname(url).indexOf('/modules/') === 0 && !url.searchParams.has('m');
+  return logicalPathname(url).indexOf('/modules/') === 0 && !url.searchParams.get('m');
 }
 
-function handleStaticRequest(request, networkFirst) {
+function handleNetworkFirstStatic(request) {
+  return fetch(request).then(function(res) {
+    if (!res.ok) return res;
+    return caches.open(STATIC_CACHE)
+      .then(function(cache) { return cache.put(request.url, res.clone()); })
+      .then(function() { return res; }, function() { return res; });
+  }, function(error) {
+    return caches.open(STATIC_CACHE)
+      .then(function(cache) { return cache.match(request); })
+      .then(function(cached) {
+        if (cached) return cached;
+        throw error;
+      });
+  });
+}
+
+function handleStaticRequest(request) {
   return caches.open(STATIC_CACHE).then(function(cache) {
     return cache.match(request).then(function(cached) {
       return { cache: cache, response: cached };
@@ -152,16 +168,13 @@ function handleStaticRequest(request, networkFirst) {
   }, function() {
     return { cache: null, response: null };
   }).then(function(result) {
-    if (result.response && !networkFirst) return result.response;
+    if (result.response) return result.response;
     return fetch(request).then(function(res) {
       if (!res.ok || !result.cache) return res;
       return result.cache.put(request.url, res.clone()).then(
         function() { return res; },
         function() { return res; }
       );
-    }, function(error) {
-      if (result.response) return result.response;
-      throw error;
     });
   });
 }
@@ -245,7 +258,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   if (isStaticRequest(url)) {
-    event.respondWith(handleStaticRequest(request, isUnversionedModuleAsset(url)));
+    event.respondWith(isUnversionedModuleAsset(url) ? handleNetworkFirstStatic(request) : handleStaticRequest(request));
     return;
   }
 

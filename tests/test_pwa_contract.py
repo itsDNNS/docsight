@@ -463,6 +463,9 @@ def test_a_module_update_replaces_cached_module_files(cached, requested, offline
         inspectBodies=True, fetches=[{"method": "GET", "url": requested or cached}],
     )
     assert result["fetches"][0]["body"] == ("cached" if body == "cached" else NETWORK_BODY)
+    fetched = requested or cached
+    stored = {"cache": result["staticCache"], "key": fetched} in result["operations"]["puts"]
+    assert stored is (body == "network")  # a fresh copy replaces the cached one for offline use
 
 
 @pytest.mark.parametrize("failure", ["open", "put"])
