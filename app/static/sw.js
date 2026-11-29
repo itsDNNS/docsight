@@ -1,4 +1,4 @@
-var CACHE_VERSION = 'v113';
+var CACHE_VERSION = 'v114';
 /* The worker has its own Trusted Types context, so the shared URL checks are imported
    through a worker-side 'docsight' policy with the same-origin rule of trusted-html.js. */
 function sameOriginScriptURL(url) {
@@ -135,7 +135,14 @@ function handleFragmentRequest(request) {
   });
 }
 
-function handleStaticRequest(request) {
+/* Template URLs of module files carry the module version (m). A module's own imports do not,
+   so a cached copy could outlive a module update: they come from the network, and from the
+   cache only offline. */
+function isUnversionedModuleAsset(url) {
+  return logicalPathname(url).indexOf('/modules/') === 0 && !url.searchParams.has('m');
+}
+
+function handleStaticRequest(request, networkFirst) {
   return caches.open(STATIC_CACHE).then(function(cache) {
     return cache.match(request).then(function(cached) {
       return { cache: cache, response: cached };
@@ -145,13 +152,16 @@ function handleStaticRequest(request) {
   }, function() {
     return { cache: null, response: null };
   }).then(function(result) {
-    if (result.response) return result.response;
+    if (result.response && !networkFirst) return result.response;
     return fetch(request).then(function(res) {
       if (!res.ok || !result.cache) return res;
       return result.cache.put(request.url, res.clone()).then(
         function() { return res; },
         function() { return res; }
       );
+    }, function(error) {
+      if (result.response) return result.response;
+      throw error;
     });
   });
 }
@@ -234,7 +244,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   if (isStaticRequest(url)) {
-    event.respondWith(handleStaticRequest(request));
+    event.respondWith(handleStaticRequest(request, isUnversionedModuleAsset(url)));
     return;
   }
 

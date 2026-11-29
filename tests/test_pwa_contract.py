@@ -38,6 +38,10 @@ function cacheFor(name) {
           headers: {'Content-Type': 'text/html'}
         });
       }
+      const url = typeof key === 'string' ? key : key.url;
+      if (name === context.STATIC_CACHE && (input.cachedStatic || []).includes(url)) {
+        return new Response('cached', {status: 200});
+      }
       return null;
     },
     put: async function(key) {
@@ -436,6 +440,22 @@ def test_dashboard_fragment_is_never_cached_and_reports_offline(offline):
     assert result["operations"]["puts"] == [
         put for put in result["operations"]["puts"] if put["cache"] != result["shellCache"]
     ]
+
+
+@pytest.mark.parametrize(("path", "network_first"), [
+    ("static/js/app.js?v=1", False),
+    ("modules/community.wan/static/main.js?v=1&m=3.3.4", False),
+    ("modules/community.wan/static/js/helper.mjs", True),
+])
+@pytest.mark.parametrize("offline", [False, True])
+def test_cached_files_without_a_module_version_come_from_the_network_first(path, network_first, offline):
+    url = f"https://example.test/docsight/{path}"
+    result = _run_service_worker(
+        "https://example.test/docsight/", cachedStatic=[url], failFetch=offline,
+        inspectResponses=True, fetches=[{"method": "GET", "url": url}],
+    )
+    # Offline, the cached copy answers either way.
+    assert (result["fetches"][0]["fetches"], result["fetches"][0]["status"]) == (int(network_first), 200)
 
 
 @pytest.mark.parametrize("failure", ["open", "put"])

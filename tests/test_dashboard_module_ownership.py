@@ -106,10 +106,11 @@ def test_unconfigured_modules_keep_setup_without_empty_views(dashboard, prefix):
         )
         assert script is not None
         assert script["src"].startswith(prefix + "/modules/")
+        assert "&m=" in script["src"]  # a module update replaces the cached copy
 
 
 def test_module_asset_cache_generation():
-    assert (ROOT / "app/static/sw.js").read_text().startswith("var CACHE_VERSION = 'v113';")
+    assert (ROOT / "app/static/sw.js").read_text().startswith("var CACHE_VERSION = 'v114';")
 
 
 @pytest.mark.parametrize("docsis", [None, True, False])
