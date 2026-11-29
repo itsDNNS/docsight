@@ -12,19 +12,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from bs4 import BeautifulSoup
-from jinja2 import Environment, TemplateSyntaxError
 
-# Script types the browser runs or checks like inline code (HTML Standard); any other type,
-# parameters included, is an inert data block.
-SCRIPT_TYPES = {"", "module", "importmap", "speculationrules", "text/javascript", "application/javascript", "application/ecmascript",
-                "application/x-ecmascript", "application/x-javascript", "text/ecmascript", "text/jscript",
-                "text/livescript", "text/x-ecmascript", "text/x-javascript",
-                *(f"text/javascript1.{n}" for n in range(6))}
+# The scan reads templates as written and errs toward counting: missing a script would block it,
+# counting one too many keeps today's relaxed policy.
+DATA_SCRIPT_TYPES = {"application/json", "application/ld+json"}
 URL_ATTRIBUTES = {"href", "src", "action", "formaction"}
-PAGE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
+TEMPLATE_SUFFIXES = {".html", ".htm", ".jinja", ".jinja2", ".j2"}
 SCRIPT_SUFFIXES = {".js", ".mjs"}
-JINJA = Environment()
-VALUE = "\ufffc"  # stands in for each {{ value }}; a script type built from one may be executable
 
 
 def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
@@ -34,19 +28,7 @@ def _files(module_path: str | Path, suffixes: set[str]) -> list[Path]:
 def _templates(module_path: str | Path) -> list[Path]:
     """Everything Jinja can render from templates/, whatever its name, and template files anywhere."""
     rendered = {p for p in (Path(module_path) / "templates").rglob("*") if p.is_file()}
-    return sorted(rendered.union(_files(module_path, PAGE_SUFFIXES)))
-
-
-def _rendered_markup(text: str) -> str:
-    """The markup Jinja emits: comments and tags dropped, raw blocks kept, each {{ value }} as VALUE.
-
-    String literals in tags and values stay, since a template can emit markup from one.
-    """
-    try:
-        return "".join(value if kind == "data" else value[1:-1] if kind == "string"
-                       else VALUE if kind == "variable_end" else "" for _, kind, value in JINJA.lex(text))
-    except TemplateSyntaxError:
-        return text
+    return sorted(rendered.union(_files(module_path, TEMPLATE_SUFFIXES)))
 
 
 def template_has_inline_code(text: str, external: bool = False) -> bool:
@@ -54,10 +36,9 @@ def template_has_inline_code(text: str, external: bool = False) -> bool:
 
     With external=True a <script src> counts too, since it may come from a module route.
     """
-    for tag in BeautifulSoup(_rendered_markup(text), "html.parser").find_all(True):
+    for tag in BeautifulSoup(text, "html.parser").find_all(True):
         if tag.name == "script" and (external or not tag.get("src")):
-            script_type = str(tag.get("type", "")).strip().lower()
-            if script_type in SCRIPT_TYPES or VALUE in script_type:
+            if str(tag.get("type", "")).strip().lower() not in DATA_SCRIPT_TYPES:
                 return True
         for name, value in tag.attrs.items():
             if name.lower().startswith("on") and len(name) > 2:
