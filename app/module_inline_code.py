@@ -34,7 +34,8 @@ def _files(module_path: str | Path, suffixes: tuple[str, ...] = ("",)) -> list[P
 
 def _templates(module_path: str | Path) -> list[Path]:
     """Everything Jinja can render from templates/, whatever its name, and template files anywhere."""
-    return sorted({*_files(Path(module_path) / "templates"), *_files(module_path, TEMPLATE_SUFFIXES)})
+    found = [*_files(Path(module_path) / "templates"), *_files(module_path, TEMPLATE_SUFFIXES)]
+    return sorted({str(path): path for path in found}.values())  # by name: Windows paths ignore case
 
 
 def template_has_inline_code(text: str, external: bool = False) -> bool:
