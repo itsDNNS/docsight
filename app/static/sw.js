@@ -176,7 +176,8 @@ function shellAssetUrls(html) {
   while ((match = pattern.exec(html))) {
     var url;
     try {
-      url = new URL(match[1].replace(/&amp;/g, '&'), REGISTRATION_SCOPE);
+      // Undo the HTML escaping Jinja applies to attribute values (a module version may hold a quote).
+      url = new URL(match[1].replace(/&#39;/g, "'").replace(/&#34;/g, '"').replace(/&amp;/g, '&'), REGISTRATION_SCOPE);
     } catch (error) {
       continue;
     }

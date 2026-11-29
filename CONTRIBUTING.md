@@ -203,7 +203,11 @@ integration can keep its setup dialog available before it is configured. Missing
 or unsafe dialog templates reject the complete module contribution plan.
 
 The module static directory's `main.js` loads automatically, with a versioned URL,
-on both Dashboard and Settings when the module is enabled. Top-level execution
+on both Dashboard and Settings when the module is enabled. URLs from
+`module_static_url()` carry the module's `version`, so raise it in `manifest.json`
+whenever the module's files change; the service worker otherwise keeps serving
+the cached copy. Files a module loads by itself (such as imports) without that
+version come from the network first. Top-level execution
 must tolerate missing dashboard elements and globals. Expose an idempotent view
 initialization hook (for example `window.initExampleView`) and wire it into the
 existing dashboard routing convention. Guard absent view elements and ensure
