@@ -1102,6 +1102,8 @@
   "chart_zoom_hint": "Arrastra para ampliar, doble clic para restablecer",
   "offline_title": "Sin conexión",
   "offline_banner_text": "Se muestra el último panel conocido en modo de solo lectura. Los datos en vivo del módem y la actualización manual no están disponibles hasta que DOCSight se vuelva a conectar.",
+  "offline_last_known": "Último panel conocido: {time}",
+  "offline_last_known_unavailable": "La hora del último panel conocido no está disponible",
   "glossary_media_label": "Medios de {term}",
   "palette_open": "Buscar",
   "palette_title": "Buscar en DOCSight",

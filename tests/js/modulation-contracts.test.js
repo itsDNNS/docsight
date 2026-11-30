@@ -245,21 +245,17 @@ for (const lang of ['en', 'de']) {
     });
 }
 
-for (const direction of ['us', 'ds']) {
-    for (const count of [7, 30]) {
-        test(`${direction} ${count}d modulation curves have no persistent points`, async () => {
-            const b = browser();
-            b.init();
-            await b.reply(overview(direction, '3.0', count));
-            assert.equal(b.charts.length, 2);
-            for (const chart of b.charts) {
-                for (const series of chart.options.series.slice(1)) {
-                    assert.equal(series.points.show, false, series.label);
-                }
-            }
-        });
+test('us 7d modulation curves have no persistent points', async () => {
+    const b = browser();
+    b.init();
+    await b.reply(overview('us', '3.0', 7));
+    assert.equal(b.charts.length, 2);
+    for (const chart of b.charts) {
+        for (const series of chart.options.series.slice(1)) {
+            assert.equal(series.points.show, false, series.label);
+        }
     }
-}
+});
 
 test('intraday stepped modulation curve has no persistent points', () => {
     const b = browser();

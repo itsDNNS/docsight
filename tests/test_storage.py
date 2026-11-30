@@ -563,19 +563,30 @@ _DETAILS_ROWS = {
 }
 
 
-@pytest.mark.parametrize("stored, decoded", [
-    (None, None), ("", ""), ('{"a": 1}', {"a": 1}), ("[1, 2]", [1, 2]), ("5", 5), ("not json", "not json"),
-    (b'{"a": 1}', {"a": 1}), (b"not json", "not json"), (b"\xff", "\ufffd"),
-], ids=["null", "empty", "object", "list", "scalar", "malformed", "blob_object", "blob_malformed", "blob_not_text"])
-@pytest.mark.parametrize("table, method, args, keeps_empty", [
-    pytest.param("events", "get_events", (), True, id="get_events"),
-    pytest.param("events", "get_recent_events", (), True, id="get_recent_events"),
-    pytest.param("events", "get_correlation_timeline", (*_ALL_TIME, {"events"}), False, id="timeline_events"),
-    pytest.param("smart_capture_executions", "get_execution", (1,), True, id="get_execution"),
-    pytest.param("smart_capture_executions", "get_fired_unmatched", ("a",), True, id="get_fired_unmatched"),
-    pytest.param("smart_capture_executions", "get_executions", (), True, id="get_executions"),
-    pytest.param("smart_capture_executions", "get_correlation_timeline", (*_ALL_TIME, {"capture"}), False,
-                 id="timeline_capture"),
+_DETAIL_PAYLOADS = (
+    ("null", None, None), ("empty", "", ""), ("object", '{"a": 1}', {"a": 1}),
+    ("list", "[1, 2]", [1, 2]), ("scalar", "5", 5), ("malformed", "not json", "not json"),
+    ("blob_object", b'{"a": 1}', {"a": 1}), ("blob_malformed", b"not json", "not json"),
+    ("blob_not_text", b"\xff", "\ufffd"),
+)
+_DETAIL_READERS = (
+    ("get_events", "events", "get_events", (), True),
+    ("get_recent_events", "events", "get_recent_events", (), True),
+    ("timeline_events", "events", "get_correlation_timeline", (*_ALL_TIME, {"events"}), False),
+    ("get_execution", "smart_capture_executions", "get_execution", (1,), True),
+    ("get_fired_unmatched", "smart_capture_executions", "get_fired_unmatched", ("a",), True),
+    ("get_executions", "smart_capture_executions", "get_executions", (), True),
+    ("timeline_capture", "smart_capture_executions", "get_correlation_timeline", (*_ALL_TIME, {"capture"}), False),
+)
+
+
+@pytest.mark.parametrize("table, method, args, keeps_empty, stored, decoded", [
+    *(pytest.param("events", "get_events", (), True, stored, decoded, id=f"get_events-{pid}")
+      for pid, stored, decoded in _DETAIL_PAYLOADS),
+    *(pytest.param(table, method, args, keeps_empty, stored, decoded, id=f"{rid}-{pid}")
+      for rid, table, method, args, keeps_empty in _DETAIL_READERS[1:]
+      # Every reader decodes through decode_details; only the timeline drops empty details.
+      for pid, stored, decoded in _DETAIL_PAYLOADS[1:3] if pid == "object" or not keeps_empty),
 ])
 def test_stored_details_decode_alike_in_every_reader(storage, table, method, args, keeps_empty, stored, decoded):
     """Readers return parsed JSON details; anything else comes back as text, never as bytes.
@@ -590,10 +601,13 @@ def test_stored_details_decode_alike_in_every_reader(storage, table, method, arg
         assert "details" not in row
 
 
-@pytest.mark.parametrize("stored, loaded", [
-    (None, None), ("", None), ('{"a": 1}', {"a": 1}), ("[1]", None), ("not json", None),
-], ids=["null", "empty", "object", "list", "malformed"])
-@pytest.mark.parametrize("column, key", [("analysis_meta_json", "analysis_meta"), ("raw_json", "raw_data")])
+@pytest.mark.parametrize("column, key, stored, loaded", [
+    *(("analysis_meta_json", "analysis_meta", stored, loaded) for stored, loaded in [
+        (None, None), ("", None), ('{"a": 1}', {"a": 1}), ("[1]", None), ("not json", None),
+    ]),
+    # Both columns load through _load_json_object.
+    ("raw_json", "raw_data", '{"a": 1}', {"a": 1}),
+], ids=["null", "empty", "object", "list", "malformed", "raw_json-object"])
 def test_snapshot_json_columns_load_as_objects_or_none(storage, column, key, stored, loaded):
     ts = "2026-06-01T10:00:00Z"
     with storage._write() as conn:

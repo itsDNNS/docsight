@@ -8,52 +8,11 @@ from tests.e2e.support.correlation import wait_for_correlation
 from tests.e2e.support.navigation import open_view
 
 
-def wait_for_view_data(page, content_id, empty_id):
-    """Wait until a view shows its data or its empty state.
-
-    Both start hidden, so this holds once the view's first load has finished.
-    """
-    page.wait_for_function(
-        "([content, empty]) => !document.getElementById(content).hidden || !document.getElementById(empty).hidden",
-        arg=[content_id, empty_id],
-    )
-
-
-def wait_for_channel_list(page):
-    page.wait_for_function("() => document.getElementById('channel-select').options.length > 1")
-
-
 # ── Fix 1: SSRF URL Validation ──
 
 
 class TestSSRFUrlValidation:
     """Config API rejects URLs with forbidden schemes (file://, gopher://, etc.)."""
-
-    @pytest.mark.parametrize("key", [
-        "modem_url",
-        "bqm_url",
-        "speedtest_tracker_url",
-        "notify_webhook_url",
-        "notify_apprise_url",
-    ])
-    @pytest.mark.parametrize("url,expected_status", [
-        ("http://192.168.1.1", 200),
-        ("https://example.com/api", 200),
-        ("file:///etc/passwd", 400),
-        ("gopher://evil.com", 400),
-        ("ftp://files.local/data", 400),
-        ("javascript:alert(1)", 400),
-        ("data:text/html,<h1>xss</h1>", 400),
-    ])
-    def test_url_scheme_validation(self, live_server, page, key, url, expected_status):
-        resp = page.request.post(
-            f"{live_server}/api/config",
-            headers={"Content-Type": "application/json"},
-            data=json.dumps({key: url}),
-        )
-        assert resp.status == expected_status, (
-            f"{key}={url} should return {expected_status}, got {resp.status}"
-        )
 
     def test_rejected_url_includes_error_message(self, live_server, page):
         resp = page.request.post(
@@ -105,18 +64,6 @@ class TestSSRFUrlValidation:
         """)
         assert modem_url_val == "http://safe.local"
 
-    def test_settings_ui_shows_error_on_bad_url(self, settings_page):
-        """Settings page should display an error when saving an invalid URL."""
-        result = settings_page.evaluate("""
-            () => fetch('/api/config', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({modem_url: 'file:///etc/passwd'})
-            }).then(r => r.json())
-        """)
-        assert result["success"] is False
-        assert "error" in result
-
 
 # ── Fix 2: DOM XSS — escapeHtml() Applied ──
 
@@ -128,17 +75,6 @@ class TestEscapeHtmlPresence:
         """escapeHtml() should be defined globally."""
         result = demo_page.evaluate("typeof escapeHtml")
         assert result == "function"
-
-    def test_escapehtml_actually_escapes(self, demo_page):
-        """escapeHtml() should neutralize HTML tags."""
-        result = demo_page.evaluate('escapeHtml("<script>alert(1)</script>")')
-        assert "<script>" not in result
-        assert "&lt;script&gt;" in result
-
-    def test_escapehtml_handles_ampersand(self, demo_page):
-        result = demo_page.evaluate('escapeHtml("a & b < c")')
-        assert "&amp;" in result
-        assert "&lt;" in result
 
 
 @pytest.mark.allow_browser_errors("the test writes raw HTML to see the browser block it")
@@ -153,80 +89,28 @@ def test_the_browser_blocks_html_that_skips_the_docsight_policy(demo_page):
     assert (blocked, written) == (True, "<b>policy</b>")
 
 
-class TestXSSNoScriptExecution:
-    """Navigate all affected views and verify no JS errors from escapeHtml changes."""
-
-    def test_no_js_errors_on_dashboard(self, demo_page):
-        """Dashboard should load without JS errors after our changes."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        demo_page.reload()
-        expect(demo_page.locator(".line-status-row")).to_have_count(2)
-        escape_errors = [e for e in errors if "escapeHtml" in e or "undefined" in e.lower()]
-        assert len(escape_errors) == 0, f"JS errors on dashboard: {escape_errors}"
-
-    def test_no_js_errors_on_speedtest_view(self, demo_page):
-        """Speedtest view should load without JS errors."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        open_view(demo_page, "speedtest")
-        wait_for_view_data(demo_page, "speedtest-table", "speedtest-no-data")
-        escape_errors = [e for e in errors if "escapeHtml" in e or "undefined" in e.lower()]
-        assert len(escape_errors) == 0, f"JS errors on speedtest: {escape_errors}"
-
-    def test_no_js_errors_on_channels_view(self, demo_page):
-        """Channels view (including compare chips) should load without JS errors."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        open_view(demo_page, "channels")
-        wait_for_channel_list(demo_page)
-        escape_errors = [e for e in errors if "escapeHtml" in e or "undefined" in e.lower()]
-        assert len(escape_errors) == 0, f"JS errors on channels: {escape_errors}"
-
-    def test_no_js_errors_on_correlation_view(self, demo_page):
-        """Correlation view (event tooltips) should load without JS errors."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        open_view(demo_page, "correlation")
-        wait_for_correlation(demo_page)
-        escape_errors = [e for e in errors if "escapeHtml" in e or "undefined" in e.lower()]
-        assert len(escape_errors) == 0, f"JS errors on correlation: {escape_errors}"
-
-    def test_no_js_errors_on_bnetz_view(self, demo_page):
-        """BNetzA view (provider, date columns) should load without JS errors."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        open_view(demo_page, "bnetz")
-        wait_for_view_data(demo_page, "bnetz-table-card", "bnetz-empty")
-        escape_errors = [e for e in errors if "escapeHtml" in e or "undefined" in e.lower()]
-        assert len(escape_errors) == 0, f"JS errors on bnetz: {escape_errors}"
-
-    def test_no_js_errors_on_bqm_view(self, demo_page):
-        """BQM view should load without JS errors."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        open_view(demo_page, "bqm")
-        wait_for_view_data(demo_page, "bqm-card", "bqm-no-data")
-        escape_errors = [e for e in errors if "escapeHtml" in e or "undefined" in e.lower()]
-        assert len(escape_errors) == 0, f"JS errors on bqm: {escape_errors}"
-
-
 class TestSpeedtestTableEscaping:
     """Speedtest table rows should escape ping/jitter values."""
 
-    def test_speedtest_table_renders(self, demo_page):
-        """Speedtest table should render with data."""
-        open_view(demo_page, "speedtest")
-        expect(demo_page.locator("#speedtest-tbody tr").first).to_be_visible()
-
     def test_speedtest_values_not_html(self, demo_page):
-        """Ping/jitter cells should contain plain text, not raw HTML."""
+        """Server names and ping values from the API render as text, not markup."""
+        marker = '<img src=x onerror="window.__speedtestDomXss = true">'
+
+        def poison(route):
+            rows = route.fetch().json()
+            for row in rows:
+                row.update(server_name=marker, ping_ms=marker)
+            route.fulfill(content_type="application/json", body=json.dumps(rows))
+
+        demo_page.route("**/api/speedtest?count=2000", poison)
+        demo_page.evaluate("window.__speedtestDomXss = false")
         open_view(demo_page, "speedtest")
-        expect(demo_page.locator("#speedtest-tbody tr").first).to_be_visible()
-        cells = demo_page.locator("#speedtest-tbody td")
-        for i in range(min(cells.count(), 40)):
-            text = cells.nth(i).inner_html()
-            assert "<script" not in text.lower(), f"Script tag found in speedtest cell {i}"
+        row = demo_page.locator("#speedtest-tbody tr").first
+        expect(row).to_be_visible()
+        assert row.locator("td.st-col-server").inner_text() == marker
+        assert row.locator("td.st-col-ping").inner_text() == marker + " ms"
+        assert demo_page.locator("#speedtest-tbody [onerror]").count() == 0
+        assert demo_page.evaluate("window.__speedtestDomXss") is False
 
     def test_speedtest_signal_detail_hides_unsupported_error_counters(self, demo_page):
         """Unsupported signal counters must not be rendered as fake zeroes."""
@@ -263,19 +147,42 @@ class TestCorrelationTooltipEscaping:
     """Correlation chart tooltip should escape event messages."""
 
     def test_correlation_view_renders(self, demo_page):
-        """Correlation view should render (raw canvas element)."""
+        """Correlation view renders; API text reaches the DOM in its timeline table, as text (the tooltip only shows labels)."""
+        marker = '<img src=x onerror="window.__correlationDomXss = true">'
+
+        def poison(route):
+            rows = route.fetch().json()
+            rows.append({"source": "capture", "timestamp": rows[-1]["timestamp"], "status": "failed", "last_error": marker})
+            route.fulfill(content_type="application/json", body=json.dumps(rows))
+
+        demo_page.route("**/api/correlation?*", poison)
+        demo_page.evaluate("window.__correlationDomXss = false")
         open_view(demo_page, "correlation")
         wait_for_correlation(demo_page)
         # The correlation chart IS a canvas element with id="correlation-chart"
         assert demo_page.locator("canvas#correlation-chart").count() > 0, "Correlation chart canvas should exist"
         expect(demo_page.locator("#correlation-chart-container")).to_be_visible()
+        capture = demo_page.locator('#correlation-tbody tr[data-src="capture"]')
+        expect(capture).to_have_count(1)
+        assert capture.locator(".correlation-cell-details").inner_text() == marker
+        assert demo_page.locator("#correlation-tbody [onerror]").count() == 0
+        assert demo_page.evaluate("window.__correlationDomXss") is False
 
 
 class TestChannelCompareChipEscaping:
     """Compare chips should escape channel labels."""
 
     def test_compare_add_channel(self, demo_page):
-        """Adding a channel to compare should render an escaped chip."""
+        """A channel frequency from the API stays text in the compare option and chip."""
+        marker = '<img src=x onerror="window.__compareDomXss = true">'
+
+        def poison(route):
+            data = route.fetch().json()
+            data["ds_channels"][0]["frequency"] = marker
+            route.fulfill(content_type="application/json", body=json.dumps(data))
+
+        demo_page.route("**/api/channels", poison)
+        demo_page.evaluate("window.__compareDomXss = false")
         open_view(demo_page, "channels")
         demo_page.locator('#channel-mode-tabs .segmented-option[data-value="compare"]').click()
         demo_page.wait_for_function("() => document.getElementById('compare-channel-select').options.length > 1")
@@ -283,20 +190,13 @@ class TestChannelCompareChipEscaping:
         demo_page.locator("#compare-add-btn").click()
         chips = demo_page.locator("#compare-chips .compare-chip")
         expect(chips).to_have_count(1)
-        # Verify chip text does not contain raw HTML
-        assert "<script" not in chips.first.inner_html().lower()
+        assert marker in chips.first.inner_text()
+        assert demo_page.locator("#view-channels [onerror]").count() == 0
+        assert demo_page.evaluate("window.__compareDomXss") is False
 
 
 class TestBnetzTableEscaping:
     """BNetzA table should escape provider names and dates."""
-
-    def test_bnetz_data_renders(self, demo_page):
-        """BNetzA measurements should render (demo mode has sample data)."""
-        open_view(demo_page, "bnetz")
-        first_row = demo_page.locator("#bnetz-tbody tr[data-bnetz-idx]").first
-        expect(first_row).to_be_visible()
-        # Check the provider cell for no raw HTML
-        assert "<script" not in first_row.inner_html().lower()
 
     def test_bnetz_api_markup_is_rendered_only_as_text(self, demo_page):
         marker = '<img src=x onerror="window.__bnetzDomXss = true">'

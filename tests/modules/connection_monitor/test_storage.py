@@ -12,12 +12,17 @@ from app.modules.connection_monitor.storage import ConnectionMonitorStorage
 
 
 # Each retention job that spares pinned days, with the rows it prunes.
-_RETENTION_JOBS = pytest.mark.parametrize(("prune", "rows"), [
-    (lambda storage, tid, zone: storage.cleanup(7, zone), lambda storage, tid: storage.get_samples(tid)),
-    (lambda storage, tid, zone: storage.aggregate_raw_to_buckets(tid, cutoff=time.time(), tz_name=zone),
+_RETENTION_JOB_SPECS = [
+    ("cleanup", lambda storage, tid, zone: storage.cleanup(7, zone), lambda storage, tid: storage.get_samples(tid)),
+    ("aggregate", lambda storage, tid, zone: storage.aggregate_raw_to_buckets(tid, cutoff=time.time(), tz_name=zone),
      lambda storage, tid: storage.get_samples(tid)),
-    (lambda storage, tid, zone: storage.cleanup_traces(7, zone), lambda storage, tid: storage.get_traces(tid)),
-], ids=["cleanup", "aggregate", "traces"])
+    ("traces", lambda storage, tid, zone: storage.cleanup_traces(7, zone), lambda storage, tid: storage.get_traces(tid)),
+]
+_RETENTION_JOBS = pytest.mark.parametrize(
+    ("prune", "rows"),
+    [(prune, rows) for _, prune, rows in _RETENTION_JOB_SPECS],
+    ids=[name for name, _, _ in _RETENTION_JOB_SPECS],
+)
 
 
 def _store(storage, stamps):
@@ -197,19 +202,29 @@ class TestPinnedDays:
     def test_unpin_nonexistent(self, storage):
         assert storage.unpin_day("2026-01-01") is False
 
-    @pytest.mark.parametrize(("zone", "day"), [
-        ("UTC", "2026-07-10"),
-        ("UTC", "1969-12-31"),  # stored before pin dates were limited to 1970 onwards
-        ("Europe/Berlin", "2026-07-10"),
-        ("Europe/Berlin", "2026-03-29"),  # DST starts
-        ("Europe/Berlin", "2026-10-25"),  # DST ends
-        ("Asia/Tokyo", "2026-07-10"),
-        ("America/New_York", "2026-07-10"),
-        ("America/New_York", "2026-03-08"),  # DST starts
-        ("America/New_York", "2026-11-01"),  # DST ends
-        ("Pacific/Honolulu", "2026-07-10"),
-    ])
-    @_RETENTION_JOBS
+    @pytest.mark.parametrize(
+        ("zone", "day", "prune", "rows"),
+        [
+            *(
+                pytest.param(zone, day, _RETENTION_JOB_SPECS[0][1], _RETENTION_JOB_SPECS[0][2], id=f"cleanup-{zone}-{day}")
+                for zone, day in [
+                    ("UTC", "2026-07-10"),
+                    ("UTC", "1969-12-31"),  # stored before pin dates were limited to 1970 onwards
+                    ("Europe/Berlin", "2026-07-10"),
+                    ("Europe/Berlin", "2026-03-29"),  # DST starts
+                    ("Europe/Berlin", "2026-10-25"),  # DST ends
+                    ("Asia/Tokyo", "2026-07-10"),
+                    ("America/New_York", "2026-07-10"),
+                    ("America/New_York", "2026-03-08"),  # DST starts
+                    ("America/New_York", "2026-11-01"),  # DST ends
+                    ("Pacific/Honolulu", "2026-07-10"),
+                ]
+            ),
+            # All retention jobs share _not_pinned(conn, tz_name); retain DST-boundary wiring checks for aggregate and traces.
+            pytest.param("Europe/Berlin", "2026-03-29", _RETENTION_JOB_SPECS[1][1], _RETENTION_JOB_SPECS[1][2], id="aggregate-Europe/Berlin-2026-03-29"),
+            pytest.param("Europe/Berlin", "2026-03-29", _RETENTION_JOB_SPECS[2][1], _RETENTION_JOB_SPECS[2][2], id="traces-Europe/Berlin-2026-03-29"),
+        ],
+    )
     def test_retention_keeps_exactly_the_pinned_local_day(self, storage, foreign_system_tz, zone, day, prune, rows):
         """Rows are kept for the pinned day in the configured zone, not the UTC or system day."""
         midnight = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo(zone))

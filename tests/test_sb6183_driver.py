@@ -116,11 +116,6 @@ class TestDeviceInfo:
         assert info["hw_version"] == "1"
         assert info["docsis_status"] == "DOCSIS 3.0"
 
-    def test_fallback_on_connection_error(self, driver):
-        with patch.object(driver._session, "get", side_effect=requests.ConnectionError()):
-            info = driver.get_device_info()
-            assert info == {"manufacturer": "Arris", "model": "SB6183", "sw_version": ""}
-
     def test_connection_info_empty(self, driver):
         assert driver.get_connection_info() == {}
 

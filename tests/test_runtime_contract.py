@@ -137,7 +137,7 @@ def test_server_lifecycle_concurrent_close_reaches_server_once():
 
 
 def test_apply_timezone_skips_missing_tzset(monkeypatch):
-    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("TZ", "Pacific/Kiritimati")  # differs from every target, so monkeypatch restores it
     monkeypatch.delattr(app_main.time, "tzset", raising=False)
 
     app_main._apply_timezone(_Config())
@@ -148,7 +148,7 @@ def test_apply_timezone_skips_missing_tzset(monkeypatch):
 def test_apply_timezone_calls_tzset_when_available(monkeypatch):
     calls = []
 
-    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("TZ", "Pacific/Kiritimati")  # differs from every target, so monkeypatch restores it
     monkeypatch.setattr(app_main.time, "tzset", lambda: calls.append("tzset"), raising=False)
 
     app_main._apply_timezone(_Config("UTC"))
@@ -162,7 +162,7 @@ def test_config_save_handler_stops_then_restarts_when_configured(monkeypatch):
     cfg = _Config(timezone="Europe/Berlin", history_days=30, configured=True)
     storage = _Storage()
 
-    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("TZ", "Pacific/Kiritimati")  # differs from every target, so monkeypatch restores it
     monkeypatch.delattr(app_main.time, "tzset", raising=False)
 
     app_main._handle_config_changed(

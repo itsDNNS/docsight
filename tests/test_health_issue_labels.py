@@ -18,8 +18,9 @@ from app.blueprints.data_bp import _ISSUE_LABELS as EXPORT_LABELS
 from app.modules.mqtt.publisher import _ISSUE_LABELS as MQTT_LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_CATALOGS = sorted((ROOT / "app" / "i18n").glob("*.json"))
-REPORT_CATALOGS = sorted((ROOT / "app" / "modules" / "reports" / "i18n").glob("*.json"))
+# English is the source catalog; the catalog contract keeps every other language in step with it.
+APP_CATALOG = ROOT / "app" / "i18n" / "en.json"
+REPORT_CATALOG = ROOT / "app" / "modules" / "reports" / "i18n" / "en.json"
 
 
 def _string_constants(nodes) -> set[str]:
@@ -67,15 +68,11 @@ def test_issue_has_export_and_mqtt_label(issue):
     assert MQTT_LABELS.get(issue)
 
 
-@pytest.mark.parametrize("catalog", APP_CATALOGS, ids=lambda p: p.stem)
-def test_issue_has_snapshot_label_in_every_language(catalog):
-    strings = json.loads(catalog.read_text(encoding="utf-8"))
-    missing = [issue for issue in SUMMARY_ISSUES if not strings.get(f"issue_{issue}")]
-    assert not missing, f"{catalog.stem}: {missing}"
+def test_issue_has_snapshot_label():
+    strings = json.loads(APP_CATALOG.read_text(encoding="utf-8"))
+    assert [issue for issue in SUMMARY_ISSUES if not strings.get(f"issue_{issue}")] == []
 
 
-@pytest.mark.parametrize("catalog", REPORT_CATALOGS, ids=lambda p: p.stem)
-def test_issue_has_report_label_in_every_language(catalog):
-    labels = json.loads(catalog.read_text(encoding="utf-8"))["issue_labels"]
-    missing = [issue for issue in SUMMARY_ISSUES if not labels.get(issue)]
-    assert not missing, f"{catalog.stem}: {missing}"
+def test_issue_has_report_label():
+    labels = json.loads(REPORT_CATALOG.read_text(encoding="utf-8"))["issue_labels"]
+    assert [issue for issue in SUMMARY_ISSUES if not labels.get(issue)] == []

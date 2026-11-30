@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Przeciągnij, aby powiększyć, kliknij dwukrotnie, aby zresetować",
   "offline_title": "Offline",
   "offline_banner_text": "Wyświetlany jest ostatni znany pulpit w trybie tylko do odczytu. Dane modemu na żywo i ręczne odświeżanie będą niedostępne, dopóki DOCSight nie połączy się ponownie.",
+  "offline_last_known": "Ostatni znany pulpit: {time}",
+  "offline_last_known_unavailable": "Czas ostatniego znanego pulpitu jest niedostępny",
   "glossary_media_label": "Multimedia dla {term}",
   "palette_open": "Szukaj",
   "palette_title": "Szukaj w DOCSight",

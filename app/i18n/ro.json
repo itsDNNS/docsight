@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Trageți pentru zoom, dublu clic pentru resetare",
   "offline_title": "Offline",
   "offline_banner_text": "Se afișează ultimul panou cunoscut în mod doar citire. Datele live ale modemului și reîmprospătarea manuală nu sunt disponibile până când DOCSight se reconectează.",
+  "offline_last_known": "Ultimul panou cunoscut: {time}",
+  "offline_last_known_unavailable": "Ora ultimului panou cunoscut nu este disponibilă",
   "glossary_media_label": "Media pentru {term}",
   "palette_open": "Caută",
   "palette_title": "Caută în DOCSight",

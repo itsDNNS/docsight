@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Drag to zoom, double-click to reset",
   "offline_title": "Offline",
   "offline_banner_text": "Showing last-known dashboard shell in read-only mode. Live modem data and manual refresh are unavailable until DOCSight reconnects.",
+  "offline_last_known": "Last-known shell: {time}",
+  "offline_last_known_unavailable": "Last-known shell timestamp unavailable",
   "glossary_media_label": "Media for {term}",
   "palette_open": "Search",
   "palette_title": "Search DOCSight",

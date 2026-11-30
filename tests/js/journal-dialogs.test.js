@@ -176,7 +176,9 @@ const OUTCOMES = [
 ];
 
 for (const site of SITES) {
-    for (const [outcome, answer, expected, result] of OUTCOMES) {
+    // journalSend rejects an answer that is not JSON and no answer with different errors, neither carrying
+    // journalError, so each site's one catch shows the network error; the first is checked once, each catch offline.
+    for (const [outcome, answer, expected, result] of OUTCOMES.filter(([name]) => site === SITES[0] || name !== 'an answer that is not JSON')) {
         test(`${site.name} after ${outcome}`, async () => {
             const harness = journal([answer(site)]);
             site.start(harness);

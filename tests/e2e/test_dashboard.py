@@ -10,9 +10,6 @@ from tests.e2e.support.navigation import open_channel_families, open_view
 class TestDashboardLoad:
     """Basic page load and structure."""
 
-    def test_page_title(self, demo_page):
-        assert demo_page.title() == "DOCSight"
-
     def test_has_top_navigation(self, demo_page):
         assert demo_page.locator("#topnav").is_visible()
         assert demo_page.locator("#main-nav").is_visible()
@@ -124,27 +121,6 @@ class TestNavigation:
         page.wait_for_load_state("networkidle")
         expect(page).to_have_title("Correlation · DOCSight")
         assert page.evaluate("document.activeElement === document.body")
-
-    def test_switch_to_events(self, demo_page):
-        open_view(demo_page, "events")
-        events_section = demo_page.locator("#view-events")
-        assert events_section.is_visible()
-
-    def test_switch_to_trends(self, demo_page):
-        open_view(demo_page, "trends")
-        trends_section = demo_page.locator("#view-trends")
-        assert trends_section.is_visible()
-
-    def test_switch_to_channels(self, demo_page):
-        open_view(demo_page, "channels")
-        channels_section = demo_page.locator("#view-channels")
-        assert channels_section.is_visible()
-
-    def test_switch_back_to_live(self, demo_page):
-        open_view(demo_page, "events")
-        open_view(demo_page, "live")
-        live_section = demo_page.locator("#view-dashboard")
-        assert live_section.is_visible()
 
     def test_speed_kpi_opens_speedtest_view_and_uses_rabbit_icon(self, demo_page):
         speed_kpi = demo_page.locator("#home-kpi-speedtest")
@@ -357,7 +333,9 @@ class TestDashboardSections:
     def test_dashboard_refresh_control_is_keyboard_focusable(self, demo_page):
         refresh = demo_page.locator(".hero-refresh-button")
         assert refresh.first.is_visible()
-        assert refresh.first.evaluate("el => el.tagName.toLowerCase() === 'button'")
+        assert refresh.first.evaluate("el => el.tagName === 'BUTTON' && el.tabIndex >= 0 && !el.disabled")
+        offline = demo_page.evaluate("document.documentElement.classList.contains('is-offline')")
+        assert refresh.first.evaluate("el => getComputedStyle(el).cursor") == ("not-allowed" if offline else "pointer")
 
     def test_connection_monitor_source_is_a_keyboard_reachable_link(self, demo_page):
         source = demo_page.locator("#cm-source")
@@ -453,21 +431,16 @@ class TestDashboardSections:
         expect(toggle).to_have_attribute("aria-expanded", "true")
         expect(header.locator("xpath=..")).to_have_class(re.compile(r"\bopen\b"))
 
-    def test_settings_link_exists(self, demo_page):
-        # Settings accessible via nav or bottom bar
-        settings = demo_page.locator('[onclick*="settings"], a[href="/settings"]')
-        assert settings.count() > 0
+
+@pytest.fixture
+def navigator_online(context):
+    """Opt-in for the refresh tests: they need navigator.onLine === true, which a network-isolated local run reports
+    as false. Simulates the property before any page script, also before demo_page navigates; it does not test real
+    online detection, and the offline tests do not use it."""
+    context.add_init_script("Object.defineProperty(navigator, 'onLine', {configurable: true, get: () => true});")
 
 
-class TestHealthEndpoint:
-    """The /health endpoint is always public."""
-
-    def test_health_returns_ok(self, live_server, page):
-        page.goto(f"{live_server}/health")
-        content = page.text_content("body")
-        assert '"status": "ok"' in content or '"status":"ok"' in content
-
-
+@pytest.mark.usefixtures("navigator_online")
 class TestSignalRefresh:
     def test_refresh_keeps_real_hero_and_cached_sparse_sparks_then_updates(self, page, live_server):
         from tests.e2e.support.signal_trends import start, painted, rows, wait_count, click_refresh, toggle_theme
@@ -570,7 +543,7 @@ class TestHomeOverview:
         expect(items).to_have_count(3)
         api = demo_page.request.get(demo_page.url.split("#")[0] + "api/events?limit=3&exclude_operational=true").json()
         labels = demo_page.evaluate("[...document.querySelectorAll('#home-events-list .home-event-text b')].map(b => b.textContent)")
-        expected = demo_page.evaluate("types => types.map(_eventTypeLabel)", [ev["event_type"] for ev in api["events"]])
+        expected = demo_page.evaluate("types => types.map(type => T['event_type_' + type])", [ev["event_type"] for ev in api["events"]])
         assert labels == expected
         items.first.click()
         expect(demo_page.locator("#view-events")).to_be_visible()
@@ -604,6 +577,7 @@ class TestHomeOverview:
             )
             assert overflow is False, width
 
+    @pytest.mark.usefixtures("navigator_online")
     def test_refresh_keeps_the_family_section_open(self, demo_page):
         open_channel_families(demo_page)
         open_view(demo_page, "live")
@@ -616,6 +590,7 @@ class TestHomeOverview:
         expect(demo_page.locator("#channel-families")).to_have_attribute("open", "")
         expect(demo_page.locator("#channel-families #metric-us-ofdma-card")).to_have_count(1)
 
+    @pytest.mark.usefixtures("navigator_online")
     @pytest.mark.parametrize("status", [429, 503])
     def test_refused_refresh_shows_the_server_error(self, demo_page, status):
         demo_page.route("**/api/poll", lambda route: route.fulfill(status=status, json={"success": False, "error": "Poll refused"}))

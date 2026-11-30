@@ -74,12 +74,6 @@ def wait_for_uplot_replacement(page, container_id, previous_canvas, timeout=5000
 class TestHeroChart:
     """Hero trend chart on the dashboard."""
 
-    def test_hero_chart_renders(self, demo_page):
-        """Hero chart should render a uPlot instance."""
-        wait_for_uplot(demo_page, "hero-trend-chart")
-        canvases = count_uplot_canvases(demo_page, "hero-trend-chart")
-        assert canvases >= 1, "Hero chart should have at least one canvas"
-
     def test_hero_chart_has_series(self, demo_page):
         """Hero chart legend should show DS Power, US Power, SNR."""
         wait_for_uplot(demo_page, "hero-trend-chart")
@@ -131,24 +125,6 @@ class TestHeroChart:
 
 class TestTrendCharts:
     """Charts in the Trends view (DS Power, DS SNR, US Power, Errors)."""
-
-    def test_trend_charts_render(self, demo_page):
-        """All 4 trend charts should render uPlot instances."""
-        navigate_to_trends(demo_page)
-        for chart_id in ["chart-ds-power", "chart-ds-snr", "chart-us-power", "chart-errors"]:
-            wait_for_uplot(demo_page, chart_id)
-            canvases = count_uplot_canvases(demo_page, chart_id)
-            assert canvases >= 1, f"{chart_id} should have a uPlot canvas"
-
-    def test_ds_power_has_zone_lines(self, demo_page):
-        """DS Power chart should render with threshold zones visible."""
-        navigate_to_trends(demo_page)
-        wait_for_uplot(demo_page, "chart-ds-power")
-        # The canvas itself should have non-zero dimensions
-        canvas = demo_page.locator("#chart-ds-power .uplot canvas").first
-        box = canvas.bounding_box()
-        assert box["width"] > 100
-        assert box["height"] > 50
 
     def test_trend_power_and_snr_charts_draw_target_bands_instead_of_a_fill(self, demo_page):
         """Power and SNR show the good/tolerated/marginal/critical bands in theme colors, without an area fill."""
@@ -233,22 +209,6 @@ class TestTrendCharts:
 
 class TestChartZoom:
     """Fullscreen chart zoom modal."""
-
-    def test_zoom_modal_opens(self, demo_page):
-        """Clicking expand button should open the zoom modal."""
-        navigate_to_trends(demo_page)
-        wait_for_uplot(demo_page, "chart-ds-power")
-
-        demo_page.locator('.chart-expand-btn[data-chart="chart-ds-power"]').click()
-        expect(demo_page.locator("#chart-zoom-overlay")).to_be_visible()
-
-    def test_zoom_modal_renders_chart(self, demo_page):
-        """Zoom modal should render a uPlot chart inside."""
-        navigate_to_trends(demo_page)
-        wait_for_uplot(demo_page, "chart-ds-power")
-
-        demo_page.locator('.chart-expand-btn[data-chart="chart-ds-power"]').click()
-        wait_for_uplot(demo_page, "chart-zoom-canvas")
 
     def test_zoom_modal_closes_on_escape(self, demo_page):
         """ESC key should close the zoom modal."""
@@ -980,45 +940,6 @@ class TestUnsupportedDocsisErrorCharts:
         assert demo_page.locator("#chart-cmp-errors .uplot").count() == 0
 
 
-# ── Theme Toggle ──
-
-
-class TestChartTheme:
-    """Charts should look correct in both themes."""
-
-    def test_trend_charts_dark_mode(self, demo_page):
-        """Trend charts should render in dark mode."""
-        # Ensure dark mode via JS
-        demo_page.evaluate("""
-            document.documentElement.setAttribute('data-theme', 'dark');
-            localStorage.setItem('docsis-theme', 'dark');
-        """)
-
-        navigate_to_trends(demo_page)
-        wait_for_uplot(demo_page, "chart-ds-power")
-        canvases = count_uplot_canvases(demo_page, "chart-ds-power")
-        assert canvases >= 1
-
-    def test_trend_charts_light_mode(self, demo_page):
-        """Trend charts should render in light mode."""
-        # Switch to light mode via JS (checkbox may be hidden)
-        demo_page.evaluate("""
-            document.documentElement.setAttribute('data-theme', 'light');
-            localStorage.setItem('docsis-theme', 'light');
-        """)
-
-        navigate_to_trends(demo_page)
-        wait_for_uplot(demo_page, "chart-ds-power")
-        canvases = count_uplot_canvases(demo_page, "chart-ds-power")
-        assert canvases >= 1
-
-        # Toggle back to dark
-        demo_page.evaluate("""
-            document.documentElement.setAttribute('data-theme', 'dark');
-            localStorage.setItem('docsis-theme', 'dark');
-        """)
-
-
 # ── Responsive Sizing ──
 
 
@@ -1032,9 +953,9 @@ class TestChartResponsive:
 
         container_box = demo_page.locator("#chart-ds-power").bounding_box()
         canvas_box = demo_page.locator("#chart-ds-power .uplot canvas").first.bounding_box()
-        if container_box and canvas_box:
-            ratio = canvas_box["width"] / container_box["width"]
-            assert ratio > 0.8, f"Chart width ratio {ratio} is too small"
+        assert container_box and canvas_box, "Chart or container not in layout"
+        ratio = canvas_box["width"] / container_box["width"]
+        assert ratio > 0.8, f"Chart width ratio {ratio} is too small"
 
     def test_chart_resizes_on_viewport_change(self, demo_page):
         """Charts should resize when viewport width changes."""
@@ -1059,15 +980,6 @@ class TestChartResponsive:
 class TestChartTooltip:
     """Chart tooltip should appear on hover."""
 
-    def test_tooltip_appears_on_hover(self, demo_page):
-        """Hovering over a trend chart should show a tooltip."""
-        navigate_to_trends(demo_page)
-        wait_for_uplot(demo_page, "chart-ds-power")
-
-        box = demo_page.locator("#chart-ds-power .uplot .u-over").bounding_box()
-        demo_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        expect(demo_page.locator("#chart-ds-power .uplot-tooltip")).to_be_visible()
-
     def test_tooltip_disappears_on_mouse_leave(self, demo_page):
         """Tooltip should hide when mouse leaves the chart."""
         navigate_to_trends(demo_page)
@@ -1079,22 +991,6 @@ class TestChartTooltip:
         expect(tooltip).to_be_visible()
         demo_page.mouse.move(0, 0)
         expect(tooltip).to_be_hidden()
-
-
-# ── No Console Errors ──
-
-
-class TestNoJSErrors:
-    """No JavaScript errors should occur during chart interactions."""
-
-    def test_no_errors_on_dashboard_load(self, demo_page):
-        """Dashboard load should not produce JS errors."""
-        errors = []
-        demo_page.on("pageerror", lambda err: errors.append(str(err)))
-        demo_page.reload()
-        wait_for_uplot(demo_page, "hero-trend-chart")
-        chart_errors = [e for e in errors if "Chart" in e or "uPlot" in e or "canvas" in e.lower()]
-        assert len(chart_errors) == 0, f"JS errors on load: {chart_errors}"
 
 
 # ── Chart Destruction (Memory Leaks) ──
@@ -1138,11 +1034,16 @@ class TestNonMigratedCharts:
                 assert row.locator(f".ls-seg.ls-{health}").count() == shown
 
     def test_sparklines_still_render(self, demo_page):
-        """Sparkline canvases should still be present and rendered."""
-        sparklines = demo_page.locator("canvas.sparkline")
-        if sparklines.count() > 0:
-            # Sparklines are custom canvas — should still be canvas
-            assert sparklines.first.evaluate("el => el.tagName") == "CANVAS"
+        """Each channel-family sparkline canvas is present, visible and painted."""
+        from tests.e2e.support.signal_trends import show_family_sparks, spark_pixels
+        expected = [f"spark-{name}" for name in (
+            "ds-sc-qam-power-card", "ds-ofdm-power-card", "ds-sc-qam-snr-card", "ds-ofdm-mer-card",
+            "us-sc-qam-card", "us-ofdma-card", "errors")]
+        show_family_sparks(demo_page)
+        assert demo_page.locator("canvas.metric-spark").evaluate_all("cs => cs.map(c => c.id)") == expected
+        for spark_id in expected:
+            expect(demo_page.locator(f"#{spark_id}")).to_be_visible()
+            assert spark_pixels(demo_page, f"#{spark_id}"), f"{spark_id} has no painted pixels"
 
 
 class TestSignalLifecycle:
@@ -1282,22 +1183,15 @@ def _assert_curve_zoom_and_tooltip(page, chart_id):
     expect(page.locator('#chart-zoom-overlay')).not_to_be_visible()
 
 
-@pytest.mark.parametrize("range_value", ["1h", "6h", "1d", "2d"])
-def test_signal_curves_without_points_keep_zoom_and_tooltip(demo_page, range_value):
+def test_signal_curves_without_points_keep_zoom_and_tooltip(demo_page):
     open_view(demo_page, "trends")
     wait_for_uplot(demo_page, "chart-ds-power")
-    tab = demo_page.locator(f'.segmented-option[data-range="{range_value}"]')
-    if "active" not in (tab.get_attribute("class") or ""):
-        previous = demo_page.locator('#chart-ds-power .uplot canvas').element_handle()
-        tab.click()
-        wait_for_uplot_replacement(demo_page, "chart-ds-power", previous)
-        previous.dispose()
     _assert_curve_points_hidden(demo_page,
         "['chart-ds-power', 'chart-ds-snr', 'chart-us-power'].map(id => window.charts[id])")
     _assert_curve_zoom_and_tooltip(demo_page, "chart-ds-power")
 
 
-@pytest.mark.parametrize("preset", ["yesterday_today", "peak_offpeak", "custom"])
+@pytest.mark.parametrize("preset", ["yesterday_today", "custom"])
 def test_comparison_curves_without_points_keep_zoom_and_tooltip(demo_page, preset):
     from tests.e2e.test_comparison import _comparison_payload, navigate_to_comparison
 

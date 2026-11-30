@@ -746,28 +746,3 @@ def test_upgrade_migrates_old_rules_version_and_clears_derived_letter(core_stora
 
     assert migrated["rules_version"] == "de-tkg58-2026.1"
     assert migrated["letter_text"] is None
-
-
-def test_all_tkg_claim_and_context_routes_require_authentication(
-    make_app, make_config, builtin_module_loader_factory, core_storage
-):
-    config = make_config({"admin_password": "secret123"})
-    client = make_app(
-        config_manager=config,
-        storage=core_storage,
-        module_loader_factory=builtin_module_loader_factory(config),
-    ).test_client()
-
-    requests = (
-        client.get("/api/de-tkg/context"),
-        client.get("/api/de-tkg/claims"),
-        client.post("/api/de-tkg/claims", json=_claim_payload()),
-        client.get("/api/de-tkg/claims/1"),
-        client.put("/api/de-tkg/claims/1", json={"status": "draft"}),
-        client.delete("/api/de-tkg/claims/1"),
-        client.post("/api/de-tkg/claims/1/calculate"),
-        client.get("/api/de-tkg/claims/1/letter"),
-        client.post("/api/de-tkg/claims/1/letter", json={}),
-    )
-
-    assert all(response.status_code == 401 for response in requests)

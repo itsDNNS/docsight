@@ -624,9 +624,6 @@ class TestRestore:
 
 
 class TestListAndCleanup:
-    def test_list_empty(self, backup_dir):
-        assert list_backups(backup_dir) == []
-
     def test_list_nonexistent_dir(self):
         assert list_backups("/nonexistent/path") == []
 

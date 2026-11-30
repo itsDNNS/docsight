@@ -143,7 +143,7 @@ def test_duplicate_timestamps_keep_multiplicity_and_content_tiebreak_selects_lat
     assert left == right
     assert left["snapshot_count"] == 3
     assert sum(left["health_distribution"].values()) == 3
-    assert left["latest_snapshot"] in (first, second)
+    assert left["latest_snapshot"] == first
 
 
 def test_good_period_average_keeps_the_stored_critical_channel_as_diagnostic_driver():

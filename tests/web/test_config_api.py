@@ -3,6 +3,8 @@
 import json
 import logging
 
+from app.runtime import current_runtime
+
 
 class TestConfigAPI:
     def test_save_config(self, client):
@@ -40,10 +42,11 @@ class TestConfigAPI:
             content_type="application/json",
         )
         assert json.loads(resp.data)["success"] is True
+        assert current_runtime().config_manager.get("poll_interval") == 60
 
     def test_save_no_data(self, client):
         resp = client.post("/api/config", content_type="application/json")
-        assert resp.status_code in (400, 500)
+        assert resp.status_code == 400
 
     def test_save_rejects_non_integer_for_integer_setting(self, client):
         resp = client.post(

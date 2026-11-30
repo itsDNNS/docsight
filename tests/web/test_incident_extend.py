@@ -95,17 +95,14 @@ def _check(resp, stored, expected, success):
         assert {key: stored[key] for key in expected} == expected
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT"])
-@pytest.mark.parametrize("payload, expected", [
+_ENTRY_PAYLOADS = [
     ({}, "No data"),
     ([_ENTRY], "No data"),
-    ("Call", "No data"),
     ({"date": "2026-10-03", "title": 5}, "title must be text"),
     ({**_ENTRY, "icon": ["phone"]}, "icon must be text"),
     ({"date": "bad", "title": "Call", "icon": ["phone"]}, _DATE_ERROR),
     ({"title": ""}, _DATE_ERROR),
     ({"date": "2026-02-30", "title": "Call"}, _DATE_ERROR),
-    ({"date": "03.10.2026", "title": "Call"}, _DATE_ERROR),
     ({"date": "2026-10-03", "title": "   "}, "Title is required"),
     ({"date": "2026-10-03", "title": "x" * 201}, "Title too long (max 200 characters)"),
     ({**_ENTRY, "description": "d" * 10001}, "Description too long (max 10000 characters)"),
@@ -118,14 +115,20 @@ def _check(resp, stored, expected, success):
     ({**_ENTRY, "incident_id": 0}, {"incident_id": None}),
     ({**_ENTRY, "incident_id": "abc"}, {"incident_id": None}),
     ({**_ENTRY, "incident_id": [7]}, {"incident_id": None}),
+]
+
+
+@pytest.mark.parametrize("method, payload, expected", [
+    *(("POST", p, e) for p, e in _ENTRY_PAYLOADS),
+    # PUT shares _entry_fields() with POST; retain validation error, full trim/update, non-null reassignment, and nullable clear checks.
+    *(("PUT", *_ENTRY_PAYLOADS[i]) for i in (4, 10, 12, 14)),
 ])
 def test_entry_payloads_are_checked_alike_on_create_and_update(client, method, payload, expected):
     resp, stored = _submit(client, "/api/journal", {**_ENTRY, "incident_id": 3}, method, payload)
     _check(resp, stored, expected, 201 if method == "POST" else 200)
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT"])
-@pytest.mark.parametrize("payload, expected", [
+_CASE_PAYLOADS = [
     ({}, "No data"),
     ([_CASE], "No data"),
     ({"name": 5}, "name must be text"),
@@ -144,6 +147,13 @@ def test_entry_payloads_are_checked_alike_on_create_and_update(client, method, p
       "start_date": "2026-10-05", "end_date": "2026-10-03", "icon": "zap"}),
     ({**_CASE, "description": None, "status": "", "start_date": "", "end_date": None, "icon": " "},
      {"description": "", "status": "open", "start_date": None, "end_date": None, "icon": None}),
+]
+
+
+@pytest.mark.parametrize("method, payload, expected", [
+    *(("POST", p, e) for p, e in _CASE_PAYLOADS),
+    # PUT shares _incident_fields() with POST; retain validation error, full trim/update, and nullable clear checks.
+    *(("PUT", *_CASE_PAYLOADS[i]) for i in (9, 12, 13)),
 ])
 def test_case_payloads_are_checked_alike_on_create_and_update(client, method, payload, expected):
     valid = {**_CASE, "description": "Old", "status": "escalated", "start_date": "2026-10-01", "icon": "x"}
@@ -158,10 +168,16 @@ def test_updates_check_the_payload_before_looking_up_the_record(client, url, val
     assert client.put(f"{url}/999999", json=valid).status_code == 404
 
 
-@pytest.mark.parametrize("url", ["/api/journal?incident_id=", "/api/journal/export?format=json&incident_id="])
-@pytest.mark.parametrize("value, titles", [
+_CASE_FILTER_VALUES = [
     ("7", ["Assigned"]), (" 7 ", ["Assigned"]), ("0", ["Loose"]), ("-1", []),
-    ("", ["Loose", "Assigned"]), ("abc", ["Loose", "Assigned"]), ("7.0", ["Loose", "Assigned"]),
+    ("abc", ["Loose", "Assigned"]),
+]
+
+
+@pytest.mark.parametrize("url, value, titles", [
+    *(("/api/journal?incident_id=", v, t) for v, t in _CASE_FILTER_VALUES),
+    # Export uses the same request.args.get("incident_id", type=int) parsing; retain assigned, loose, and non-int checks.
+    *(("/api/journal/export?format=json&incident_id=", *_CASE_FILTER_VALUES[i]) for i in (0, 2, 4)),
 ])
 def test_the_case_filter_ignores_values_that_are_not_whole_numbers(client, url, value, titles):
     client.post("/api/journal", json={**_ENTRY, "title": "Assigned", "incident_id": 7})
@@ -187,9 +203,8 @@ def test_id_lists_keep_only_numbers(client, method, url, key, result):
     ("POST", "/api/incidents/{case}/assign", "No data"),
     ("POST", "/api/journal/import/confirm", "No rows provided"),
 ])
-@pytest.mark.parametrize("payload", [[1], "rows"])
-def test_write_routes_reject_payloads_that_are_no_object(client, method, url, error, payload):
-    resp = client.open(url.format(case=_case(client)), method=method, json=payload)
+def test_write_routes_reject_payloads_that_are_no_object(client, method, url, error):
+    resp = client.open(url.format(case=_case(client)), method=method, json=[1])
     assert (resp.status_code, resp.get_json()) == (400, {"error": error})
 
 

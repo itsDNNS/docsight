@@ -15,7 +15,6 @@ MAIN_BLADES = [
     ("Signal Trends", "trends", "#view-trends"),
     ("Correlation", "correlation", "#view-correlation"),
     ("Connection Monitor", "connection-monitor", "#view-connection-monitor"),
-    ("Segment Utilization", "segment-utilization", "#view-segment-utilization"),
     ("Before/After Comparison", "comparison", "#view-comparison"),
     ("Evidence Journey", "evidence", "#view-evidence"),
     ("Gaming Quality", "gaming", "#view-gaming"),
@@ -166,8 +165,7 @@ def test_mobile_main_blades_have_no_overflow_or_offscreen_controls(demo_page):
     page.wait_for_load_state("networkidle")
 
     for label, view, selector in MAIN_BLADES:
-        if page.locator(f'.nav-item[data-view="{view}"]').count() == 0:
-            continue
+        assert page.locator(f'.nav-item[data-view="{view}"]').count(), f"{label} is missing from the navigation"
         page.evaluate("view => switchView(view)", view)
         page.wait_for_selector(f"{selector}.active", state="visible")
         _assert_no_browser_errors(page, console_errors, page_errors, label)
@@ -221,8 +219,7 @@ def test_mobile_navigation_and_high_value_modals_pass_quality_gate(demo_page):
     page.evaluate("switchView('journal')")
     page.wait_for_selector("#view-journal.active", state="visible")
     for label, opener, selector in MODALS:
-        if page.locator(selector).count() == 0:
-            continue
+        assert page.locator(selector).count(), f"{label} is missing from the demo shell"
         page.evaluate(opener)
         modal = page.locator(selector)
         expect(modal).to_be_visible()

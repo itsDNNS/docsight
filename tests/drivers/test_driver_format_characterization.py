@@ -140,8 +140,10 @@ MALFORMED_ROWS = {
 }
 
 
-@pytest.mark.parametrize("rows", [1, 2])
-@pytest.mark.parametrize("case", sorted(MALFORMED_ROWS))
+@pytest.mark.parametrize(("case", "rows"), [
+    *((case, 1) for case in sorted(MALFORMED_ROWS)),
+    *((case, 2) for case in ("arris_html", "cm1000_html_table:one_row_per_table", "cm3000_javascript", "sagemcom_xmo_json", "sb6183_html")),
+])
 def test_driver_poll_logs_one_payload_free_warning_per_diagnostic_and_keeps_parsed_values(case, rows, caplog):
     with caplog.at_level(logging.DEBUG):
         actual, expected = MALFORMED_ROWS[case](rows)
@@ -208,8 +210,11 @@ def _assert_unavailable_and_reported(channel, keys, level, caplog):
     assert MARK not in caplog.text
 
 
-@pytest.mark.parametrize("cell", [MARK, "inf", "-Infinity", "nan", "1e400", ""])
-@pytest.mark.parametrize("case", sorted(MEASUREMENT_CELLS))
+@pytest.mark.parametrize(("case", "cell"), [
+    *((case, cell) for case in sorted(MEASUREMENT_CELLS) for cell in (MARK, "")),
+    ("arris_html", "inf"),
+    ("tc4400_html", "1e400"),
+])
 def test_unreadable_measurement_cells_are_reported_and_unavailable_instead_of_zero(case, cell, caplog):
     with caplog.at_level(logging.DEBUG):
         channel = _first_downstream(MEASUREMENT_CELLS[case](cell))
@@ -227,8 +232,8 @@ def test_sagemcom_missing_or_non_finite_json_readings_are_unavailable(reading, l
     assert output["channelUs"]["docsis30"][0]["powerLevel"] is None
 
 
-@pytest.mark.parametrize("zero", ["0", 0])
-@pytest.mark.parametrize("case", sorted(MEASUREMENT_CELLS))
+# HTML and JavaScript pages carry every number as text, so only the JSON format also gets an int 0.
+@pytest.mark.parametrize(("case", "zero"), [*((case, "0") for case in sorted(MEASUREMENT_CELLS)), ("sagemcom_xmo_json", 0)])
 def test_measurements_the_modem_reports_as_zero_stay_zero(case, zero):
     channel = _first_downstream(MEASUREMENT_CELLS[case](zero))
     keys = set(MEASUREMENTS) & set(channel)

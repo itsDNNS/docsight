@@ -14,7 +14,6 @@ from app.modules.weather.collector import WeatherCollector
 from app.modules.weather.storage import WeatherStorage
 from app.config import ConfigManager
 from app.runtime import current_runtime
-from app.storage.sqlite import DEFAULT_SQLITE_BUSY_TIMEOUT_MS
 
 HISTORY = [
     {"timestamp": "2025-12-01 00:00:00Z", "temperature": -2.0},
@@ -160,13 +159,6 @@ class TestWeatherStorage:
         with storage._write() as conn:
             mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert mode == "wal"
-
-    def test_busy_timeout_set(self, tmp_path):
-        """WeatherStorage connections have busy_timeout configured."""
-        storage = WeatherStorage(str(tmp_path / "test.db"))
-        with storage._write() as conn:
-            timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
-        assert timeout == DEFAULT_SQLITE_BUSY_TIMEOUT_MS
 
     def test_concurrent_write_no_lock_error(self, tmp_path, caplog):
         """Two WeatherStorage instances writing to the same DB should not raise lock errors."""

@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../..');
 function element() {
     const classes = new Set();
     return {
-        style: {}, dataset: {}, innerHTML: '', textContent: '',
+        style: {setProperty() {}}, dataset: {}, innerHTML: '', textContent: '',
         classList: {
             add: name => classes.add(name), remove: name => classes.delete(name),
             contains: name => classes.has(name),

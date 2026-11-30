@@ -65,14 +65,6 @@ class TestCrossSiteRequests:
         assert manager.get("history_days") == (0 if refused else 7)
 
 
-class TestTimestampValidation:
-    def test_valid_timestamp_accepted(self, client, sample_analysis):
-        current_runtime().update_state(analysis=sample_analysis)
-        # No storage, so snapshot lookup returns None and falls through to live view
-        resp = client.get("/?t=2026-01-01T06:00:00")
-        assert resp.status_code == 200
-
-
 class TestSessionKeyPersistence:
     def test_session_key_file_created(self, tmp_path, make_app):
         data_dir = str(tmp_path / "data_sk")

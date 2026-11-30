@@ -64,15 +64,21 @@ def test_exact_complaint_window_succeeds_without_live_analysis(app):
     assert "current_analysis" not in generate.call_args.kwargs
 
 
-@pytest.mark.parametrize("route", ["report", "complaint"])
 @pytest.mark.parametrize(
-    ("bounds", "expected"),
+    ("route", "bounds", "expected"),
     [
         (
+            "report",
             "from=2026-05-01T00:00:00Z&to=2026-05-03T00:00:00Z",
             ("2026-05-01T00:00:00Z", "2026-05-03T00:00:00Z"),
         ),
         (
+            "report",
+            "from=2026-05-01T02:30:00%2B02:30&to=2026-05-03T01:00:00%2B01:00",
+            ("2026-05-01T00:00:00Z", "2026-05-03T00:00:00Z"),
+        ),
+        (
+            "complaint",
             "from=2026-05-01T02:30:00%2B02:30&to=2026-05-03T01:00:00%2B01:00",
             ("2026-05-01T00:00:00Z", "2026-05-03T00:00:00Z"),
         ),
@@ -99,46 +105,49 @@ def test_exact_window_normalizes_utc_and_offsets_for_both_endpoints(
 
 
 @pytest.mark.parametrize(
-    ("query", "expected"),
+    ("route", "query", "expected"),
     [
-        ("from=2026-05-01T00:00:00Z", {
+        ("report", "from=2026-05-01T00:00:00Z", {
             "error": "Both 'from' and 'to' are required",
             "code": "window_bounds_required",
         }),
-        ("to=2026-05-01T00:00:00Z", {
+        ("complaint", "from=2026-05-01T00:00:00Z", {
             "error": "Both 'from' and 'to' are required",
             "code": "window_bounds_required",
         }),
-        ("from=not-a-date&to=2026-05-01T00:00:00Z", {
+        ("report", "to=2026-05-01T00:00:00Z", {
+            "error": "Both 'from' and 'to' are required",
+            "code": "window_bounds_required",
+        }),
+        ("report", "from=not-a-date&to=2026-05-01T00:00:00Z", {
             "error": "'from' must be a valid ISO-8601 timestamp",
             "code": "window_invalid_timestamp",
             "field": "from",
         }),
-        ("from=2026-05-01T00:00:00&to=2026-05-02T00:00:00Z", {
+        ("report", "from=2026-05-01T00:00:00&to=2026-05-02T00:00:00Z", {
             "error": "'from' must include a timezone",
             "code": "window_timezone_required",
             "field": "from",
         }),
-        ("from=2026-05-03T00:00:00Z&to=2026-05-01T00:00:00Z", {
+        ("report", "from=2026-05-03T00:00:00Z&to=2026-05-01T00:00:00Z", {
             "error": "'from' must not be after 'to'",
             "code": "window_invalid_order",
         }),
-        ("from=2026-01-01T00:00:00Z&to=2026-04-02T00:00:00Z", {
+        ("report", "from=2026-01-01T00:00:00Z&to=2026-04-02T00:00:00Z", {
             "error": "Report window must not exceed 90 days",
             "code": "window_too_large",
         }),
-        ("days=7&from=2026-05-01T00:00:00Z&to=2026-05-02T00:00:00Z", {
+        ("report", "days=7&from=2026-05-01T00:00:00Z&to=2026-05-02T00:00:00Z", {
             "error": "'days' cannot be combined with 'from' and 'to'",
             "code": "window_ambiguous_mode",
         }),
-        ("days=not-an-integer", {
+        ("report", "days=not-an-integer", {
             "error": "'days' must be an integer",
             "code": "window_invalid_days",
             "field": "days",
         }),
     ],
 )
-@pytest.mark.parametrize("route", ["report", "complaint"])
 def test_window_validation_returns_stable_json_400(route, query, expected, app):
     result, storage, generator = _call_route(app, route, f"/api/{route}?{query}")
 
@@ -148,10 +157,16 @@ def test_window_validation_returns_stable_json_400(route, query, expected, app):
 
 
 @pytest.mark.parametrize(
-    ("query", "expected_days"),
-    [("", 7), ("?days=12", 12), ("?days=0", 1), ("?days=999", 90)],
+    ("route", "query", "expected_days"),
+    [
+        ("report", "", 7),
+        ("complaint", "", 7),
+        ("complaint", "?days=12", 12),
+        ("report", "?days=12", 12),
+        ("report", "?days=0", 1),
+        ("report", "?days=999", 90),
+    ],
 )
-@pytest.mark.parametrize("route", ["report", "complaint"])
 def test_rolling_window_default_explicit_and_clamp_remain_compatible(
     route, query, expected_days, app
 ):

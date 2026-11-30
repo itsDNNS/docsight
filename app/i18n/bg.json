@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Плъзнете за мащабиране, щракнете двукратно за нулиране",
   "offline_title": "Офлайн",
   "offline_banner_text": "Показва се последното известно табло само за четене. Данните от модема на живо и ръчното опресняване не са достъпни, докато DOCSight не се свърже отново.",
+  "offline_last_known": "Последно известно табло: {time}",
+  "offline_last_known_unavailable": "Няма час на последното известно табло",
   "glossary_media_label": "Медия за {term}",
   "palette_open": "Търсене",
   "palette_title": "Търсене в DOCSight",

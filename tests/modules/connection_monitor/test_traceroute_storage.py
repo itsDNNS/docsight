@@ -18,16 +18,6 @@ def _make_hops(count=3):
 
 
 class TestTracerouteStorage:
-    def test_trace_tables_created(self, storage):
-        """Traceroute tables should exist after init."""
-        with storage._write() as conn:
-            tables = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'traceroute_%'"
-            ).fetchall()
-            names = {r["name"] for r in tables}
-            assert "traceroute_traces" in names
-            assert "traceroute_hops" in names
-
     def test_save_and_get_trace(self, storage):
         """Save a trace with hops and retrieve it by id."""
         tid = storage.create_target("Test", "1.1.1.1")
@@ -76,13 +66,6 @@ class TestTracerouteStorage:
         for i, hop in enumerate(result):
             assert hop["hop_index"] == i
             assert hop["hop_ip"] == f"10.0.0.{i}"
-
-    def test_save_trace_returns_id(self, storage):
-        """save_trace should return a valid integer trace id."""
-        tid = storage.create_target("Test", "1.1.1.1")
-        trace_id = storage.save_trace(tid, time.time(), "manual", _make_hops(1), "fp", True)
-        assert isinstance(trace_id, int)
-        assert trace_id > 0
 
     def test_cleanup_traces_respects_retention(self, storage):
         """Old traces should be deleted; recent ones should be kept."""

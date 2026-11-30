@@ -1,7 +1,5 @@
 """Tests for BNetzA Breitbandmessung PDF parser."""
 
-import itertools
-
 import pytest
 from unittest.mock import patch, MagicMock
 from app.modules.bnetz.parser import parse_bnetz_pdf
@@ -236,11 +234,19 @@ class TestBnetzParser:
     def test_verdict(self, pages, expected):
         assert _verdicts(pages) == expected
 
-    @pytest.mark.parametrize("statement, suffix, variant", list(itertools.product(
-        _STATED_DEVIATIONS,
-        ["", " und konnte nicht behoben werden", "; eine Ursache wurde nicht genannt",
-         " (eine Ursache wurde nicht festgestellt)"],
-        _HEADING_VARIANTS)))
+    @pytest.mark.parametrize("statement, suffix, variant", [
+        # Both directions are read alike, so the Upload sentence variants need only one plain case.
+        *((statement, "", "plain") for statement in (*_STATED_DEVIATIONS[:9], _STATED_DEVIATIONS[-1])),
+        *((statement, suffix, "plain")
+          for statement in (_STATED_DEVIATIONS[0], _STATED_DEVIATIONS[2], _STATED_DEVIATIONS[-1])
+          for suffix in (" und konnte nicht behoben werden", "; eine Ursache wurde nicht genannt",
+                         " (eine Ursache wurde nicht festgestellt)")),
+        *((_STATED_DEVIATIONS[0], "", variant) for variant in ("merged", "page-marker")),
+        *((_STATED_DEVIATIONS[7], " (eine Ursache wurde nicht festgestellt)", variant)
+          for variant in ("merged", "page-marker")),
+        (_STATED_DEVIATIONS[10], " (eine Ursache wurde nicht festgestellt)", "merged"),
+        (_STATED_DEVIATIONS[15], "; eine Ursache wurde nicht genannt", "page-marker"),
+    ])
     def test_stated_deviation_is_never_ok(self, statement, suffix, variant):
         sentence, deviating = statement
         verdicts = _verdicts([_vary(_DOWNLOAD.format(f"{sentence}{suffix}."), variant)])
@@ -248,6 +254,12 @@ class TestBnetzParser:
         for direction, verdict in zip(("Download", "Upload"), verdicts):
             if direction in deviating:
                 assert verdict == "deviation"
+        exact_verdicts = {
+            (_STATED_DEVIATIONS[10], " (eine Ursache wurde nicht festgestellt)", "merged"): ("ok", "deviation"),
+            (_STATED_DEVIATIONS[15], "; eine Ursache wurde nicht genannt", "page-marker"): ("unknown", "deviation"),
+        }
+        if (expected := exact_verdicts.get((statement, suffix, variant))) is not None:
+            assert verdicts == expected
 
     def test_direction_without_measurements_has_no_average(self, caplog):
         pages = [_MOCK_PAGE1, _MOCK_PAGE2, _MOCK_PAGE3_DL, _MOCK_PAGE4_DL]
@@ -274,24 +286,3 @@ class TestBnetzParser:
         with patch("pypdf.PdfReader", side_effect=Exception("corrupt")):
             with pytest.raises(ValueError, match="Cannot read PDF"):
                 parse_bnetz_pdf(b"not a pdf")
-
-    def test_real_pdf_if_available(self):
-        """Integration test with real BNetzA PDF (skipped if not available)."""
-        import os
-        pdf_path = "/tmp/bnetz_example.pdf"
-        if not os.path.exists(pdf_path):
-            pytest.skip("Real BNetzA PDF not available at /tmp/bnetz_example.pdf")
-
-        with open(pdf_path, "rb") as f:
-            result = parse_bnetz_pdf(f.read())
-
-        assert result["date"] == "2025-02-04"
-        assert result["provider"] == "Vodafone"
-        assert result["tariff"] == "GigaZuhause 1000 Kabel Nov 2023"
-        assert result["download_max"] == 1000.0
-        assert result["upload_max"] == 50.0
-        assert result["measurement_count"] == 30
-        assert len(result["measurements_download"]) == 30
-        assert len(result["measurements_upload"]) == 30
-        assert result["verdict_download"] == "deviation"
-        assert result["verdict_upload"] == "deviation"

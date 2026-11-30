@@ -333,7 +333,7 @@ def test_full_loader_prevents_community_threshold_shadowing_builtin_profile(tmp_
 def test_full_loader_applies_builtin_threshold_profile_to_analyzer():
     from app import analyzer
 
-    original = analyzer._thresholds.copy()
+    original = analyzer._thresholds.copy(), analyzer._threshold_profile
     try:
         loader = ModuleLoader(
             Flask(__name__),
@@ -349,7 +349,7 @@ def test_full_loader_applies_builtin_threshold_profile_to_analyzer():
         assert isinstance(qam256, dict)
         assert qam256["good"] == [-4.0, 13.0]
     finally:
-        analyzer._thresholds = original
+        analyzer._thresholds, analyzer._threshold_profile = original
 
 
 def test_community_scan_skips_ids_already_registered_by_builtins(tmp_path):

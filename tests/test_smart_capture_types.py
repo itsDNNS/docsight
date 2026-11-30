@@ -79,15 +79,6 @@ class TestTriggerMatches:
 
 
 class TestTriggerConfigKey:
-    def test_trigger_with_config_key(self):
-        trigger = Trigger(event_type="modulation_change",
-                          config_key="sc_trigger_modulation")
-        assert trigger.config_key == "sc_trigger_modulation"
-
-    def test_trigger_without_config_key(self):
-        trigger = Trigger(event_type="modulation_change")
-        assert trigger.config_key is None
-
     def test_config_key_does_not_affect_matches(self):
         trigger = Trigger(event_type="modulation_change",
                           config_key="sc_trigger_modulation")

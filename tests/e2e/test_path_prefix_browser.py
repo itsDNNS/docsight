@@ -77,6 +77,9 @@ def test_browser_urls_stay_within_root_or_docsight_mount(page, path_prefix_serve
         ),
     )
 
+    # Isolated runs report navigator.onLine === false; this page-scoped getter gives this page its online state,
+    # so the refresh button is enabled and its real handler runs.
+    page.add_init_script("Object.defineProperty(navigator, 'onLine', {configurable: true, get: () => true});")
     page.goto(f"{setup_url}/setup", wait_until="domcontentloaded")
     assert page.evaluate("docsightUrl('/health')") == f"{mount_path}/health"
     assert page.evaluate(
@@ -92,13 +95,10 @@ def test_browser_urls_stay_within_root_or_docsight_mount(page, path_prefix_serve
     assert urlsplit(page.url).path in {mount_path, f"{mount_path}/"}
     snapshot_urls()
 
-    refresh = page.locator("#refresh-btn")
-    if refresh.count():
-        # The canonical refresh control is hidden at desktop width, while a
-        # desktop proxy button delegates to its click handler. Dispatch the
-        # same real DOM click without making this URL smoke viewport-dependent.
+    # The canonical refresh control is hidden at desktop width, while a desktop proxy button delegates to its click
+    # handler. Dispatch the same real DOM click; it must POST to the mounted poll URL.
+    with page.expect_request(lambda request: request.method == "POST" and request.url == f"{app_url}/api/poll"):
         page.evaluate("document.getElementById('refresh-btn').click()")
-        page.wait_for_timeout(250)
 
     # Exercise representative built-in module scripts and their constructed URLs.
     for view in (

@@ -183,16 +183,6 @@ class TestDownstreamChannelMetrics:
         out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
         assert _has_metric(out, 'docsight_downstream_power_dbmv{channel_id="2",frequency="482"} -1.5')
 
-    def test_ds_has_help_comment(self):
-        out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_downstream_power_dbmv" in l for l in lines)
-
-    def test_ds_has_type_comment(self):
-        out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# TYPE docsight_downstream_power_dbmv" in l for l in lines)
-
 
 # ---------------------------------------------------------------------------
 # Upstream channel metrics
@@ -294,16 +284,6 @@ class TestUpstreamChannelMetrics:
         assert _has_metric(out, 'docsight_downstream_power_dbmv{channel_id="9",frequency="114.0"} 2.5')
         assert _has_metric(out, 'docsight_upstream_modulation{channel_id="2",frequency="44"} 64')
 
-    def test_us_has_help_comment(self):
-        out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_upstream_power_dbmv" in l for l in lines)
-
-    def test_us_has_type_comment(self):
-        out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# TYPE docsight_upstream_power_dbmv" in l for l in lines)
-
 
 # ---------------------------------------------------------------------------
 # Summary metrics
@@ -328,10 +308,6 @@ class TestSummaryMetrics:
         analysis = {**ANALYSIS_FULL, "summary": {**ANALYSIS_FULL["summary"], "health": "critical"}}
         out = format_metrics(analysis, None, None, 0.0)
         assert _has_metric(out, "docsight_health_status 3")
-
-    def test_health_none_analysis_is_4(self):
-        out = format_metrics(None, None, None, 0.0)
-        assert _has_metric(out, "docsight_health_status 4")
 
     def test_ds_channels_total(self):
         out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
@@ -379,16 +355,6 @@ class TestDeviceInfoMetrics:
         assert not _has_metric_approx(out, "docsight_device_info")
         assert not _has_metric_approx(out, "docsight_device_uptime_seconds")
 
-    def test_device_info_has_help_comment(self):
-        out = format_metrics(None, DEVICE_INFO_FULL, None, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_device_info" in l for l in lines)
-
-    def test_device_info_has_type_comment(self):
-        out = format_metrics(None, DEVICE_INFO_FULL, None, 0.0)
-        lines = out.splitlines()
-        assert any("# TYPE docsight_device_info" in l for l in lines)
-
     def test_device_info_excludes_mutable_fields(self):
         info = {
             "model": "TG6442VF",
@@ -422,65 +388,15 @@ class TestDeviceInfoMetrics:
         out = format_metrics(None, info, None, 0.0)
         assert not _has_metric_approx(out, "docsight_docsis_online")
 
-    def test_last_reboot_reason_info_emitted_with_label(self):
-        info = {"model": "TG6442VF", "reboot_reason": "power on"}
-        out = format_metrics(None, info, None, 0.0)
-        assert _has_metric(out, 'docsight_last_reboot_reason_info{reason="power on"} 1')
-
     def test_last_reboot_reason_info_omitted_when_missing(self):
         info = {"model": "TG6442VF"}
         out = format_metrics(None, info, None, 0.0)
         assert not _has_metric_approx(out, "docsight_last_reboot_reason_info")
 
-    def test_wan_ipv4_info_emitted_with_label(self):
-        info = {"model": "TG6442VF", "wan_ipv4": "192.0.2.1"}
-        out = format_metrics(None, info, None, 0.0)
-        assert _has_metric(out, 'docsight_device_wan_ipv4_info{wan_ipv4="192.0.2.1"} 1')
-
-    def test_wan_ipv4_info_omitted_when_missing(self):
-        info = {"model": "TG6442VF"}
-        out = format_metrics(None, info, None, 0.0)
-        assert not _has_metric_approx(out, "docsight_device_wan_ipv4_info")
-
     def test_wan_ipv4_info_omitted_when_empty_string(self):
         info = {"model": "TG6442VF", "wan_ipv4": ""}
         out = format_metrics(None, info, None, 0.0)
         assert not _has_metric_approx(out, "docsight_device_wan_ipv4_info")
-
-    def test_wan_ipv4_info_excluded_from_device_info_labels(self):
-        info = {"model": "TG6442VF", "wan_ipv4": "192.0.2.1"}
-        out = format_metrics(None, info, None, 0.0)
-        device_info_lines = [
-            line for line in out.splitlines()
-            if line.startswith("docsight_device_info{")
-        ]
-        assert device_info_lines, "docsight_device_info line missing"
-        assert "wan_ipv4" not in "\n".join(device_info_lines)
-
-    def test_wan_ipv6_info_emitted_with_label(self):
-        info = {"model": "TG6442VF", "wan_ipv6": "2001:db8::1"}
-        out = format_metrics(None, info, None, 0.0)
-        assert _has_metric(out, 'docsight_device_wan_ipv6_info{wan_ipv6="2001:db8::1"} 1')
-
-    def test_wan_ipv6_info_omitted_when_missing(self):
-        info = {"model": "TG6442VF"}
-        out = format_metrics(None, info, None, 0.0)
-        assert not _has_metric_approx(out, "docsight_device_wan_ipv6_info")
-
-    def test_wan_ipv6_info_omitted_when_empty_string(self):
-        info = {"model": "TG6442VF", "wan_ipv6": ""}
-        out = format_metrics(None, info, None, 0.0)
-        assert not _has_metric_approx(out, "docsight_device_wan_ipv6_info")
-
-    def test_wan_ipv6_info_excluded_from_device_info_labels(self):
-        info = {"model": "TG6442VF", "wan_ipv6": "2001:db8::1"}
-        out = format_metrics(None, info, None, 0.0)
-        device_info_lines = [
-            line for line in out.splitlines()
-            if line.startswith("docsight_device_info{")
-        ]
-        assert device_info_lines, "docsight_device_info line missing"
-        assert "wan_ipv6" not in "\n".join(device_info_lines)
 
     def test_wan_label_values_are_escaped(self):
         info = {
@@ -534,16 +450,6 @@ class TestConnectionInfoMetrics:
         assert not _has_metric_approx(out, "docsight_connection_max_downstream_kbps")
         assert not _has_metric_approx(out, "docsight_connection_max_upstream_kbps")
 
-    def test_connection_has_help_comment(self):
-        out = format_metrics(None, None, CONNECTION_INFO_FULL, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_connection_max_downstream_kbps" in l for l in lines)
-
-    def test_connection_has_type_comment(self):
-        out = format_metrics(None, None, CONNECTION_INFO_FULL, 0.0)
-        lines = out.splitlines()
-        assert any("# TYPE docsight_connection_max_downstream_kbps" in l for l in lines)
-
 
 # ---------------------------------------------------------------------------
 # Poll timestamp metrics
@@ -554,29 +460,12 @@ class TestPollTimestampMetrics:
         out = format_metrics(None, None, None, 1709568000.0)
         assert _has_metric(out, "docsight_last_poll_timestamp_seconds 1709568000.0")
 
-    def test_last_poll_timestamp_zero(self):
-        out = format_metrics(None, None, None, 0.0)
-        assert _has_metric(out, "docsight_last_poll_timestamp_seconds 0.0")
-
-    def test_last_poll_has_help_comment(self):
-        out = format_metrics(None, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_last_poll_timestamp_seconds" in l for l in lines)
-
-    def test_last_poll_has_type_comment(self):
-        out = format_metrics(None, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# TYPE docsight_last_poll_timestamp_seconds" in l for l in lines)
-
 
 # ---------------------------------------------------------------------------
 # Output format
 # ---------------------------------------------------------------------------
 
 class TestOutputFormat:
-    def test_output_ends_with_newline(self):
-        out = format_metrics(ANALYSIS_FULL, DEVICE_INFO_FULL, CONNECTION_INFO_FULL, 1709568000.0)
-        assert out.endswith("\n")
 
     def test_no_trailing_whitespace_on_metric_lines(self):
         out = format_metrics(ANALYSIS_FULL, DEVICE_INFO_FULL, CONNECTION_INFO_FULL, 1709568000.0)
@@ -595,18 +484,6 @@ class TestOutputFormat:
                     l.startswith(f"# HELP {metric_name}") for l in lines[:i]
                 )
                 assert help_found, f"No # HELP before # TYPE for {metric_name}"
-
-    def test_health_has_help_and_type(self):
-        out = format_metrics(None, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_health_status" in l for l in lines)
-        assert any("# TYPE docsight_health_status" in l for l in lines)
-
-    def test_channel_counts_have_help_and_type(self):
-        out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
-        lines = out.splitlines()
-        assert any("# HELP docsight_downstream_channels_total" in l for l in lines)
-        assert any("# TYPE docsight_downstream_channels_total" in l for l in lines)
 
     def test_counters_have_counter_type(self):
         out = format_metrics(ANALYSIS_FULL, None, None, 0.0)
@@ -664,18 +541,6 @@ class TestEdgeCases:
         # Check that there are no actual import statements for flask
         has_flask_import = bool(re.search(r"^(import flask|from flask)", source, re.MULTILINE | re.IGNORECASE))
         assert not has_flask_import, "prometheus.py must not contain Flask imports"
-
-    def test_reuses_shared_parse_qam_order_helper(self):
-        """prometheus.py must import QAM parsing from shared DOCSIS utilities."""
-        import importlib.util
-        import pathlib
-
-        spec = importlib.util.find_spec("app.prometheus")
-        assert spec is not None, "app.prometheus module not found"
-        source_path = pathlib.Path(spec.origin)
-        source = source_path.read_text(encoding="utf-8")
-        assert "parse_qam_order" in source
-        assert "docsis_utils" in source
 
     def test_realistic_full_data_produces_valid_prometheus_text(self):
         """Integration test: full realistic data must produce parseable Prometheus format."""

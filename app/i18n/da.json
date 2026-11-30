@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Træk for at zoome, dobbeltklik for at nulstille",
   "offline_title": "Offline",
   "offline_banner_text": "Viser det senest kendte dashboard i skrivebeskyttet tilstand. Livedata fra modemmet og manuel opdatering er utilgængelige, indtil DOCSight får forbindelse igen.",
+  "offline_last_known": "Senest kendte dashboard: {time}",
+  "offline_last_known_unavailable": "Tidspunktet for det senest kendte dashboard er ikke tilgængeligt",
   "glossary_media_label": "Medier til {term}",
   "palette_open": "Søg",
   "palette_title": "Søg i DOCSight",

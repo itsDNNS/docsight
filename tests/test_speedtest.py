@@ -62,16 +62,19 @@ UNFINISHED_STATUSES = ("waiting", "started", "checking", "running", "benchmarkin
 STARTED_RESULT = {"id": 3, "created_at": "2025-01-16T10:30:00Z", "data": {}}
 
 
-SYNC_CALLS = pytest.mark.parametrize("sync", [
-    lambda client: client.get_results_with_error(500)[0], lambda client: client.get_newer_than(0, set()),
-], ids=["full-read", "newer-than"])
+_SYNC_FUNCS = (
+    ("full-read", lambda client: client.get_results_with_error(500)[0]),
+    ("newer-than", lambda client: client.get_newer_than(0, set())),
+)
+SYNC_CALLS = pytest.mark.parametrize("sync", [fn for _, fn in _SYNC_FUNCS], ids=[name for name, _ in _SYNC_FUNCS])
 TRACKER_SETTING_CHANGES = pytest.mark.parametrize("changed", [
     {"speedtest_tracker_url": "http://new:8999"}, {"speedtest_tracker_token": "new-token"}, {"speedtest_tls_insecure": True},
 ], ids=["url", "token", "tls"])
 # Replies that do not list results prove nothing about the Tracker's contents
+# A data value that is no list takes the same check as a missing one.
 REPLIES_WITHOUT_RESULTS = pytest.mark.parametrize(
-    "reply", [{}, {"data": {}}, {"data": ""}, {"data": [{"status": "completed"}]}, {"data": [{"id": True}]}],
-    ids=["missing", "object", "string", "without-id", "boolean-id"],
+    "reply", [{}, {"data": [{"status": "completed"}]}, {"data": [{"id": True}]}],
+    ids=["missing", "without-id", "boolean-id"],
 )
 
 
@@ -200,10 +203,12 @@ class TestSpeedtestClient:
         assert r["jitter_ms"] is None
         assert r["packet_loss_pct"] is None
 
-    @SYNC_CALLS
-    @pytest.mark.parametrize("status, kept", [
-        *((status, False) for status in UNFINISHED_STATUSES),
-        ("completed", True), ("failed", True), (None, True),
+    @pytest.mark.parametrize("status, kept, sync", [
+        *(pytest.param(s, False, _SYNC_FUNCS[0][1], id=f"{s}-False-full-read") for s in UNFINISHED_STATUSES),
+        pytest.param("completed", True, _SYNC_FUNCS[0][1], id="completed-True-full-read"),
+        pytest.param(None, True, _SYNC_FUNCS[0][1], id="None-True-full-read"),
+        pytest.param("running", False, _SYNC_FUNCS[1][1], id="running-False-newer-than"),
+        pytest.param("completed", True, _SYNC_FUNCS[1][1], id="completed-True-newer-than"),
     ])
     @patch("app.modules.speedtest.client.requests.Session.get")
     def test_sync_skips_unfinished_results(self, mock_get, status, kept, sync):
@@ -402,6 +407,7 @@ def stt_sync(request, tmp_path):
         yield sync, stt, cache, collector.on_import
 
 
+@pytest.mark.parametrize("stt_sync", ["collector"], indirect=True)
 @pytest.mark.parametrize("newer", [[], [{**SAMPLE_RESULT, "id": 52}]], ids=["newest", "out-of-order"])
 def test_running_result_is_cached_once_finished(stt_sync, newer):
     """A test still running is neither cached as failed nor taken for a wiped server."""
@@ -417,10 +423,10 @@ def test_running_result_is_cached_once_finished(stt_sync, newer):
     assert (finished["download_mbps"], finished["ping_ms"]) == (1100.0, 12.5)
 
 
-@REPLIES_WITHOUT_RESULTS
-def test_reply_without_a_result_list_keeps_the_cache(stt_sync, reply):
-    sync, stt, cache, _ = stt_sync
-    stt.update(reply)
+@pytest.mark.parametrize("stt_sync", ["collector"], indirect=True)
+def test_reply_without_a_result_list_keeps_the_cache(stt_sync):
+    """The collector only reacts to the client's error; the kind of reply is the client's concern."""
+    sync, _, cache, _ = stt_sync
     sync()
     assert cache.get_speedtest_count() == 50
 
@@ -440,7 +446,9 @@ def _cache_as_running(cache, result_id):
     cache.save_speedtest_results([SpeedtestClient("http://stt", "t")._parse_result({**STARTED_RESULT, "id": result_id})])
 
 
-@pytest.mark.parametrize("empty", [False, True], ids=["filled-cache", "first-fill"])
+@pytest.mark.parametrize(("stt_sync", "empty"), [
+    ("collector", False), ("route", False), ("collector", True),
+], indirect=["stt_sync"], ids=["collector-filled-cache", "route-filled-cache", "collector-first-fill"])
 def test_a_new_result_is_reported_once(stt_sync, empty):
     """Smart Capture links each newly cached result once, whichever caller caches it; a first fill is history."""
     sync, stt, cache, on_import = stt_sync
@@ -487,6 +495,7 @@ def test_a_sync_during_a_scheduled_one(stt_sync):
     assert _reported_ids(on_import) == [[51]]
 
 
+@pytest.mark.parametrize("stt_sync", ["collector"], indirect=True)
 @pytest.mark.parametrize("still_running, newer", [(False, 0), (True, 0), (True, 5)],
                          ids=["finished", "still-running", "still-running-below-measured-rows"])
 def test_a_row_cached_while_running_is_corrected(stt_sync, still_running, newer):
@@ -506,6 +515,7 @@ def test_a_row_cached_while_running_is_corrected(stt_sync, still_running, newer)
     assert (row["download_mbps"], row["ping_ms"]) == (1100.0, 12.5)
 
 
+@pytest.mark.parametrize("stt_sync", ["collector"], indirect=True)
 @pytest.mark.parametrize("broken, failing, reread_again", [
     ([], None, False),
     ([{"id": 1000, "data": "unparsable"}], None, True),
@@ -732,15 +742,15 @@ class TestSpeedtestAPI:
             assert resp.get_json() == []
 
 
-@pytest.mark.parametrize("config, query, lang", [
-    ({"language": "de"}, "", "de"), ({}, "?lang=de", "de"), ({"language": "de-DE"}, "", "de-DE"),
-    ({"language": []}, "", "en"), ({"language": {}}, "", "en"),
-], ids=["configured", "query", "stored-region", "stored-list", "stored-object"])
-@pytest.mark.parametrize("path, field, key", [
-    ("/api/speedtest/1/signal", "message", "signal_no_snapshot"),
-    ("/api/fritzbox/segment-utilization", "error", "seg_disabled"),
-    ("/api/fritzbox/segment-utilization/events", "error", "seg_disabled"),
-])
+@pytest.mark.parametrize("path, field, key, config, query, lang", [
+    ("/api/speedtest/1/signal", "message", "signal_no_snapshot", {"language": "de"}, "", "de"),
+    ("/api/speedtest/1/signal", "message", "signal_no_snapshot", {}, "?lang=de", "de"),
+    ("/api/speedtest/1/signal", "message", "signal_no_snapshot", {"language": "de-DE"}, "", "de-DE"),
+    ("/api/speedtest/1/signal", "message", "signal_no_snapshot", {"language": []}, "", "en"),
+    ("/api/speedtest/1/signal", "message", "signal_no_snapshot", {"language": {}}, "", "en"),
+    ("/api/fritzbox/segment-utilization", "error", "seg_disabled", {"language": "de"}, "", "de"),
+    ("/api/fritzbox/segment-utilization/events", "error", "seg_disabled", {"language": "de"}, "", "de"),
+], ids=["signal-configured", "signal-query", "signal-stored-region", "signal-stored-list", "signal-stored-object", "seg-configured", "seg-events-configured"])
 def test_api_messages_use_the_selected_language(tmp_path, monkeypatch, config, query, lang, path, field, key):
     monkeypatch.setattr("app.modules.speedtest.routes._get_speedtest_storage",
                         lambda: SimpleNamespace(get_speedtest_by_id=lambda result_id: {"timestamp": "2025-01-15T10:30:00Z"}))
@@ -755,10 +765,14 @@ class TestSpeedtestRun:
     def _reset_rate_limit(self):
         current_runtime().derived_storage.set_value("speedtest_last_trigger", 0.0)
 
-    @pytest.mark.parametrize("reply, result_id", [
-        ({"data": {"id": 102}, "message": "Speedtest added to the queue."}, 102), ({}, None), ({"data": {"id": True}}, None),
-    ], ids=["queued-test", "without-result", "boolean-id"])
-    @pytest.mark.parametrize("status", [200, 201, 202, 204])
+    @pytest.mark.parametrize("status, reply, result_id", [
+        (200, {"data": {"id": 102}, "message": "Speedtest added to the queue."}, 102),
+        (200, {}, None),
+        (200, {"data": {"id": True}}, None),
+        (201, {"data": {"id": 102}, "message": "Speedtest added to the queue."}, 102),
+        (202, {"data": {"id": 102}, "message": "Speedtest added to the queue."}, 102),
+        (204, {}, None),
+    ], ids=["200-queued-test", "200-without-result", "200-boolean-id", "201-queued-test", "202-queued-test", "204-without-result"])
     @patch("app.modules.speedtest.client.requests.Session.post")
     def test_run_success(self, mock_post, speedtest_client, reply, result_id, status):
         """The queued test's id lets the page wait for exactly that result."""

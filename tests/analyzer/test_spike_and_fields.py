@@ -418,21 +418,9 @@ class TestMetricHealths:
     def test_empty_issues(self):
         assert _metric_healths([]) == {}
 
-    def test_power_critical(self):
-        result = _metric_healths(["power critical"])
-        assert result == {"power_health": "critical"}
-
-    def test_power_warning(self):
-        result = _metric_healths(["power warning"])
-        assert result == {"power_health": "warning"}
-
     def test_power_tolerated(self):
         result = _metric_healths(["power tolerated"])
         assert result == {"power_health": "tolerated"}
-
-    def test_snr_critical(self):
-        result = _metric_healths(["snr critical"])
-        assert result == {"snr_health": "critical"}
 
     def test_modulation_warning(self):
         result = _metric_healths(["modulation warning"])

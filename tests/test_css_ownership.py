@@ -104,14 +104,6 @@ def test_no_stylesheet_marks_status_with_a_colored_side_stripe():
     assert offenders == []
 
 
-def test_the_retired_pill_tab_classes_are_gone():
-    sources = _tracked(".css", ".js", ".html")
-    # Class usage only; `trend-tabs` survives as an element id.
-    retired = re.compile(r"\.(?:trend-tabs?|pill-tab)(?![\w-])|class=\"[^\"]*\b(?:trend-tabs?|pill-tab)(?![\w-])|'(?:trend-tab|pill-tab)'")
-    offenders = [path for path in sources if retired.search((ROOT / path).read_text(encoding="utf-8"))]
-    assert offenders == []
-
-
 def test_segmented_groups_carry_no_layout_classes():
     # Layout classes on the group itself override its display and gap; wrap the group instead.
     groups = [

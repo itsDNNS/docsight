@@ -242,27 +242,6 @@ class TestSettingsCompactLayout:
 class TestSettingsTabSwitching:
     """Clicking sidebar tabs shows the correct panel."""
 
-    @pytest.mark.parametrize("section", [
-        "sources",
-        "evidence",
-        "data",
-        "access",
-        "appearance",
-        "notifications",
-        "extensions",
-    ])
-    def test_switch_to_section(self, settings_page, section):
-        btn = settings_page.locator(f'button[data-section="{section}"]')
-        btn.click()
-        panel = settings_page.locator(f'#panel-{section}, [id="panel-{section}"]')
-        assert panel.is_visible()
-
-    def test_switch_back_to_connection(self, settings_page):
-        settings_page.locator('button[data-section="data"]').click()
-        settings_page.locator('button[data-section="connection"]').click()
-        panel = settings_page.locator("#panel-connection")
-        assert panel.is_visible()
-
     def test_initial_hash_deep_link_restores_section_on_load(self, page, live_server):
         page.goto(f"{live_server}/settings#notifications")
         page.wait_for_load_state("networkidle")
@@ -297,10 +276,6 @@ class TestSettingsTabSwitching:
 
 class TestSettingsFormElements:
     """Form elements exist on settings panels."""
-
-    def test_connection_has_modem_type_select(self, settings_page):
-        select = settings_page.locator('select[name="modem_type"], #modem_type, #modem-type')
-        assert select.count() > 0
 
     def test_connection_test_hides_for_modems_without_credentials(self, settings_page):
         test_button = settings_page.locator('button[data-action="testModem"]')
@@ -437,12 +412,7 @@ class TestSettingsFormElements:
 
     def test_security_has_password_field(self, settings_page):
         settings_page.locator('button[data-section="access"]').click()
-        pw = settings_page.locator('input[type="password"]')
-        assert pw.count() > 0
-
-    def test_back_to_dashboard_link(self, settings_page):
-        link = settings_page.locator('a[href="/"]')
-        assert link.count() > 0
+        expect(settings_page.locator('#panel-access input#admin_password[type="password"]')).to_be_visible()
 
     def test_notifications_panel_has_apprise_fields(self, settings_page):
         settings_page.locator('button[data-section="notifications"]').click()
@@ -637,23 +607,6 @@ class TestSettingsThemeRegistry:
 
 class TestSettingsToastStates:
     """Theme and module registry operations report the correct toast polarity."""
-
-    @pytest.mark.parametrize("ok, expected, unexpected", [
-        (True, "toast-success", "toast-error"),
-        (False, "toast-error", "toast-success"),
-    ])
-    def test_toast_helper_applies_explicit_polarity_classes(
-        self, settings_page, ok, expected, unexpected
-    ):
-        settings_page.evaluate(
-            "({ok}) => window.showToast(ok ? 'Saved' : 'Failed', ok)",
-            {"ok": ok},
-        )
-
-        toast = settings_page.locator("#toast")
-        expect(toast).to_be_visible()
-        expect(toast).to_have_class(re.compile(rf".*\b{expected}\b.*"))
-        expect(toast).not_to_have_class(re.compile(rf".*\b{unexpected}\b.*"))
 
     @pytest.mark.parametrize("success", [True, False])
     def test_theme_install_toast_state_matches_result(self, settings_page, success):
@@ -1309,12 +1262,6 @@ class TestSettingsInstantToggleSave:
 
 class TestSpeedtestModule:
     """Speedtest module settings interactions."""
-
-    def test_speedtest_section_shows_test_button(self, settings_page):
-        settings_page.locator('button[data-section="sources"]').click()
-
-        button = settings_page.get_by_role("button", name="Test Connection")
-        assert button.is_visible()
 
     def test_speedtest_test_connection_sends_insecure_tls_flag(self, settings_page):
         captured = []

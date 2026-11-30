@@ -55,14 +55,17 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
         if (lastKnown) {
             var stored = '';
             try { stored = localStorage.getItem(LAST_KNOWN_STORAGE_KEY) || ''; } catch (err) {}
-            lastKnown.textContent = stored ? 'Last-known shell: ' + DOCSightBrowserContracts.formatLastKnownTimestamp(stored) : 'Last-known shell timestamp unavailable';
+            lastKnown.textContent = stored ? T.offline_last_known.replace('{time}', DOCSightBrowserContracts.formatLastKnownTimestamp(stored)) : T.offline_last_known_unavailable;
         }
+        // The sticky top bar and the toasts sit below the banner while it shows.
+        document.documentElement.style.setProperty('--offline-banner-height', (banner ? banner.getBoundingClientRect().height : 0) + 'px');
         if (!offline) rememberOnlineShell();
     }
 
     window.updateOfflineStatus = updateOfflineStatus;
     window.addEventListener('online', updateOfflineStatus);
     window.addEventListener('offline', updateOfflineStatus);
+    window.addEventListener('resize', updateOfflineStatus);
     document.addEventListener('DOMContentLoaded', updateOfflineStatus);
     updateOfflineStatus();
 })();

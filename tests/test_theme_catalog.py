@@ -1,6 +1,7 @@
 """The built-in theme catalog loads completely or not at all."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -73,11 +74,12 @@ def test_dashboard_assets_use_canonical_tokens_only():
     from app.theme_catalog import DEPRECATED_ALIASES
 
     alias = re.compile(r"(?:var\(|getPropertyValue\(['\"])(" + "|".join(map(re.escape, DEPRECATED_ALIASES)) + r")(?![a-z0-9-])")
-    files = subprocess.run(["git", "ls-files", "app"], capture_output=True, text=True, check=True).stdout.split()
+    root = Path(__file__).resolve().parents[1]
+    files = subprocess.run(["git", "ls-files", "app"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
     offenders = [
         f"{path}: {match.group(1)}"
         for path in files
         if path.endswith((".css", ".js", ".html")) and path != "app/static/css/tokens.css"
-        for match in alias.finditer(open(path, encoding="utf-8").read())
+        for match in alias.finditer((root / path).read_text(encoding="utf-8"))
     ]
     assert offenders == []

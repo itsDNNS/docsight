@@ -12,9 +12,7 @@ class TestPollEndpoint:
         app = make_app(config_manager=mgr)
         with app.test_client() as c:
             resp = c.post("/api/poll")
-            # Unconfigured -> redirects to setup on GET, but POST /api/poll
-            # should still be accessible (no auth required when no password)
-            assert resp.status_code in (302, 500)
+            assert (resp.status_code, resp.get_json()) == (500, {"success": False, "error": "Collector not initialized"})
 
     def test_poll_rate_limit(self, client, sample_analysis):
         from unittest.mock import MagicMock

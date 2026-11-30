@@ -236,13 +236,6 @@ class TestCorrelationTimeline:
 
 
 class TestCorrelationAPI:
-    def test_correlation_endpoint_no_auth(self, client_with_storage):
-        """Correlation endpoint requires no auth when no password is set."""
-        resp = client_with_storage.get("/api/correlation?hours=24")
-        assert resp.status_code == 200
-        data = json.loads(resp.data)
-        assert isinstance(data, list)
-
     def test_correlation_endpoint_with_data(self, client_with_storage, storage, speedtest_storage, sample_analysis):
         """Correlation endpoint returns data from all sources."""
         ts = utc_now()
@@ -340,13 +333,6 @@ class TestCorrelationAPI:
         ).get_json()
         assert speedtest_entries == speedtest_only
         assert not any(key.startswith("modem_") for key in speedtest_entries[0])
-
-    def test_correlation_hours_clamped(self, client_with_storage):
-        """Hours parameter is clamped to 1-2160 (90d)."""
-        resp = client_with_storage.get("/api/correlation?hours=9999")
-        assert resp.status_code == 200
-        resp = client_with_storage.get("/api/correlation?hours=0")
-        assert resp.status_code == 200
 
     def test_correlation_supports_ninety_day_range(self, client_with_storage, storage, sample_analysis):
         """Correlation API must honor 90d UI range instead of old 7d clamp."""

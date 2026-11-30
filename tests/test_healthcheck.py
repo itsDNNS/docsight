@@ -135,13 +135,8 @@ def test_probe_rejects_unhealthy_http_or_json_responses(
     assert captured.err == "DOCSight healthcheck failed\n"
 
 
-@pytest.mark.parametrize(
-    "trusted_hops",
-    ["-1", "+1", "01", " 1", "1 ", "one", "33"],
-)
-def test_probe_rejects_invalid_trusted_hop_values_without_request(
-    trusted_hops, capsys
-):
+# test_base_path.py covers which values are invalid; the probe only has to stop before sending.
+def test_probe_rejects_invalid_trusted_hop_values_without_request(capsys):
     called = False
 
     def open_url(*args, **kwargs):
@@ -150,7 +145,7 @@ def test_probe_rejects_invalid_trusted_hop_values_without_request(
         raise AssertionError("request must not be sent")
 
     assert healthcheck.main(
-        {"REVERSE_PROXY_PREFIX": trusted_hops}, open_url
+        {"REVERSE_PROXY_PREFIX": "-1"}, open_url
     ) == 1
 
     assert called is False

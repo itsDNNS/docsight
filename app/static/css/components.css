@@ -965,7 +965,7 @@ textarea.form-input { min-height: 88px; padding: 10px 12px; line-height: 1.45; r
    seconds, .toast-success, .toast-error or .toast-info sets the tone. */
 .toast {
   position: fixed;
-  top: calc(60px + var(--safe-top) + var(--space-md));
+  top: calc(60px + var(--safe-top) + var(--space-md) + var(--offline-banner-height, 0px));
   right: var(--space-lg);
   z-index: 1100;
   display: none;
@@ -1026,7 +1026,7 @@ textarea.form-input { min-height: 88px; padding: 10px 12px; line-height: 1.45; r
   background: color-mix(in srgb, var(--info) 12%, var(--surface));
 }
 @media (max-width: 1023px) {
-  .toast { top: calc(52px + var(--safe-top) + var(--space-sm)); }
+  .toast { top: calc(52px + var(--safe-top) + var(--space-sm) + var(--offline-banner-height, 0px)); }
 }
 @media (max-width: 640px) {
   .toast { left: var(--space-md); right: var(--space-md); max-width: none; }

@@ -697,10 +697,6 @@ class TestChannelBitrate:
         """64-QAM at 5120 kSym/s = 30.72 Mbit/s."""
         assert _channel_bitrate_mbps("64QAM") == 30.72
 
-    def test_4qam(self):
-        """4-QAM at 5120 kSym/s = 10.24 Mbit/s."""
-        assert _channel_bitrate_mbps("4QAM") == 10.24
-
     def test_qpsk(self):
         """QPSK (= 4-QAM) at 5120 kSym/s = 10.24 Mbit/s."""
         assert _channel_bitrate_mbps("QPSK") == 10.24

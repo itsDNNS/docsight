@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Sleep om in te zoomen, dubbelklik om te herstellen",
   "offline_title": "Offline",
   "offline_banner_text": "Het laatst bekende dashboard wordt alleen-lezen getoond. Live modemgegevens en handmatig vernieuwen zijn niet beschikbaar totdat DOCSight weer verbonden is.",
+  "offline_last_known": "Laatst bekende dashboard: {time}",
+  "offline_last_known_unavailable": "Tijdstip van het laatst bekende dashboard niet beschikbaar",
   "glossary_media_label": "Media bij {term}",
   "palette_open": "Zoeken",
   "palette_title": "DOCSight doorzoeken",

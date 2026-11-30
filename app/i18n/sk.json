@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Ťahaním priblížite, dvojklikom obnovíte",
   "offline_title": "Offline",
   "offline_banner_text": "Zobrazuje sa posledný známy prehľad v režime len na čítanie. Živé údaje z modemu a ručné obnovenie nie sú dostupné, kým sa DOCSight znova nepripojí.",
+  "offline_last_known": "Posledný známy prehľad: {time}",
+  "offline_last_known_unavailable": "Čas posledného známeho prehľadu nie je k dispozícii",
   "glossary_media_label": "Médiá k {term}",
   "palette_open": "Hľadať",
   "palette_title": "Hľadať v DOCSight",

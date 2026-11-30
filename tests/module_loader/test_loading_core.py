@@ -245,8 +245,14 @@ class TestMergeModuleI18n:
 
     def test_missing_i18n_dir_skipped(self):
         """Non-existent i18n directory is silently skipped."""
-        apply_module_i18n("test.missing", resolve_module_i18n("/nonexistent/i18n"))
-        # Should not raise
+        from app.i18n import _TRANSLATIONS
+
+        before = {lang: dict(strings) for lang, strings in _TRANSLATIONS.items()}
+        catalogs = resolve_module_i18n("/nonexistent/i18n")
+        apply_module_i18n("test.missing", catalogs)
+
+        assert catalogs == {}
+        assert _TRANSLATIONS == before
 
 
 class TestLoadModuleRoutes:
@@ -750,10 +756,3 @@ class TestModuleAssetDetection:
         mod = loader.get_enabled_modules()[0]
         assert mod.has_css is False
         assert mod.has_js is False
-
-
-_VALID_THRESHOLDS = {
-    "downstream_power": {"_default": "256QAM", "256QAM": {"good": [-4, 13], "warning": [-6, 18], "critical": [-8, 20]}},
-    "upstream_power": {"_default": "sc_qam", "sc_qam": {"good": [41, 47], "warning": [37, 51], "critical": [35, 53]}},
-    "snr": {"_default": "256QAM", "256QAM": {"good_min": 33, "warning_min": 31, "critical_min": 30}},
-}

@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Tarraing chun zúmáil, cliceáil faoi dhó chun athshocrú",
   "offline_title": "As líne",
   "offline_banner_text": "Taispeántar an deais is déanaí ar eolas i mód inléite amháin. Níl sonraí beo an mhóideim ná athnuachan de láimh ar fáil go dtí go n-athnascann DOCSight.",
+  "offline_last_known": "An deais is déanaí ar eolas: {time}",
+  "offline_last_known_unavailable": "Níl am an deais is déanaí ar eolas ar fáil",
   "glossary_media_label": "Meáin do {term}",
   "palette_open": "Cuardaigh",
   "palette_title": "Cuardaigh DOCSight",

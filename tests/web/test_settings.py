@@ -153,7 +153,7 @@ class TestSettingsRoute:
         assert "Shows manual BNetzA uploads and evidence on the dashboard" in html
         assert "use BNetzA File Watcher for automatic imports" in html
 
-        manifest_path = Path("app/modules/bnetz/manifest.json")
+        manifest_path = Path(__file__).resolve().parents[2] / "app/modules/bnetz/manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         assert manifest["name"] == "BNetzA File Watcher Module"
         assert "Automatic import module for BNetzA PDFs/CSVs" in manifest["description"]
@@ -170,7 +170,7 @@ class TestSettingsRoute:
         resp = client.get("/settings?lang=en")
         assert resp.status_code == 200
         assert b"Segment Utilization" in resp.data
-        assert b"Disabled" in resp.data
+        assert not BeautifulSoup(resp.data, "html.parser").find(id="segment_utilization_enabled").has_attr("checked")
 
     def test_settings_render_in_the_app_shell_with_a_section_index(self, client):
         resp = client.get("/settings?lang=en")
@@ -294,7 +294,7 @@ class TestSettingsRoute:
         assert 'id="dot-notifications"' not in html
 
     def test_settings_mqtt_status_indicator_starts_hidden_and_live(self):
-        template = Path("app/modules/mqtt/templates/mqtt_settings.html").read_text(
+        template = (Path(__file__).resolve().parents[2] / "app/modules/mqtt/templates/mqtt_settings.html").read_text(
             encoding="utf-8"
         )
         status = BeautifulSoup(template, "html.parser").select_one("#mqtt-status")

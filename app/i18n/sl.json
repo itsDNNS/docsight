@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Povlecite za povečavo, dvokliknite za ponastavitev",
   "offline_title": "Brez povezave",
   "offline_banner_text": "Prikazana je zadnja znana nadzorna plošča samo za branje. Podatki modema v živo in ročna osvežitev niso na voljo, dokler se DOCSight znova ne poveže.",
+  "offline_last_known": "Zadnja znana nadzorna plošča: {time}",
+  "offline_last_known_unavailable": "Čas zadnje znane nadzorne plošče ni na voljo",
   "glossary_media_label": "Mediji za {term}",
   "palette_open": "Iskanje",
   "palette_title": "Iskanje po DOCSight",

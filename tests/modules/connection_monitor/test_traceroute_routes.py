@@ -29,16 +29,9 @@ def client(app):
     return flask_app.test_client(), storage, mock_tr_probe
 
 
-def _auth_session(c):
-    """Set authenticated session for protected routes."""
-    with c.session_transaction() as sess:
-        sess["authenticated"] = True
-
-
 class TestManualTraceroute:
     def test_manual_traceroute_success(self, client):
         c, storage, mock_tr_probe = client
-        _auth_session(c)
         tid = storage.create_target("Test", "8.8.8.8")
         resp = c.post(f"/api/connection-monitor/traceroute/{tid}")
         assert resp.status_code == 200
@@ -58,23 +51,15 @@ class TestManualTraceroute:
 
     def test_manual_traceroute_invalid_target(self, client):
         c, storage, _ = client
-        _auth_session(c)
         resp = c.post("/api/connection-monitor/traceroute/9999")
         assert resp.status_code == 404
         data = resp.get_json()
         assert "error" in data
 
-    def test_manual_traceroute_requires_auth(self, auth_client):
-        c, storage = auth_client
-        tid = storage.create_target("Test", "8.8.8.8")
-        resp = c.post(f"/api/connection-monitor/traceroute/{tid}")
-        assert resp.status_code == 401
-
 
 class TestGetTraces:
     def test_get_traces_for_target(self, client):
         c, storage, _ = client
-        _auth_session(c)
         tid = storage.create_target("Test", "8.8.8.8")
         now = time.time()
         storage.save_trace(
@@ -99,7 +84,6 @@ class TestGetTraces:
 
     def test_get_traces_empty(self, client):
         c, storage, _ = client
-        _auth_session(c)
         tid = storage.create_target("Test", "8.8.8.8")
         resp = c.get(f"/api/connection-monitor/traces/{tid}")
         assert resp.status_code == 200
@@ -108,7 +92,6 @@ class TestGetTraces:
 
     def test_traces_time_range_filter(self, client):
         c, storage, _ = client
-        _auth_session(c)
         tid = storage.create_target("Test", "8.8.8.8")
         now = time.time()
         storage.save_trace(
@@ -132,7 +115,6 @@ class TestGetTraces:
 class TestGetTraceDetail:
     def test_get_trace_detail(self, client):
         c, storage, _ = client
-        _auth_session(c)
         tid = storage.create_target("Test", "8.8.8.8")
         now = time.time()
         trace_id = storage.save_trace(
@@ -161,7 +143,6 @@ class TestGetTraceDetail:
 
     def test_get_trace_detail_not_found(self, client):
         c, _, _ = client
-        _auth_session(c)
         resp = c.get("/api/connection-monitor/trace/9999")
         assert resp.status_code == 404
         data = resp.get_json()

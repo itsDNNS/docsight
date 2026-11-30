@@ -633,6 +633,7 @@ def test_index_template_exposes_honest_offline_state_and_scoped_pwa_lifecycle():
 
     assert 'id="offline-status-banner"' in template
     assert "updateOfflineStatus" in dashboard
+    assert "T.offline_last_known_unavailable" in dashboard and "Last-known shell" not in dashboard
     assert "enable-sw-test" in contracts
     offline_text = json.loads((ROOT / "app/i18n/en.json").read_text(encoding="utf-8"))["offline_banner_text"]
     assert "{{ t.offline_banner_text }}" in template

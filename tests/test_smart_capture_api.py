@@ -4,6 +4,7 @@ import json
 import sqlite3
 from unittest.mock import patch
 import pytest
+from bs4 import BeautifulSoup
 from flask import current_app
 
 from app.config import ConfigManager
@@ -198,6 +199,6 @@ class TestSmartCaptureSettingsRender:
         assert 'value="8QAM"' in html
 
     def test_settings_contains_packet_loss_hint(self, client):
-        resp = client.get("/settings")
-        html = resp.data.decode()
-        assert 'Connection Monitor' in html
+        soup = BeautifulSoup(client.get("/settings").data.decode(), "html.parser")
+        hint = soup.select_one('div.sc-trigger-card[data-trigger="sc_trigger_packet_loss"] .form-hint')
+        assert hint is not None and "Connection Monitor" in hint.get_text()

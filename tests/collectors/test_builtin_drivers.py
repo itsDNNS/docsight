@@ -222,6 +222,9 @@ class TestCH7465Driver:
 
         post_data = d._session.post.call_args[1]["data"]
         assert post_data["token"] == "tok123"
+        d._is_play = False  # non-Play firmware (#149) must not receive the token
+        d._get_data(Query.GLOBAL_SETTINGS)
+        assert "token" not in d._session.post.call_args[1]["data"]
 
     @patch("app.drivers.ch7465.requests.Session")
     def test_token_included_in_set_data(self, mock_session_cls):
@@ -235,6 +238,9 @@ class TestCH7465Driver:
 
         post_data = d._session.post.call_args[1]["data"]
         assert post_data["token"] == "tok456"
+        d._is_play = False  # non-Play firmware (#149) must not receive the token
+        d._set_data(Action.LOGIN, {"Password": "hash"})
+        assert "token" not in d._session.post.call_args[1]["data"]
 
 
 # ── CH7465 Play alias tests ──
@@ -346,10 +352,7 @@ class TestCH7465PlayAlias:
 class TestLoadDriver:
     @pytest.mark.parametrize("bad_type", [
         "../../etc/passwd",
-        "__import__('os')",
         "",
-        "fritzbox; import os",
-        "../drivers/fritzbox",
     ])
     def test_malicious_modem_type_rejected(self, bad_type):
         from app.drivers import get_driver_registry

@@ -28,13 +28,10 @@ def modem_app(make_app, make_config):
     return application
 
 
-@pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("password", [MODEM_PASSWORD, PASSWORD_MASK], ids=["plain", "masked"])
+# Both routes share one view; the success test below covers password resolution.
 @pytest.mark.parametrize("exception_type", [ValueError, Exception])
 @pytest.mark.parametrize("phase", ["constructor", "login", "get_device_info"])
-def test_builtin_modem_errors_are_redacted(
-    modem_app, caplog, route, password, exception_type, phase,
-):
+def test_builtin_modem_errors_are_redacted(modem_app, caplog, exception_type, phase):
     sentinels = (MODEM_USER, MODEM_PASSWORD, MODEM_URL, PRIVATE_PATH)
     error = exception_type(" ".join(sentinels) + "\nprivate exception details")
     with patch("app.drivers.fritzbox.FritzBoxDriver", autospec=True) as constructor, \
@@ -44,9 +41,9 @@ def test_builtin_modem_errors_are_redacted(
         failing_call.side_effect = error
         caplog.clear()
         with caplog.at_level(logging.DEBUG):
-            response = modem_app.test_client().post(route, json={
+            response = modem_app.test_client().post("/api/test-modem", json={
                 "modem_type": "fritzbox", "modem_url": MODEM_URL,
-                "modem_user": MODEM_USER, "modem_password": password,
+                "modem_user": MODEM_USER, "modem_password": MODEM_PASSWORD,
             })
         constructor.assert_called_once_with(MODEM_URL, MODEM_USER, MODEM_PASSWORD)
         assert driver.login.call_count == (phase != "constructor")

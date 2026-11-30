@@ -378,12 +378,6 @@ class TestDeviceInfo:
     def test_connection_info_empty(self, driver):
         assert driver.get_connection_info() == {}
 
-    def test_device_info_fallback_on_error(self, driver):
-        with patch.object(driver, "_fetch_status_page", side_effect=Exception("network")):
-            info = driver.get_device_info()
-            assert info["manufacturer"] == "Arris"
-            assert info["model"] == "CM8200A"
-
 
 # -- Edge cases --
 

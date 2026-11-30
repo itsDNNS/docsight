@@ -105,15 +105,6 @@ def test_glossary_page_keys_present_in_every_offered_language():
                 assert data[key] != english[key], f"English glossary UI fallback leaked for {key} in {entry.name}"
 
 
-def test_modulation_glossary_keys_present_in_source_catalog():
-    path = os.path.join(MOD_I18N_DIR, "en.json")
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    for key in MOD_GLOSSARY_KEYS:
-        assert key in data, f"Missing {key} in modulation/en.json"
-        assert len(data[key]) > 10, f"Empty/too-short value for {key} in modulation/en.json"
-
-
 def test_modulation_glossary_keys_fall_back_for_core_languages():
     from app.i18n import _TRANSLATIONS
     from app.module_contributions import resolve_module_i18n

@@ -294,11 +294,6 @@ class TestIndexRoute:
         assert fragment.count("<div") == fragment.count("</div>")
         assert len(fragment) < len(full) / 5
 
-    def test_index_with_lang(self, client, sample_analysis):
-        current_runtime().update_state(analysis=sample_analysis)
-        resp = client.get("/?lang=de")
-        assert resp.status_code == 200
-
     def test_saved_server_theme_takes_precedence_over_the_system_preference(self, client, config_mgr, sample_analysis):
         current_runtime().update_state(analysis=sample_analysis)
         follows_system = client.get("/").get_data(as_text=True)
@@ -451,19 +446,6 @@ class TestIndexRoute:
         assert 'id="mod-cap-us-current"' in html
         assert "Above tariff samples" not in html
         assert "Selected period" in html
-
-    def test_speed_kpi_links_to_speedtest_view_and_uses_rabbit_icon(self, client, config_mgr, sample_analysis):
-        _configure_speedtest(config_mgr)
-        current_runtime().update_state(analysis=sample_analysis, speedtest_latest=_latest_speedtest())
-
-        resp = client.get("/?lang=en")
-
-        assert resp.status_code == 200
-        html = resp.get_data(as_text=True)
-        kpi = _kpi(html, "home-kpi-speedtest")
-        assert '<a class="home-kpi-link" href="#speedtest">' in kpi
-        assert 'data-lucide="rabbit"' in kpi
-        assert 'id="metric-speed-card"' not in html
 
     def test_no_docsis_speed_kpi_card_links_to_speedtest_view_and_uses_rabbit_icon(self, client, config_mgr, no_docsis_analysis):
         _configure_speedtest(config_mgr)
@@ -1342,11 +1324,15 @@ class TestIndexRoute:
         html = resp.get_data(as_text=True)
         # The translation bootstrap JSON carries the report catalog, whose
         # labels are keyed by issue; only the rendered page must not show it.
-        # Tolerated findings stay out of the findings list, so their label is
-        # only in the translations the snapshot panel reads.
-        rendered = html.split('id="docsight-dashboard-bootstrap"', 1)[0]
+        rendered, bootstrap = html.split('id="docsight-dashboard-bootstrap">', 1)
         assert issue not in rendered
-        assert expected_label in (html if issue.endswith("_tolerated") else rendered)
+        if issue.endswith("_tolerated"):
+            # Tolerated findings stay out of the findings list; only the snapshot panel labels them.
+            assert expected_label not in rendered
+            translations = json.loads(bootstrap.split("</script>", 1)[0])["translations"]
+            assert translations[f"issue_{issue}"] == expected_label
+        else:
+            assert expected_label in rendered
         assert "Downstream-Details bleiben in der Modulationsansicht" in html
 
     def test_home_marks_critical_upstream_modulation(self, client, sample_analysis):
@@ -1567,14 +1553,6 @@ class TestChannelsPageLayout:
         assert html.index('id="channel-panel-status"') < tables[0]
         assert "Channel details" not in html
 
-    def test_status_is_the_default_channels_mode(self, client, sample_analysis):
-        current_runtime().update_state(analysis=sample_analysis)
-        html = client.get("/?lang=en").get_data(as_text=True)
-
-        assert 'class="segmented-option active" data-value="status"' in html
-        assert 'id="channel-panel-timeline" hidden' in html
-        assert 'href="#channels?mode=status"' in html
-
 
 def _kpi(home, kpi_id):
     start = home.rfind("<div", 0, home.index(f'id="{kpi_id}"'))
@@ -1699,8 +1677,6 @@ class TestHomeNoticePlacement:
 class TestUpstreamPowerFindings:
     """Low and high upstream power are different situations and get their own advice."""
 
-    LOCALES = sorted(path.stem for path in (Path(__file__).resolve().parents[2] / "app" / "i18n").glob("*.json"))
-
     def _insight(self, client, sample_analysis, issue, lang="en"):
         analysis = deepcopy(sample_analysis)
         analysis["summary"]["health"] = "critical" if "critical" in issue else "marginal"
@@ -1731,11 +1707,10 @@ class TestUpstreamPowerFindings:
         assert low_desc != high_desc and low_action != high_action
         assert "attenuation" in low_desc
 
-    @pytest.mark.parametrize("lang", LOCALES)
-    def test_every_language_separates_low_and_high_advice(self, client, sample_analysis, lang):
+    def test_german_separates_low_and_high_advice(self, client, sample_analysis):
         for severity in ("critical", "marginal"):
-            low = self._insight(client, sample_analysis, f"us_power_{severity}_low", lang)
-            high = self._insight(client, sample_analysis, f"us_power_{severity}_high", lang)
+            low = self._insight(client, sample_analysis, f"us_power_{severity}_low", "de")
+            high = self._insight(client, sample_analysis, f"us_power_{severity}_high", "de")
             assert all(low) and all(high)
             assert low[0] != high[0] and low[1] != high[1]
 

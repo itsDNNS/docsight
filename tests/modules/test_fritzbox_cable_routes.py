@@ -50,13 +50,15 @@ def _broken_storage():
     return storage
 
 
-@pytest.mark.parametrize("path", [SUMMARY, EVENTS])
-@pytest.mark.parametrize(("storage", "kwargs", "status", "error"), [
-    (MagicMock, {"modem_type": "arris"}, 400, "This view is only available for FRITZ!Box cable devices."),
-    (MagicMock, {"enabled": False}, 400, "Segment utilization is disabled in Settings."),
-    (lambda: None, {}, 503, "Storage unavailable"),
-    (_broken_storage, {}, 503, "Reading stored data failed. See the DOCSight log for details."),
-], ids=["unsupported-driver", "disabled", "no-storage", "storage-error"])
+@pytest.mark.parametrize(("path", "storage", "kwargs", "status", "error"), [
+    (SUMMARY, MagicMock, {"modem_type": "arris"}, 400, "This view is only available for FRITZ!Box cable devices."),
+    (SUMMARY, MagicMock, {"enabled": False}, 400, "Segment utilization is disabled in Settings."),
+    (SUMMARY, lambda: None, {}, 503, "Storage unavailable"),
+    (SUMMARY, _broken_storage, {}, 503, "Reading stored data failed. See the DOCSight log for details."),
+    (EVENTS, MagicMock, {"modem_type": "arris"}, 400, "This view is only available for FRITZ!Box cable devices."),
+    (EVENTS, lambda: None, {}, 503, "Storage unavailable"),
+    (EVENTS, _broken_storage, {}, 503, "Reading stored data failed. See the DOCSight log for details."),
+], ids=["summary-unsupported-driver", "summary-disabled", "summary-no-storage", "summary-storage-error", "events-unsupported-driver", "events-no-storage", "events-storage-error"])
 def test_segment_views_refuse_when_unavailable(serve, path, storage, kwargs, status, error):
     resp = serve(path, storage(), **kwargs)
     assert (resp.status_code, resp.get_json(), resp.content_type) == (status, {"error": error}, "application/json")
@@ -87,7 +89,6 @@ def test_segment_views_read_the_requested_window(serve, path, start, method, bod
 
 
 class TestSegmentDataEndpoint:
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_returns_stored_data(self, mock_get_storage, mock_runtime, client):
@@ -118,7 +119,6 @@ class TestSegmentDataEndpoint:
 
 
 class TestSegmentEventsEndpoint:
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_returns_events_payload(self, mock_get_storage, mock_runtime, client):
@@ -154,7 +154,6 @@ class TestSegmentEventsEndpoint:
         assert data.get("threshold") == 80
         assert data.get("min_minutes") == 3
 
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_clamps_invalid_threshold_and_min_minutes(self, mock_get_storage, mock_runtime, client):
@@ -180,7 +179,6 @@ class TestSegmentEventsEndpoint:
         assert data["threshold"] == 100
         assert data["min_minutes"] == 1440
 
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_passes_range_to_storage(self, mock_get_storage, mock_runtime, client):
@@ -201,7 +199,6 @@ class TestSegmentEventsEndpoint:
         assert kwargs.get("min_minutes") == 5
 
 class TestSegmentRangeEndpoint:
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_range_endpoint_for_correlation(self, mock_get_storage, mock_runtime, client):
@@ -222,7 +219,6 @@ class TestSegmentRangeEndpoint:
         assert len(data) == 1
         assert data[0]["ds_total"] == pytest.approx(6.2)
 
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_range_endpoint_returns_empty_when_driver_unsupported(
@@ -244,7 +240,6 @@ class TestSegmentRangeEndpoint:
         assert resp.status_code == 200
         assert resp.get_json() == []
 
-    @patch("app.blueprints.segment_bp.require_auth", lambda f: f)
     @patch("app.blueprints.segment_bp.current_runtime")
     @patch("app.blueprints.segment_bp._get_storage")
     def test_range_endpoint_returns_empty_when_feature_disabled(
