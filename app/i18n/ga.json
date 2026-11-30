@@ -1061,6 +1061,8 @@
   "event_empty_action": "Socraigh fógraí",
   "gaming_speedtest_title": "Sonraí speedtest ar iarraidh",
   "gaming_speedtest_action": "Socraigh Speedtest Tracker",
+  "gaming_incomplete_title": "Tá an speedtest is déanaí neamhiomlán",
+  "gaming_incomplete_detail": "Luachanna atá in easnamh sa toradh speedtest is déanaí: {metrics}. Teastaíonn na trí thomhas ar fad ón toradh céanna, agus ní thuairiscíonn roinnt freastalaithe gach luach.",
   "bnetz_empty_text": "Uaslódáil tuarascáil PDF nó CSV de thomhas ó breitbandmessung.de chun é a chur i gcomparáid le do luas conartha.",
   "seg_empty_action": "Oscail socruithe na síntí",
   "setup_connection_question": "Cén cineál ceangail idirlín atá agat?",

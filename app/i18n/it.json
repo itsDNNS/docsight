@@ -1061,6 +1061,8 @@
   "event_empty_action": "Configura le notifiche",
   "gaming_speedtest_title": "Dati speedtest mancanti",
   "gaming_speedtest_action": "Configura Speedtest Tracker",
+  "gaming_incomplete_title": "Ultimo speedtest incompleto",
+  "gaming_incomplete_detail": "Valori mancanti nell'ultimo risultato dello speedtest: {metrics}. La valutazione richiede tutte e tre le misure dallo stesso risultato e alcuni server non forniscono tutti i valori.",
   "bnetz_empty_text": "Carica il rapporto PDF o CSV di una misurazione di breitbandmessung.de per confrontarla con la velocità contrattuale.",
   "seg_empty_action": "Apri le impostazioni delle estensioni",
   "setup_connection_question": "Che tipo di connessione internet hai?",

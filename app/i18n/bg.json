@@ -1061,6 +1061,8 @@
   "event_empty_action": "Настрой известия",
   "gaming_speedtest_title": "Липсват данни от speedtest",
   "gaming_speedtest_action": "Настрой Speedtest Tracker",
+  "gaming_incomplete_title": "Последният speedtest е непълен",
+  "gaming_incomplete_detail": "Липсващи стойности в последния резултат от speedtest: {metrics}. Оценката изисква и трите измервания от един и същ резултат, а някои сървъри не отчитат всички стойности.",
   "bnetz_empty_text": "Качете PDF или CSV отчета от измерване на breitbandmessung.de, за да го сравните с договорената скорост.",
   "seg_empty_action": "Отвори настройките на разширенията",
   "setup_connection_question": "Какъв тип интернет връзка имате?",
