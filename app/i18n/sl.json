@@ -453,6 +453,7 @@
   "bnetz_verdict": "Rezultat",
   "bnetz_verdict_ok": "Brez odstopanja",
   "bnetz_verdict_deviation": "Ugotovljeno odstopanje",
+  "bnetz_verdict_unknown": "Ni ocenjeno",
   "bnetz_no_measurements": "Še ni naloženih meritev",
   "bnetz_delete_confirm": "Res želite izbrisati to meritev?",
   "bnetz_provider": "Ponudnik",

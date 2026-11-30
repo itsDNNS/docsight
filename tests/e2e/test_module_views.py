@@ -1,5 +1,7 @@
 """Module ownership, routing and dialog behavior in the browser."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -308,3 +310,24 @@ def test_drag_zoom_shows_a_reset_button_that_outlives_a_reload(page, live_server
     reset.focus()
     page.keyboard.press("Enter")
     assert_full_view()
+
+
+def test_bnetz_rows_show_unassessed_verdicts_and_pdf_links_only_where_stored(demo_page):
+    """A measurement without a verdict is not shown as "No deviation", and only stored protocols get a PDF link."""
+    page = demo_page
+    rows = [
+        {"id": 1, "date": "2026-11-02", "provider": "Example", "verdict": "unknown", "has_pdf": False,
+         "verdict_download": "unknown", "verdict_upload": "unknown", "source": "upload", "measurements": None},
+        {"id": 2, "date": "2026-11-01", "provider": "Example", "verdict": "deviation", "has_pdf": True,
+         "verdict_download": "deviation", "verdict_upload": "ok", "source": "upload", "measurements": None},
+        {"id": 3, "date": "2026-10-31", "provider": "Example", "verdict": "ok", "has_pdf": True,
+         "verdict_download": "ok", "verdict_upload": "ok", "source": "upload", "measurements": None},
+    ]
+    page.route("**/api/bnetz/measurements", lambda route: route.fulfill(json=rows))
+    open_view(page, "bnetz")
+
+    verdicts = page.locator("#bnetz-tbody .bnetz-verdict-text")
+    expect(verdicts).to_have_text(["Not assessed", "Deviation found", "No deviation"])
+    links = page.locator('#bnetz-tbody a[href*="/api/bnetz/pdf/"]')
+    expect(links).to_have_count(2)
+    expect(links.first).to_have_attribute("href", re.compile(r"/api/bnetz/pdf/2$"))

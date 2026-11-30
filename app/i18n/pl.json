@@ -453,6 +453,7 @@
   "bnetz_verdict": "Wynik",
   "bnetz_verdict_ok": "Brak odchylenia",
   "bnetz_verdict_deviation": "Wykryto odchylenie",
+  "bnetz_verdict_unknown": "Bez oceny",
   "bnetz_no_measurements": "Nie przesłano jeszcze żadnych pomiarów",
   "bnetz_delete_confirm": "Na pewno usunąć ten pomiar?",
   "bnetz_provider": "Dostawca",

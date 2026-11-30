@@ -453,6 +453,7 @@
   "bnetz_verdict": "Tulos",
   "bnetz_verdict_ok": "Ei poikkeamaa",
   "bnetz_verdict_deviation": "Poikkeama havaittu",
+  "bnetz_verdict_unknown": "Ei arvioitu",
   "bnetz_no_measurements": "Mittauksia ei ole vielä ladattu",
   "bnetz_delete_confirm": "Poistetaanko tämä mittaus varmasti?",
   "bnetz_provider": "Palveluntarjoaja",

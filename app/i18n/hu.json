@@ -453,6 +453,7 @@
   "bnetz_verdict": "Eredmény",
   "bnetz_verdict_ok": "Nincs eltérés",
   "bnetz_verdict_deviation": "Eltérés található",
+  "bnetz_verdict_unknown": "Nincs értékelve",
   "bnetz_no_measurements": "Még nincs feltöltött mérés",
   "bnetz_delete_confirm": "Biztosan törlöd ezt a mérést?",
   "bnetz_provider": "Szolgáltató",

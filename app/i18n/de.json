@@ -453,6 +453,7 @@
   "bnetz_verdict": "Ergebnis",
   "bnetz_verdict_ok": "Keine Abweichung",
   "bnetz_verdict_deviation": "Abweichung festgestellt",
+  "bnetz_verdict_unknown": "Nicht bewertet",
   "bnetz_no_measurements": "Noch keine Messungen hochgeladen",
   "bnetz_delete_confirm": "Diese Messung wirklich löschen?",
   "bnetz_provider": "Anbieter",

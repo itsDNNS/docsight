@@ -453,6 +453,7 @@
   "bnetz_verdict": "Verdict",
   "bnetz_verdict_ok": "No deviation",
   "bnetz_verdict_deviation": "Deviation found",
+  "bnetz_verdict_unknown": "Not assessed",
   "bnetz_no_measurements": "No measurements uploaded yet",
   "bnetz_delete_confirm": "Really delete this measurement?",
   "bnetz_provider": "Provider",

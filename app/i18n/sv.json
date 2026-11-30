@@ -453,6 +453,7 @@
   "bnetz_verdict": "Resultat",
   "bnetz_verdict_ok": "Ingen avvikelse",
   "bnetz_verdict_deviation": "Avvikelse hittad",
+  "bnetz_verdict_unknown": "Inte bedömt",
   "bnetz_no_measurements": "Inga mätningar uppladdade ännu",
   "bnetz_delete_confirm": "Vill du verkligen ta bort mätningen?",
   "bnetz_provider": "Leverantör",

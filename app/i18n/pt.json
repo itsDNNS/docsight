@@ -453,6 +453,7 @@
   "bnetz_verdict": "Resultado",
   "bnetz_verdict_ok": "Sem desvio",
   "bnetz_verdict_deviation": "Desvio detetado",
+  "bnetz_verdict_unknown": "Sem avaliação",
   "bnetz_no_measurements": "Ainda não foram carregadas medições",
   "bnetz_delete_confirm": "Eliminar mesmo esta medição?",
   "bnetz_provider": "Fornecedor",

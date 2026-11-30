@@ -453,6 +453,7 @@
   "bnetz_verdict": "Resultat",
   "bnetz_verdict_ok": "Ingen avvik",
   "bnetz_verdict_deviation": "Avvik funnet",
+  "bnetz_verdict_unknown": "Ikke vurdert",
   "bnetz_no_measurements": "Ingen målinger lastet opp ennå",
   "bnetz_delete_confirm": "Vil du virkelig slette denne målingen?",
   "bnetz_provider": "Leverandør",

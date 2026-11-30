@@ -453,6 +453,7 @@
   "bnetz_verdict": "Rezultat",
   "bnetz_verdict_ok": "Bez odstupanja",
   "bnetz_verdict_deviation": "Utvrđeno odstupanje",
+  "bnetz_verdict_unknown": "Nije ocijenjeno",
   "bnetz_no_measurements": "Još nema učitanih mjerenja",
   "bnetz_delete_confirm": "Stvarno izbrisati ovo mjerenje?",
   "bnetz_provider": "Pružatelj usluge",

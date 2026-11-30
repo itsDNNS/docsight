@@ -453,6 +453,7 @@
   "bnetz_verdict": "Resultat",
   "bnetz_verdict_ok": "Ingen afvigelse",
   "bnetz_verdict_deviation": "Afvigelse fundet",
+  "bnetz_verdict_unknown": "Ikke vurderet",
   "bnetz_no_measurements": "Ingen målinger uploadet endnu",
   "bnetz_delete_confirm": "Vil du virkelig slette denne måling?",
   "bnetz_provider": "Udbyder",

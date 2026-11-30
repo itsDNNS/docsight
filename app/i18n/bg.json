@@ -453,6 +453,7 @@
   "bnetz_verdict": "Резултат",
   "bnetz_verdict_ok": "Няма отклонение",
   "bnetz_verdict_deviation": "Открито отклонение",
+  "bnetz_verdict_unknown": "Без оценка",
   "bnetz_no_measurements": "Все още няма качени измервания",
   "bnetz_delete_confirm": "Наистина ли да се изтрие това измерване?",
   "bnetz_provider": "Доставчик",

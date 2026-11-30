@@ -453,6 +453,7 @@
   "bnetz_verdict": "Toradh",
   "bnetz_verdict_ok": "Gan diall",
   "bnetz_verdict_deviation": "Fuarthas diall",
+  "bnetz_verdict_unknown": "Gan measúnú",
   "bnetz_no_measurements": "Níor uaslódáladh aon tomhais fós",
   "bnetz_delete_confirm": "An tomhas seo a scriosadh i ndáiríre?",
   "bnetz_provider": "Soláthraí",

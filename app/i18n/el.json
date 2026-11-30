@@ -453,6 +453,7 @@
   "bnetz_verdict": "Αποτέλεσμα",
   "bnetz_verdict_ok": "Καμία απόκλιση",
   "bnetz_verdict_deviation": "Εντοπίστηκε απόκλιση",
+  "bnetz_verdict_unknown": "Χωρίς αξιολόγηση",
   "bnetz_no_measurements": "Δεν έχουν μεταφορτωθεί ακόμη μετρήσεις",
   "bnetz_delete_confirm": "Να διαγραφεί οριστικά αυτή η μέτρηση;",
   "bnetz_provider": "Πάροχος",

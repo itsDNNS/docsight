@@ -245,9 +245,8 @@ function renderIncidentTimeline(data) {
         bHtml += T.incident_bnetz_measurements;
         bHtml += '</div>';
         bnetz.forEach(function(m) {
-            var hasDeviation = m.verdict_download === 'deviation' || m.verdict_upload === 'deviation';
-            var verdictText = hasDeviation ? T.bnetz_verdict_deviation : T.bnetz_verdict_ok;
-            var verdictClass = hasDeviation ? 'val-crit' : 'val-good';
+            var verdictText = T['bnetz_verdict_' + m.verdict];
+            var verdictClass = {deviation: 'val-crit', ok: 'val-good'}[m.verdict] || 'val-muted';
             bHtml += '<div class="incident-timeline-bnetz-item">';
             bHtml += '<span>' + escapeHtml(formatDateDE(m.date)) + '</span>';
             if (m.download_measured_avg != null) bHtml += '<span>\u2193 ' + m.download_measured_avg.toFixed(1) + ' / ' + (m.download_max_tariff || 0).toFixed(0) + ' Mbps</span>';

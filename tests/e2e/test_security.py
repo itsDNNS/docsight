@@ -208,6 +208,7 @@ class TestBnetzTableEscaping:
                 "source": "csv_import",
                 "verdict_download": "deviation",
                 "verdict_upload": "ok",
+                "verdict": "deviation",
                 "download_max_tariff": 100,
                 "download_measured_avg": 50,
                 "upload_max_tariff": 20,

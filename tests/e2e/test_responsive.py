@@ -539,7 +539,8 @@ def test_bnetz_table_aligns_actions_and_names_each_verdict_on_desktop(demo_page)
 
 def test_bnetz_table_shows_an_unmeasured_direction_as_missing(demo_page):
     row = {"date": "2026-05-02", "provider": "Example ISP", "download_max_tariff": 1000, "download_measured_avg": 400.4,
-           "upload_max_tariff": 50, "upload_measured_avg": 45.2, "verdict_download": "ok", "verdict_upload": "ok"}
+           "upload_max_tariff": 50, "upload_measured_avg": 45.2, "verdict_download": "ok", "verdict_upload": "ok",
+           "verdict": "ok"}
     demo_page.route("**/api/bnetz/measurements", lambda route: route.fulfill(
         json=[row, {**row, "download_measured_avg": None}, {**row, "upload_measured_avg": None}]))
     demo_page.goto(demo_page.url.split("#", 1)[0].split("?", 1)[0] + "?lang=en#bnetz", wait_until="networkidle")

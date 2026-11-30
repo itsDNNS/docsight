@@ -255,13 +255,30 @@ test('the case BNetzA list leaves out a direction that was not measured', () => 
     const bnetzDiv = nodes.get('incident-timeline-bnetz');
     bnetzDiv.allowChartHTML = true;
     context.formatDateDE = value => value;
-    const row = {date: '2026-05-02', download_max_tariff: 1000, download_measured_avg: 400.4, upload_max_tariff: 50, upload_measured_avg: 45.2};
+    const row = {date: '2026-05-02', verdict: 'ok', download_max_tariff: 1000, download_measured_avg: 400.4, upload_max_tariff: 50, upload_measured_avg: 45.2};
     context.renderIncidentTimeline({
         incident: {id: 1, name: 'Slow line', status: 'open'},
         bnetz: [{...row, download_measured_avg: null}, {...row, upload_measured_avg: null}],
     });
     const html = String(htmlWrites.find(write => write.node === bnetzDiv).value);
     assert.deepEqual(html.match(/<span>[\u2191\u2193][^<]*<\/span>/g), ['<span>\u2191 45.2 / 50 Mbps</span>', '<span>\u2193 400.4 / 1000 Mbps</span>']);
+});
+
+test('the case BNetzA list says when a measurement has no verdict instead of claiming no deviation', () => {
+    const {context, nodes, htmlWrites} = journalHarness();
+    const bnetzDiv = nodes.get('incident-timeline-bnetz');
+    bnetzDiv.allowChartHTML = true;
+    context.formatDateDE = value => value;
+    context.renderIncidentTimeline({
+        incident: {id: 1, name: 'Slow line', status: 'open'},
+        bnetz: ['unknown', 'ok', 'deviation'].map(verdict => ({date: '2026-05-02', verdict})),
+    });
+    const html = String(htmlWrites.find(write => write.node === bnetzDiv).value);
+    assert.deepEqual(html.match(/incident-timeline-bnetz-verdict [^<]*/g), [
+        'incident-timeline-bnetz-verdict val-muted">Not assessed',
+        'incident-timeline-bnetz-verdict val-good">No deviation',
+        'incident-timeline-bnetz-verdict val-crit">Deviation found',
+    ]);
 });
 
 for (const outcome of ['success', 'http-error', 'network-error']) {
