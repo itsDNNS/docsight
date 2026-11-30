@@ -693,6 +693,24 @@ def settings():
     )
 
 
+def refuse_cross_site_writes():
+    """A request another website makes the browser send may read, but never change DOCSight.
+
+    Without a password (desktop app, AUTH_DISABLED, demo) no session cookie stands in the way.
+    Browsers state where a request comes from in Sec-Fetch-Site; the desktop app, which only
+    this computer reaches, also checks the Origin of browsers that do not send it.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    site = request.headers.get("Sec-Fetch-Site")
+    origin = request.headers.get("Origin")
+    if site is None and origin is not None and current_app.config.get("DOCSIGHT_DESKTOP_MODE"):
+        site = "same-origin" if urlsplit(origin).netloc == request.host else "cross-site"
+    if site not in (None, "same-origin", "none"):
+        return jsonify({"error": "Requests from other websites cannot change DOCSight."}), 403
+    return None
+
+
 def add_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -762,6 +780,7 @@ def install_core_template_hooks(app) -> None:
         app.add_template_filter(function, name)
     app.context_processor(inject_browser_url_bootstrap)
     app.context_processor(inject_auth)
+    app.before_request(refuse_cross_site_writes)
     app.after_request(add_security_headers)
     app.after_request(compress_response)
     app.register_error_handler(sqlite3.Error, storage_error_response)

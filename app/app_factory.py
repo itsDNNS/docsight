@@ -122,6 +122,7 @@ def create_app(
         existing=existing_rules(app),
         existing_blueprints=tuple(app.blueprints),
     )
+    desktop_mode = web_auth.desktop_mode_requested(env)
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -129,7 +130,10 @@ def create_app(
         SESSION_REFRESH_EACH_REQUEST=True,
         TESTING=testing,
         DOCSIGHT_AUTH_DISABLED=web_auth.auth_disabled_requested(env),
-        DOCSIGHT_DESKTOP_MODE=web_auth.desktop_mode_requested(env),
+        DOCSIGHT_DESKTOP_MODE=desktop_mode,
+        # The desktop app opens without a password and serves only this computer, so a page whose
+        # own name merely points to 127.0.0.1 (DNS rebinding) must not reach it.
+        TRUSTED_HOSTS=["127.0.0.1", "localhost"] if desktop_mode else None,
     )
 
     auth_state = AuthStateStore(config_manager.data_dir)
