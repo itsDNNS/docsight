@@ -30,6 +30,7 @@ import zlib
 from datetime import datetime, timezone
 from contextlib import ExitStack
 from io import BytesIO
+from pathlib import Path
 
 log = logging.getLogger("docsis.backup")
 
@@ -387,67 +388,59 @@ def cleanup_old_backups(backup_dir, keep=5):
     return deleted
 
 
-def browse_directory(path, allowed_roots=None):
+def browse_directory(path, allowed_roots=None, any_local_drive=False):
     """Browse a server-side directory for the path picker.
 
     Args:
         path: directory path to browse.
-        allowed_roots: list of allowed root paths (default: ["/backup", "/data"]).
+        allowed_roots: list of allowed root paths (default: ["/backup", "/data"] and DATA_DIR).
+        any_local_drive: the desktop app browses its own computer, so it may open any directory
+            on the requested drive, and a missing path opens at its nearest existing parent.
 
     Returns:
-        dict with current path, parent, and list of subdirectories.
+        dict with current path, parent, and the subdirectories as name/path pairs.
 
     Raises:
         ValueError if path is outside allowed roots or not accessible.
     """
-    if allowed_roots is None:
+    # Opening a network path would make the computer connect, and sign in, to another host.
+    if path.replace("/", "\\").startswith("\\\\"):
+        raise ValueError(f"Path not allowed: {path}")
+    try:
+        real_path = os.path.realpath(path)
+    except (OSError, ValueError):  # e.g. an embedded null byte; keep the library's wording out of the response
+        raise ValueError(f"Not a directory: {path}") from None
+
+    if any_local_drive:
+        while not os.path.isdir(real_path) and os.path.dirname(real_path) != real_path:
+            real_path = os.path.dirname(real_path)
+        allowed_roots = [Path(real_path).anchor]
+    elif allowed_roots is None:
         allowed_roots = ["/backup", "/data"]
         data_dir = os.environ.get("DATA_DIR")
         if data_dir:
             allowed_roots.append(data_dir)
+    real_roots = [os.path.realpath(root) for root in allowed_roots]
 
-    try:
-        real_path = os.path.realpath(path)
-    except ValueError:  # e.g. an embedded null byte; keep the library's wording out of the response
-        raise ValueError(f"Not a directory: {path}") from None
+    def allowed(candidate):
+        return any(Path(candidate).is_relative_to(root) for root in real_roots)
 
-    # Security: ensure path is within allowed roots
-    allowed = False
-    for root in allowed_roots:
-        real_root = os.path.realpath(root)
-        if real_path == real_root or real_path.startswith(real_root + os.sep):
-            allowed = True
-            break
-
-    if not allowed:
+    if not allowed(real_path):
         raise ValueError(f"Path not allowed: {path}")
-
     if not os.path.isdir(real_path):
         raise ValueError(f"Not a directory: {path}")
 
-    dirs = []
     try:
-        for entry in sorted(os.listdir(real_path)):
-            # Skip hidden directories
-            if entry.startswith("."):
-                continue
-            full = os.path.join(real_path, entry)
-            if os.path.isdir(full):
-                dirs.append(entry)
-    except PermissionError:
-        raise ValueError(f"Permission denied: {path}")
+        names = [
+            entry for entry in sorted(os.listdir(real_path))
+            if not entry.startswith(".") and os.path.isdir(os.path.join(real_path, entry))
+        ]
+    except OSError:
+        raise ValueError(f"Cannot read directory: {path}") from None
 
-    # Determine parent (only if within allowed roots)
-    parent = None
-    parent_path = os.path.dirname(real_path)
-    for root in allowed_roots:
-        real_root = os.path.realpath(root)
-        if parent_path == real_root or parent_path.startswith(real_root + os.sep):
-            parent = parent_path
-            break
-
+    parent = os.path.dirname(real_path)
     return {
         "path": real_path,
-        "parent": parent,
-        "directories": dirs,
+        "parent": parent if parent != real_path and allowed(parent) else None,
+        "directories": [{"name": name, "path": os.path.join(real_path, name)} for name in names],
     }

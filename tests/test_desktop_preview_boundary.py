@@ -5,7 +5,9 @@ from bs4 import BeautifulSoup
 
 from app import web
 from app.config import ConfigManager
+from app.module_registry import ModuleInfo
 from app.runtime import current_runtime
+from tests.test_bqm import single_module_loader
 
 
 def test_desktop_preview_mode_requires_explicit_env_flag(monkeypatch):
@@ -50,3 +52,22 @@ def test_desktop_preview_badge_and_notice_follow_env_flag_and_dismissal(
             notice = soup.select_one(f'[data-notice-id="{notice_id}"]')
             assert (notice is not None) is shown, path
             assert notice is None or all(notice.select_one(action) for action in actions), path
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_only_the_desktop_app_lets_users_type_the_backup_path(tmp_path, monkeypatch, route_app, desktop):
+    monkeypatch.setenv("DOCSIGHT_DESKTOP_MODE", "1" if desktop else "0")
+    manager = ConfigManager(str(tmp_path / "data"))
+    manager.save({"demo_mode": True})
+    current_runtime().config_manager = manager
+    current_runtime().storage = None
+    current_runtime().module_loader = single_module_loader(ModuleInfo(
+        id="docsight.backup", name="Backup", description="", version="1.0.0", author="DOCSight",
+        min_app_version="2026.2", type="integration", contributes={}, path="",
+        template_paths={"settings": "backup_settings.html"},
+    ))
+
+    with route_app.test_client() as client:
+        soup = BeautifulSoup(client.get("/settings").get_data(as_text=True), "html.parser")
+
+    assert soup.select_one("#backup_path").has_attr("readonly") is not desktop
