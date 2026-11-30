@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 
+from app.app_factory import create_app
 from app.config import ConfigManager
 
 class TestSecurityHeaders:
@@ -28,6 +29,40 @@ class TestSecurityHeaders:
     def test_headers_on_health(self, client):
         resp = client.get("/health")
         assert resp.headers["X-Content-Type-Options"] == "nosniff"
+
+
+class TestCrossSiteRequests:
+    @pytest.mark.parametrize(("method", "fetch_site", "refused"), [
+        ("POST", "cross-site", True),
+        ("POST", "same-site", True),  # another service on this host or a sibling subdomain
+        ("PUT", "cross-site", True),
+        ("POST", "same-origin", False),
+        ("POST", "none", False),  # typed into the address bar or a bookmark
+        ("POST", None, False),  # API clients send no fetch metadata
+    ])
+    def test_other_websites_cannot_change_the_settings(self, client, method, fetch_site, refused):
+        headers = {"Sec-Fetch-Site": fetch_site} if fetch_site else {}
+        response = client.open("/api/config", method=method, headers=headers, json={"history_days": 7})
+
+        assert (response.status_code == 403) is refused
+        assert current_runtime().config_manager.get("history_days") == (0 if refused else 7)
+
+    def test_other_websites_may_still_read(self, client):
+        assert client.get("/health", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200
+
+    @pytest.mark.parametrize(("origin", "refused"), [
+        ("https://attacker.example", True), ("null", True), ("http://127.0.0.1:8765", False),
+    ])
+    def test_the_desktop_app_also_checks_the_origin_of_older_browsers(self, tmp_path, origin, refused):
+        manager = ConfigManager(str(tmp_path / "data"))
+        app = create_app(config_manager=manager, environ={"DOCSIGHT_DESKTOP_MODE": "1"}, testing=True)
+
+        response = app.test_client().post(
+            "/api/config", headers={"Host": "127.0.0.1:8765", "Origin": origin}, json={"history_days": 7}
+        )
+
+        assert (response.status_code == 403) is refused
+        assert manager.get("history_days") == (0 if refused else 7)
 
 
 class TestTimestampValidation:

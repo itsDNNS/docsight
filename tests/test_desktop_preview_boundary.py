@@ -4,6 +4,7 @@ import pytest
 from bs4 import BeautifulSoup
 
 from app import web
+from app.app_factory import create_app
 from app.config import ConfigManager
 from app.module_registry import ModuleInfo
 from app.runtime import current_runtime
@@ -71,3 +72,17 @@ def test_only_the_desktop_app_lets_users_type_the_backup_path(tmp_path, monkeypa
         soup = BeautifulSoup(client.get("/settings").get_data(as_text=True), "html.parser")
 
     assert soup.select_one("#backup_path").has_attr("readonly") is not desktop
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_only_this_computer_names_reach_the_desktop_app(tmp_path, desktop):
+    environ = {"DOCSIGHT_DESKTOP_MODE": "1"} if desktop else {"AUTH_DISABLED": "true"}
+    app = create_app(config_manager=ConfigManager(str(tmp_path / "data")), environ=environ, testing=True)
+    client = app.test_client()
+
+    # A page whose own name points to 127.0.0.1 (DNS rebinding) still sends that name.
+    foreign = ("attacker.example:8765", "evil.localhost:8765", "0.0.0.0:8765", "localhost.:8765")
+    statuses = {host: client.get("/health", headers={"Host": host, "X-Forwarded-Host": "127.0.0.1"}).status_code
+                for host in ("127.0.0.1:8765", "localhost:8766", *foreign)}
+
+    assert statuses == {"127.0.0.1:8765": 200, "localhost:8766": 200, **dict.fromkeys(foreign, 400 if desktop else 200)}
