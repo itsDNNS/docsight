@@ -172,6 +172,12 @@ class TestAuthEnabled:
         assert resp.status_code == 302
         assert "/login" in resp.headers["Location"]
 
+    def test_logout_also_works_after_the_session_expired(self, auth_client):
+        response = auth_client.post("/logout")
+
+        assert response.status_code == 302
+        assert response.headers["Location"] == "/login"
+
     def test_cookie_survives_reinitialization_with_same_data_dir(self, auth_client, auth_config, route_app):
         _login(auth_client)
         original_key = route_app.secret_key

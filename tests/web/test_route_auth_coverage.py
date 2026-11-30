@@ -18,6 +18,7 @@ PUBLIC_ENDPOINT_METHODS = {
     "health": {"GET"},  # container/runtime health probe
     "metrics_bp.metrics": {"GET"},  # Prometheus scrape endpoint
     "login": {"GET", "POST"},  # authentication entrypoint
+    "logout": {"POST"},  # signing out must also work after the session has expired
     "password_setup": {"GET", "POST"},  # first admin password, only shortly after start
     "service_worker": {"GET"},  # PWA service-worker asset
     "static": {"GET"},  # Flask static assets
@@ -91,8 +92,11 @@ def _path_for_rule(app, rule) -> str:
         return url_for(rule.endpoint, **values)
 
 
-def _assert_auth_boundary(rule, response) -> None:
-    if response.status_code in {301, 302, 303, 307, 308}:
+def _assert_auth_boundary(rule, method, response) -> None:
+    # Only a page read proves the login redirect: a write such as POST /logout may
+    # itself redirect to /login without checking anything, and API paths always answer
+    # 401. A new protected page write therefore needs a deliberate decision here.
+    if method == "GET" and not rule.rule.startswith("/api/") and response.status_code in {301, 302, 303, 307, 308}:
         assert "/login" in response.headers.get("Location", "")
         return
 
@@ -113,7 +117,7 @@ def test_routes_require_authentication_unless_explicitly_public(auth_client, app
                 continue
 
             response = auth_client.open(path, method=method, follow_redirects=False)
-            _assert_auth_boundary(rule, response)
+            _assert_auth_boundary(rule, method, response)
             checked.append((method, rule.rule))
 
     assert checked, "auth coverage should exercise protected route methods"
@@ -139,6 +143,7 @@ def test_public_route_allowlist_matches_current_route_surface(app):
         ("desktop_runtime", "/desktop-runtime", ("GET",)),
         ("health", "/health", ("GET",)),
         ("login", "/login", ("GET", "POST")),
+        ("logout", "/logout", ("POST",)),
         ("metrics_bp.metrics", "/metrics", ("GET",)),
         ("password_setup", "/password-setup", ("GET", "POST")),
         ("service_worker", "/sw.js", ("GET",)),
