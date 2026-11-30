@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Dra för att zooma, dubbelklicka för att återställa",
   "offline_title": "Offline",
   "offline_banner_text": "Den senast kända instrumentpanelen visas i skrivskyddat läge. Livedata från modemet och manuell uppdatering är otillgängliga tills DOCSight ansluter igen.",
+  "offline_last_known": "Senast kända instrumentpanel: {time}",
+  "offline_last_known_unavailable": "Tidpunkten för den senast kända instrumentpanelen är inte tillgänglig",
   "glossary_media_label": "Media för {term}",
   "palette_open": "Sök",
   "palette_title": "Sök i DOCSight",

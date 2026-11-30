@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Húzza a nagyításhoz, dupla kattintással visszaállít",
   "offline_title": "Offline",
   "offline_banner_text": "A legutóbb ismert irányítópult csak olvasható módban látható. Az élő modemadatok és a kézi frissítés nem érhetők el, amíg a DOCSight újra nem csatlakozik.",
+  "offline_last_known": "Legutóbb ismert irányítópult: {time}",
+  "offline_last_known_unavailable": "A legutóbb ismert irányítópult időpontja nem érhető el",
   "glossary_media_label": "Média: {term}",
   "palette_open": "Keresés",
   "palette_title": "Keresés a DOCSightban",

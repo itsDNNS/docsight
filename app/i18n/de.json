@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Zum Zoomen ziehen, Doppelklick setzt zurück",
   "offline_title": "Offline",
   "offline_banner_text": "Die zuletzt bekannte Übersicht wird schreibgeschützt angezeigt. Live-Modemdaten und manuelles Aktualisieren sind erst wieder verfügbar, wenn DOCSight erneut verbunden ist.",
+  "offline_last_known": "Zuletzt bekannte Übersicht: {time}",
+  "offline_last_known_unavailable": "Zeitpunkt der zuletzt bekannten Übersicht nicht verfügbar",
   "glossary_media_label": "Medien zu {term}",
   "palette_open": "Suchen",
   "palette_title": "DOCSight durchsuchen",

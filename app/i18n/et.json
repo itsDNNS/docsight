@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Suumimiseks lohista, lähtestamiseks topeltklõpsa",
   "offline_title": "Võrguühenduseta",
   "offline_banner_text": "Kuvatakse viimati teadaolevat töölauda kirjutuskaitstud režiimis. Modemi otseandmed ja käsitsi värskendamine pole saadaval, kuni DOCSight uuesti ühendub.",
+  "offline_last_known": "Viimati teadaolev töölaud: {time}",
+  "offline_last_known_unavailable": "Viimati teadaoleva töölaua aeg pole saadaval",
   "glossary_media_label": "Meedia: {term}",
   "palette_open": "Otsi",
   "palette_title": "Otsi DOCSightist",

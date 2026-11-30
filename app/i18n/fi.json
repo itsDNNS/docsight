@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Lähennä vetämällä, palauta kaksoisnapsautuksella",
   "offline_title": "Ei yhteyttä",
   "offline_banner_text": "Näytetään viimeisin tunnettu näkymä vain luku -tilassa. Modeemin reaaliaikaiset tiedot ja manuaalinen päivitys eivät ole käytettävissä, ennen kuin DOCSight saa taas yhteyden.",
+  "offline_last_known": "Viimeisin tunnettu näkymä: {time}",
+  "offline_last_known_unavailable": "Viimeisimmän tunnetun näkymän aika ei ole saatavilla",
   "glossary_media_label": "Media: {term}",
   "palette_open": "Hae",
   "palette_title": "Hae DOCSightista",

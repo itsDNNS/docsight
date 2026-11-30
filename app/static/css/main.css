@@ -22,7 +22,7 @@
   font-size: var(--fs-min);
 }
 .offline-last-known { color: var(--muted); }
-.is-offline #refresh-btn { opacity: 0.5; cursor: not-allowed; }
+.is-offline #refresh-btn, .is-offline .hero-refresh-button { opacity: 0.5; cursor: not-allowed; }
 
 /* ── Desktop-only helper ── */
 .desktop-only { display: none !important; }
@@ -1921,7 +1921,7 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (max-width: 760px) {
   /* One scrollable chip row instead of a nine-line list. */
   /* min-width: 0 keeps the unwrapped row from widening the status card. */
-  .dashboard-view .insights-meta { min-width: 0; padding: 8px var(--space-md); }
+  .dashboard-view .insights-meta { min-width: 0; padding: 4px var(--space-md); }
   .dashboard-view .insights-meta .hero-meta {
     min-width: 0;
     flex-wrap: nowrap;
@@ -1936,24 +1936,29 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .dashboard-view .insights-meta .hero-meta-item:last-child { margin-right: 32px; }
 
   /* Compact line status so the first key figures fit into the first screen. */
-  .dashboard-hero .line-status { gap: 6px; padding: var(--space-md); }
+  .dashboard-hero .line-status { gap: 4px; padding: 12px; }
+  .line-status-row, .line-status-actions { margin-top: 0; }
   .line-status-word { font-size: 1.5rem; }
   .line-status-count strong { font-size: 1.4rem; }
   .line-status-count span { font-size: 1rem; }
-  .line-status-callout { padding: 10px 12px; margin-top: 4px; }
+  .line-status-callout { padding: 10px 12px; margin-top: 0; }
   .ls-callout-value { font-size: 1.25rem; }
   .line-status-head { flex-wrap: nowrap; align-items: flex-end; }
   .line-status-count { text-align: right; flex: none; }
   .line-status-count small { max-width: 9em; margin-left: auto; line-height: 1.2; }
   .line-status-actions { flex-wrap: nowrap; gap: 8px; }
   .line-status-actions .btn { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 8px 10px; white-space: normal; text-align: center; line-height: 1.25; }
-  .dashboard-hero + .home-kpis { margin-top: var(--space-sm); }
+  .dashboard-hero + .home-kpis { margin-top: 0; }
   .home-kpi { gap: 2px; padding-top: 2px; padding-bottom: var(--space-sm); }
 }
 
 @media (max-width: 640px) {
+  /* Slim offline note: one small paragraph instead of a stacked title, text and time. */
+  .offline-status-banner { display: block; padding-block: calc(3px + var(--safe-top)) 3px; font-size: var(--fs-min); line-height: 1.25; }
+  .offline-status-banner strong { margin-right: 6px; }
+  .offline-status-banner span { display: inline; }
   /* Slim demo banner: the title, then its two actions on one short line. */
-  .demo-banner { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; }
+  .demo-banner { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: var(--space-sm); padding: 6px 12px; }
   .demo-banner-copy span { display: none; }
   .demo-banner-copy strong { white-space: nowrap; font-size: 0.85rem; }
   .demo-banner-actions .btn { font-size: 0.8rem; }

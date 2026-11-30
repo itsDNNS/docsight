@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Dra for å zoome, dobbeltklikk for å tilbakestille",
   "offline_title": "Frakoblet",
   "offline_banner_text": "Viser sist kjente oversikt i skrivebeskyttet modus. Sanntidsdata fra modemet og manuell oppdatering er utilgjengelig til DOCSight kobler til igjen.",
+  "offline_last_known": "Sist kjente oversikt: {time}",
+  "offline_last_known_unavailable": "Tidspunktet for sist kjente oversikt er ikke tilgjengelig",
   "glossary_media_label": "Medier for {term}",
   "palette_open": "Søk",
   "palette_title": "Søk i DOCSight",

@@ -147,7 +147,8 @@
     margin-inline-start: -12px;
     opacity: 1;
   }
-  .mod-kpi-item .glossary-hint {
+  .mod-kpi-item .glossary-hint,
+  .home-kpi-label .glossary-hint {
     flex: 0 0 44px;
   }
   #glossary-popover-overlay:not(.dashboard-meta-popover) {

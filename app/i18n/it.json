@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Trascina per ingrandire, doppio clic per ripristinare",
   "offline_title": "Offline",
   "offline_banner_text": "Viene mostrata l’ultima dashboard nota in sola lettura. I dati del modem in tempo reale e l’aggiornamento manuale non sono disponibili finché DOCSight non si riconnette.",
+  "offline_last_known": "Ultima dashboard nota: {time}",
+  "offline_last_known_unavailable": "Ora dell’ultima dashboard nota non disponibile",
   "glossary_media_label": "Contenuti multimediali per {term}",
   "palette_open": "Cerca",
   "palette_title": "Cerca in DOCSight",

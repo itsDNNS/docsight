@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Povucite za zumiranje, dvaput kliknite za vraćanje",
   "offline_title": "Izvan mreže",
   "offline_banner_text": "Prikazuje se posljednja poznata nadzorna ploča u načinu samo za čitanje. Podaci modema uživo i ručno osvježavanje nisu dostupni dok se DOCSight ponovno ne poveže.",
+  "offline_last_known": "Posljednja poznata nadzorna ploča: {time}",
+  "offline_last_known_unavailable": "Vrijeme posljednje poznate nadzorne ploče nije dostupno",
   "glossary_media_label": "Mediji za {term}",
   "palette_open": "Pretraži",
   "palette_title": "Pretraži DOCSight",

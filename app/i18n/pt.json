@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Arraste para ampliar, clique duas vezes para repor",
   "offline_title": "Offline",
   "offline_banner_text": "A mostrar o último painel conhecido em modo só de leitura. Os dados do modem em tempo real e a atualização manual ficam indisponíveis até o DOCSight voltar a ligar-se.",
+  "offline_last_known": "Último painel conhecido: {time}",
+  "offline_last_known_unavailable": "Hora do último painel conhecido indisponível",
   "glossary_media_label": "Multimédia de {term}",
   "palette_open": "Pesquisar",
   "palette_title": "Pesquisar no DOCSight",

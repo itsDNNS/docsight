@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Vilkite, kad priartintumėte, dukart spustelėkite, kad atkurtumėte",
   "offline_title": "Neprisijungta",
   "offline_banner_text": "Rodomas paskutinis žinomas skydelis tik skaitymo režimu. Tiesioginiai modemo duomenys ir rankinis atnaujinimas nepasiekiami, kol DOCSight vėl prisijungs.",
+  "offline_last_known": "Paskutinis žinomas skydelis: {time}",
+  "offline_last_known_unavailable": "Paskutinio žinomo skydelio laikas nepasiekiamas",
   "glossary_media_label": "Medija: {term}",
   "palette_open": "Ieškoti",
   "palette_title": "Ieškoti DOCSight",

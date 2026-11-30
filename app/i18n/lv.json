@@ -1107,6 +1107,8 @@
   "chart_zoom_hint": "Velciet, lai tuvinātu, veiciet dubultklikšķi, lai atiestatītu",
   "offline_title": "Bezsaistē",
   "offline_banner_text": "Tiek rādīts pēdējais zināmais informācijas panelis tikai lasīšanas režīmā. Tiešie modema dati un manuāla atsvaidzināšana nav pieejami, līdz DOCSight atkal izveido savienojumu.",
+  "offline_last_known": "Pēdējais zināmais informācijas panelis: {time}",
+  "offline_last_known_unavailable": "Pēdējā zināmā informācijas paneļa laiks nav pieejams",
   "glossary_media_label": "Multivide: {term}",
   "palette_open": "Meklēt",
   "palette_title": "Meklēt DOCSight",

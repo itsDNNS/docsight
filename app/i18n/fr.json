@@ -1099,6 +1099,8 @@
   "chart_zoom_hint": "Faites glisser pour zoomer, double-cliquez pour réinitialiser",
   "offline_title": "Hors ligne",
   "offline_banner_text": "Affichage en lecture seule du dernier tableau de bord connu. Les données en direct du modem et l’actualisation manuelle sont indisponibles jusqu’à la reconnexion de DOCSight.",
+  "offline_last_known": "Dernier tableau de bord connu : {time}",
+  "offline_last_known_unavailable": "Heure du dernier tableau de bord connu indisponible",
   "glossary_media_label": "Médias pour {term}",
   "palette_open": "Rechercher",
   "palette_title": "Rechercher dans DOCSight",

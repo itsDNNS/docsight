@@ -43,7 +43,7 @@
    tokens so every theme styles the navigation. */
 .topnav {
   position: sticky;
-  top: 0;
+  top: var(--offline-banner-height, 0px);
   z-index: 100;
   background: var(--card);
   border-bottom: 1px solid var(--glass-border);
