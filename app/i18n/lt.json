@@ -453,6 +453,7 @@
   "bnetz_verdict": "Rezultatas",
   "bnetz_verdict_ok": "Nukrypimų nėra",
   "bnetz_verdict_deviation": "Rastas nukrypimas",
+  "bnetz_verdict_unknown": "Neįvertinta",
   "bnetz_no_measurements": "Matavimų dar neįkelta",
   "bnetz_delete_confirm": "Tikrai ištrinti šį matavimą?",
   "bnetz_provider": "Tiekėjas",

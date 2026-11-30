@@ -453,6 +453,7 @@
   "bnetz_verdict": "Esito",
   "bnetz_verdict_ok": "Nessuno scostamento",
   "bnetz_verdict_deviation": "Scostamento rilevato",
+  "bnetz_verdict_unknown": "Non valutato",
   "bnetz_no_measurements": "Nessuna misura caricata finora",
   "bnetz_delete_confirm": "Eliminare davvero questa misura?",
   "bnetz_provider": "Provider",

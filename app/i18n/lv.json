@@ -453,6 +453,7 @@
   "bnetz_verdict": "Rezultāts",
   "bnetz_verdict_ok": "Novirzes nav",
   "bnetz_verdict_deviation": "Konstatēta novirze",
+  "bnetz_verdict_unknown": "Nav novērtēts",
   "bnetz_no_measurements": "Mērījumi vēl nav augšupielādēti",
   "bnetz_delete_confirm": "Vai tiešām dzēst šo mērījumu?",
   "bnetz_provider": "Pakalpojumu sniedzējs",

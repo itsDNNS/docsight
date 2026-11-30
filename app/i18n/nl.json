@@ -453,6 +453,7 @@
   "bnetz_verdict": "Uitkomst",
   "bnetz_verdict_ok": "Geen afwijking",
   "bnetz_verdict_deviation": "Afwijking vastgesteld",
+  "bnetz_verdict_unknown": "Niet beoordeeld",
   "bnetz_no_measurements": "Nog geen metingen geüpload",
   "bnetz_delete_confirm": "Deze meting echt verwijderen?",
   "bnetz_provider": "Provider",

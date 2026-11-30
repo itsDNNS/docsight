@@ -1388,6 +1388,11 @@ class TestIndexRoute:
         ("no_docsis_analysis", _NO_AVERAGES, [], [_BNETZ_CARD]),
         ("no_docsis_analysis", {"upload_measured_avg": None}, [_BNETZ_CARD, "748 / 1000"], ["0 / 50 Mbit/s"]),
         ("no_docsis_analysis", {"download_measured_avg": None}, [_BNETZ_CARD, "8 / 50 Mbit/s (16%)"], ["0 / 1000"]),
+        # Without a verdict in the protocol the source and the card say so instead of "No deviation".
+        ("sample_analysis", {"verdict_download": "unknown", "verdict_upload": "unknown"},
+         ['<span class="home-source-state">Not assessed</span>'], ['cs-text-good">No deviation']),
+        ("no_docsis_analysis", {"verdict_download": "ok", "verdict_upload": "unknown"},
+         ['<span class="badge badge-muted">Not assessed</span>'], ['badge-good">No deviation']),
     ])
     def test_bnetz_dashboard_shows_only_measured_directions(
         self, request, tmp_path, sample_bnetz_parsed, app, analysis, changes, shown, hidden,

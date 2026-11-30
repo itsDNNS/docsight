@@ -572,6 +572,7 @@ I18N_RUNTIME_KEY_FAMILIES = {
     "seg_events_confidence_": r"\w+",  # static/js/segment-utilization.js
     "icon_": r"\w+",  # journal: entry icons and their keywords
     "comparison_verdict_": r"\w+",  # reports/report.py
+    "bnetz_verdict_": r"(?:ok|deviation|unknown)",  # templates/index.html, static/js/integrations.js, journal-timeline.js
     "docsight.evidence.action.": r"[\w-]+",  # evidence/static/main.js
     "docsight.evidence.item.": r"[\w.]+",  # evidence/checklist.py
     "docsight.evidence.source.": r"\w+",  # evidence/static/main.js

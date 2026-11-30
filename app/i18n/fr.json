@@ -445,6 +445,7 @@
   "bnetz_verdict": "Résultat",
   "bnetz_verdict_ok": "Aucun écart",
   "bnetz_verdict_deviation": "Écart constaté",
+  "bnetz_verdict_unknown": "Non évalué",
   "bnetz_no_measurements": "Aucune mesure téléversée pour l’instant",
   "bnetz_delete_confirm": "Supprimer vraiment cette mesure ?",
   "bnetz_provider": "Fournisseur",

@@ -155,9 +155,9 @@ function loadBnetzData() {
         card.hidden = false;
         tbody.replaceChildren();
         data.forEach(function(m, idx) {
-            var hasDeviation = m.verdict_download === 'deviation' || m.verdict_upload === 'deviation';
-            var verdictText = hasDeviation ? T.bnetz_verdict_deviation : T.bnetz_verdict_ok;
-            var verdictClass = hasDeviation ? 'val-crit' : 'val-good';
+            var hasDeviation = m.verdict === 'deviation';
+            var verdictText = T['bnetz_verdict_' + m.verdict];
+            var verdictClass = {deviation: 'val-crit', ok: 'val-good'}[m.verdict] || 'val-muted';
             var hasMeasurements = m.measurements && (
                 (m.measurements.download && m.measurements.download.length > 0) ||
                 (m.measurements.upload && m.measurements.upload.length > 0));
@@ -190,7 +190,7 @@ function loadBnetzData() {
             var verdictCell = _bnetzCell(T.bnetz_verdict, '');
             verdictCell.className = 'bnetz-verdict ' + verdictClass;
             verdictCell.title = verdictText;
-            verdictCell.appendChild(_bnetzIcon(hasDeviation ? 'triangle-alert' : 'circle-check'));
+            verdictCell.appendChild(_bnetzIcon({deviation: 'triangle-alert', ok: 'circle-check'}[m.verdict] || 'circle-question-mark'));
             var verdictLabel = document.createElement('span');
             verdictLabel.className = 'bnetz-verdict-text';
             verdictLabel.textContent = verdictText;
@@ -210,7 +210,7 @@ function loadBnetzData() {
             } else {
                 actionsCell.appendChild(_bnetzActionPlaceholder());
             }
-            if (m.source !== 'csv_import') {
+            if (m.has_pdf) {
                 var pdfLink = document.createElement('a');
                 pdfLink.href = docsightUrl('/api/bnetz/pdf/' + encodeURIComponent(String(m.id)));
                 pdfLink.className = 'bnetz-action-btn';

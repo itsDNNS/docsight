@@ -453,6 +453,7 @@
   "bnetz_verdict": "Rezultat",
   "bnetz_verdict_ok": "Nicio abatere",
   "bnetz_verdict_deviation": "Abatere constatată",
+  "bnetz_verdict_unknown": "Neevaluat",
   "bnetz_no_measurements": "Încă nu s-au încărcat măsurători",
   "bnetz_delete_confirm": "Sigur ștergi această măsurătoare?",
   "bnetz_provider": "Furnizor",

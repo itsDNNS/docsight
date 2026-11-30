@@ -65,6 +65,14 @@ class BnetzStorage:
             )
             return cur.lastrowid
 
+    @staticmethod
+    def _summarized(row):
+        """Add the overall verdict: "ok" needs both directions without a deviation stated."""
+        d = dict(row)
+        directions = (d.get("verdict_download"), d.get("verdict_upload"))
+        d["verdict"] = "deviation" if "deviation" in directions else "ok" if directions == ("ok", "ok") else "unknown"
+        return d
+
     def get_bnetz_measurements(self, limit=50):
         """Return list of BNetzA measurements (without PDF blob), newest first."""
         with open_read(self.db_path) as conn:
@@ -73,13 +81,15 @@ class BnetzStorage:
                 "download_max_tariff, download_normal_tariff, download_min_tariff, "
                 "upload_max_tariff, upload_normal_tariff, upload_min_tariff, "
                 "download_measured_avg, upload_measured_avg, measurement_count, "
-                "verdict_download, verdict_upload, measurements_json, source "
+                "verdict_download, verdict_upload, measurements_json, source, "
+                "length(pdf_blob) > 0 AS has_pdf "
                 "FROM bnetz_measurements ORDER BY date DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         results = []
         for r in rows:
-            d = dict(r)
+            d = self._summarized(r)
+            d["has_pdf"] = bool(d["has_pdf"])
             raw = d.pop("measurements_json", None)
             if raw:
                 try:
@@ -122,7 +132,7 @@ class BnetzStorage:
                 "ORDER BY timestamp",
                 (start_ts, end_ts),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [self._summarized(r) for r in rows]
 
     def get_latest_bnetz(self):
         """Return the most recent BNetzA measurement (without blob), or None."""
@@ -135,4 +145,4 @@ class BnetzStorage:
                 "verdict_download, verdict_upload "
                 "FROM bnetz_measurements ORDER BY date DESC LIMIT 1",
             ).fetchone()
-        return dict(row) if row else None
+        return self._summarized(row) if row else None

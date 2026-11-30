@@ -453,6 +453,7 @@
   "bnetz_verdict": "Výsledok",
   "bnetz_verdict_ok": "Bez odchýlky",
   "bnetz_verdict_deviation": "Zistená odchýlka",
+  "bnetz_verdict_unknown": "Bez hodnotenia",
   "bnetz_no_measurements": "Zatiaľ neboli nahrané žiadne merania",
   "bnetz_delete_confirm": "Naozaj odstrániť toto meranie?",
   "bnetz_provider": "Poskytovateľ",

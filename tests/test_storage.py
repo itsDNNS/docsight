@@ -633,6 +633,25 @@ class TestBnetzStorage:
         assert measurements[0]["provider"] == "Vodafone"
         assert measurements[0]["verdict_download"] == "deviation"
 
+    @pytest.mark.parametrize(("download", "upload", "verdict"), [
+        ("ok", "ok", "ok"),
+        ("ok", "unknown", "unknown"),  # a protocol without a statement is not "no deviation"
+        ("unknown", "unknown", "unknown"),  # CSV exports carry no verdict at all
+        ("unknown", "deviation", "deviation"),
+    ])
+    def test_overall_verdict_needs_both_directions_to_be_ok(self, bnetz_storage, sample_bnetz_parsed, download, upload, verdict):
+        bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "verdict_download": download, "verdict_upload": upload})
+
+        in_range = bnetz_storage.get_bnetz_in_range("2000-01-01T00:00:00", "2099-12-31T23:59:59")
+        assert [bnetz_storage.get_bnetz_measurements()[0]["verdict"], bnetz_storage.get_latest_bnetz()["verdict"],
+                in_range[0]["verdict"]] == [verdict] * 3
+
+    def test_list_says_which_measurements_keep_their_protocol_pdf(self, bnetz_storage, sample_bnetz_parsed):
+        bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": "2025-01-01"}, b"%PDF-1")
+        bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": "2025-01-02"}, None, source="upload")
+
+        assert [m["has_pdf"] for m in bnetz_storage.get_bnetz_measurements()] == [False, True]
+
     def test_get_pdf(self, bnetz_storage, sample_bnetz_parsed):
         mid = bnetz_storage.save_bnetz_measurement(sample_bnetz_parsed, b"%PDF-test-content")
         pdf = bnetz_storage.get_bnetz_pdf(mid)

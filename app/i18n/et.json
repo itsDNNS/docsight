@@ -453,6 +453,7 @@
   "bnetz_verdict": "Tulemus",
   "bnetz_verdict_ok": "Kõrvalekalle puudub",
   "bnetz_verdict_deviation": "Leiti kõrvalekalle",
+  "bnetz_verdict_unknown": "Hindamata",
   "bnetz_no_measurements": "Mõõtmisi pole veel üles laaditud",
   "bnetz_delete_confirm": "Kas kustutada see mõõtmine?",
   "bnetz_provider": "Teenusepakkuja",
