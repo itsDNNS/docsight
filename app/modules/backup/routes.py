@@ -7,7 +7,7 @@ import tempfile
 
 from flask import Blueprint, request, jsonify, send_file
 
-from app.web_auth import require_auth, _get_client_ip
+from app.web_auth import desktop_mode_requested, require_auth, _get_client_ip
 from app.runtime import current_runtime
 
 from werkzeug.utils import secure_filename
@@ -118,9 +118,9 @@ def api_backup_delete(filename):
     fpath = os.path.join(backup_path, safe_name)
     real_fpath = os.path.realpath(fpath)
     real_backup = os.path.realpath(backup_path)
-    if not real_fpath.startswith(real_backup + os.sep):
+    if os.path.dirname(real_fpath) != real_backup:
         return jsonify({"error": "Invalid path"}), 400
-    if not os.path.exists(real_fpath):
+    if safe_name not in {backup["filename"] for backup in list_backups(backup_path)}:
         return jsonify({"error": "Not found"}), 404
     os.remove(real_fpath)
     audit_log.info("Backup deleted: ip=%s file=%s", _get_client_ip(), safe_name)
@@ -189,9 +189,9 @@ def api_restore():
 @require_auth(session_only=True)
 def api_browse():
     """Browse server-side directories for backup path selection."""
-    path = request.args.get("path", "/backup")
+    path = request.args.get("path") or "/backup"
     try:
-        result = browse_directory(path)
+        result = browse_directory(path, any_local_drive=desktop_mode_requested(os.environ))
         return jsonify(result)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400

@@ -55,7 +55,7 @@
             <div class="form-field settings-gap">
                 <label class="form-label" for="backup_path">{{ t['docsight.backup.backup_path'] }}</label>
                 <div class="input-with-action">
-                    <input class="form-input backup-path-input" type="text" id="backup_path" name="backup_path" value="{{ config.backup_path }}" readonly>
+                    <input class="form-input backup-path-input" type="text" id="backup_path" name="backup_path" value="{{ config.backup_path }}"{% if not desktop_mode %} readonly{% endif %}>
                     <button type="button" class="btn btn-secondary btn-sm" data-action="openBrowseModal" data-action-pass="element">
                         <i data-lucide="folder-open"></i>
                         {{ t['docsight.backup.backup_browse'] }}

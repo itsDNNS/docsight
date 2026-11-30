@@ -275,12 +275,14 @@ class TestCreateBackup:
 
 class TestBackupDownloadRoute:
     @staticmethod
-    def _app(data_dir, monkeypatch):
+    def _app(data_dir, monkeypatch, config=None):
         from app.app_factory import create_app
         from app.modules.backup import routes
 
         config_mgr = MagicMock()
         config_mgr.data_dir = data_dir
+        if config is not None:
+            config_mgr.get.side_effect = config.get
 
         test_app = create_app(config_manager=config_mgr, environ={}, testing=True)
         test_app.config.update(TESTING=True, SECRET_KEY="test-secret")
@@ -478,6 +480,46 @@ class TestValidateBackup:
         with pytest.raises(ValueError, match="Unsafe path"):
             validate_backup(buf)
 
+
+
+class TestBrowseAndDeleteRoutes:
+    @pytest.mark.parametrize("desktop", [False, True])
+    def test_only_the_desktop_app_browses_outside_the_backup_mounts(self, data_dir, tmp_path, monkeypatch, desktop):
+        monkeypatch.setenv("DOCSIGHT_DESKTOP_MODE", "1" if desktop else "0")
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch).test_client()
+
+        response = client.get("/api/browse", query_string={"path": str(tmp_path)})
+
+        assert response.status_code == (200 if desktop else 400)
+        assert (response.get_json().get("path") == os.path.realpath(tmp_path)) is desktop
+
+    def test_an_empty_path_browses_the_default_backup_mount(self, data_dir, monkeypatch):
+        from app.modules.backup import routes
+
+        browsed = []
+        monkeypatch.setattr(routes, "browse_directory", lambda path, **kwargs: browsed.append(path) or {})
+        TestBackupDownloadRoute._app(data_dir, monkeypatch).test_client().get("/api/browse?path=")
+
+        assert browsed == ["/backup"]
+
+    @pytest.mark.parametrize(("name", "deleted"), [("docsight_backup_20260101_000000.tar.gz", True), ("notes.tar.gz", False)])
+    def test_only_listed_backups_can_be_deleted(self, data_dir, tmp_path, monkeypatch, name, deleted):
+        (tmp_path / name).write_bytes(b"x")
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch, {"backup_path": str(tmp_path)}).test_client()
+
+        response = client.delete(f"/api/backup/{name}")
+
+        assert response.status_code == (200 if deleted else 404)
+        assert (tmp_path / name).exists() is not deleted
+
+    def test_a_backup_directly_on_a_drive_root_can_be_deleted(self, data_dir, monkeypatch):
+        root = os.path.abspath(os.sep)
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch, {"backup_path": root}).test_client()
+
+        response = client.delete("/api/backup/docsight_backup_missing.tar.gz")
+
+        # The name passes the path check and is only missing, so nothing is removed.
+        assert response.status_code == 404
 
 
 class TestRestoreRouteErrors:
@@ -679,9 +721,10 @@ class TestBrowseDirectory:
         (root / "file.txt").write_text("hello")
 
         result = browse_directory(str(root), allowed_roots=[str(root)])
-        assert "subdir1" in result["directories"]
-        assert "subdir2" in result["directories"]
-        assert "file.txt" not in result["directories"]
+        real_root = os.path.realpath(root)
+        assert result["directories"] == [
+            {"name": name, "path": os.path.join(real_root, name)} for name in ("subdir1", "subdir2")
+        ]
 
     def test_browse_hides_hidden_dirs(self, tmp_path):
         root = tmp_path / "hidden_root"
@@ -690,8 +733,7 @@ class TestBrowseDirectory:
         (root / "visible").mkdir()
 
         result = browse_directory(str(root), allowed_roots=[str(root)])
-        assert ".hidden" not in result["directories"]
-        assert "visible" in result["directories"]
+        assert [d["name"] for d in result["directories"]] == ["visible"]
 
     def test_browse_rejects_outside_allowed(self, tmp_path):
         root = tmp_path / "allowed"
@@ -738,10 +780,44 @@ class TestBrowseDirectory:
 
         result = browse_directory(str(data_root))
 
-        assert "exports" in result["directories"]
+        assert [d["name"] for d in result["directories"]] == ["exports"]
         assert result["path"] == os.path.realpath(data_root)
 
     @pytest.mark.parametrize("name", ["nope", "bad\x00name"])
     def test_browse_nonexistent_dir(self, tmp_path, name):
         with pytest.raises(ValueError, match="^Not a directory: "):
             browse_directory(str(tmp_path / name), allowed_roots=[str(tmp_path)])
+
+    def test_browse_navigates_up_to_a_root_that_ends_in_a_separator(self, tmp_path):
+        real = Path(os.path.realpath(tmp_path))
+        top = real.parents[-2]  # first directory below the filesystem root, e.g. C:\Users or /private
+
+        below = browse_directory(str(top), allowed_roots=[real.anchor])
+        at_root = browse_directory(real.anchor, allowed_roots=[real.anchor])
+
+        assert below["parent"] == real.anchor
+        assert at_root["parent"] is None
+        assert top.name in [d["name"] for d in at_root["directories"]]
+
+    @pytest.mark.parametrize("path", ["\\\\server\\share", "//server/share", "/\\server\\share"])
+    def test_browse_rejects_network_paths_before_touching_them(self, path, monkeypatch):
+        monkeypatch.setattr(os.path, "realpath", lambda p: pytest.fail("network path was resolved"))
+        with pytest.raises(ValueError, match="^Path not allowed: "):
+            browse_directory(path, any_local_drive=True)
+
+    def test_browse_reports_unreadable_directories_without_os_details(self, tmp_path, monkeypatch):
+        def unreadable(path):
+            raise OSError("[WinError 1920] The file cannot be accessed by the system")
+
+        monkeypatch.setattr(os, "listdir", unreadable)
+        with pytest.raises(ValueError, match=r"^Cannot read directory: [^\[]*$"):
+            browse_directory(str(tmp_path), allowed_roots=[str(tmp_path)])
+
+    def test_desktop_browse_reaches_any_local_directory_and_starts_at_one_that_exists(self, tmp_path):
+        (tmp_path / "backups").mkdir()
+
+        anywhere = browse_directory(str(tmp_path), any_local_drive=True)
+        missing = browse_directory(str(tmp_path / "gone" / "deeper"), any_local_drive=True)
+
+        assert [d["name"] for d in anywhere["directories"]] == ["backups"]
+        assert missing["path"] == anywhere["path"] == os.path.realpath(tmp_path)
