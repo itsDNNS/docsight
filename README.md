@@ -47,7 +47,7 @@ docker run -d --name docsight-demo -p 8765:8765 -e DEMO_MODE=true ghcr.io/itsdnn
 Connect your own modem or router:
 
 ```bash
-docker run -d --name docsight --restart unless-stopped -p 8765:8765 -v docsight_data:/data ghcr.io/itsdnns/docsight:stable
+docker run -d --name docsight --restart unless-stopped --cap-add NET_RAW -p 8765:8765 -v docsight_data:/data ghcr.io/itsdnns/docsight:stable
 ```
 
 Open `http://localhost:8765`. DOCSight first asks you to set an admin password; this works within 15 minutes after DOCSight starts, so restart it if you open it later. The setup then asks for your connection type, finds the modem on request and tests the connection. Configuration and history stay in the `docsight_data` volume. `stable` follows releases; `latest` follows the `main` branch.

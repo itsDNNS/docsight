@@ -530,8 +530,9 @@
             <div class="command">
               <div class="command-head"><h3>Connect your modem or router</h3></div>
               <p>Configuration and history stay in the <code>docsight_data</code> volume.</p>
-              <pre class="code" data-command="docker run -d --name docsight --restart unless-stopped -p 8765:8765 -v docsight_data:/data ghcr.io/itsdnns/docsight:stable">docker run -d --name docsight \
+              <pre class="code" data-command="docker run -d --name docsight --restart unless-stopped --cap-add NET_RAW -p 8765:8765 -v docsight_data:/data ghcr.io/itsdnns/docsight:stable">docker run -d --name docsight \
   --restart unless-stopped \
+  --cap-add NET_RAW \
   -p 8765:8765 \
   -v docsight_data:/data \
   ghcr.io/itsdnns/docsight:stable</pre>

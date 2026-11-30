@@ -451,3 +451,27 @@ def test_windows_lane_keeps_test_temp_files_off_the_slow_system_drive():
     assert env["TEMP"] == "${{ runner.temp }}"
     assert env["TMP"] == "${{ runner.temp }}"
 
+
+def test_linux_jobs_and_locks_use_the_python_the_docker_image_ships():
+    """Dependabot moves the image's Python; locks and Linux CI must follow, or the shipped version goes untested."""
+    images = set(re.findall(r"^FROM python:(\d+\.\d+)", (ROOT / "Dockerfile").read_text(encoding="utf-8"), re.M))
+    versions = {name: re.search(r"--python-version (\S+)", (ROOT / name).read_text(encoding="utf-8"))[1]
+                for name in ("requirements.txt", "requirements-test.txt")}
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job_id, job in load_workflow(path.name)["jobs"].items():
+            if "windows" in str(job.get("runs-on", "")):
+                continue
+            for index, step in enumerate(job.get("steps", [])):
+                if "python-version" in step.get("with", {}):
+                    versions[f"{path.name}:{job_id}:{index}"] = step["with"]["python-version"]
+    for index, step in enumerate(yaml.safe_load((ROOT / BROWSER_ACTION).read_text(encoding="utf-8"))["runs"]["steps"]):
+        if "python-version" in step.get("with", {}):
+            versions[f"{BROWSER_ACTION}:{index}"] = step["with"]["python-version"]
+
+    assert len(images) == 1 and any(":" in key for key in versions)
+    assert versions == dict.fromkeys(versions, images.pop())
+
+
+def test_docker_image_is_started_before_it_is_pushed():
+    names = [step.get("name", "") for step in load_workflow("docker.yml")["jobs"]["build-and-push"]["steps"]]
+    assert names.index("Start the image and wait for its health check") < names.index("Build and push")
