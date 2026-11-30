@@ -19,7 +19,6 @@
     "connection_monitor_enabled": false,
     "connection_monitor_poll_interval_ms": 5000,
     "connection_monitor_probe_method": "auto",
-    "connection_monitor_tcp_port": 443,
     "connection_monitor_retention_days": 0,
     "connection_monitor_outage_threshold": 5,
     "connection_monitor_loss_warning_pct": 2.0

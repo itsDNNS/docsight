@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Tikai ICMP",
   "cm_probe_tcp": "Tikai TCP",
   "cm_tcp_port": "TCP ports",
-  "cm_tcp_port_hint": "Ports TCP pārbaudēm. Noklusējums: 443.",
   "cm_retention": "Glabāt mērījumus (dienas)",
   "cm_retention_hint": "0 = glabāt visu. Citādi vecāki mērījumi tiek dzēsti.",
   "cm_outage_threshold": "Pārtraukuma slieksnis",

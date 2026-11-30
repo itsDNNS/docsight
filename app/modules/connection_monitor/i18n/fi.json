@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Vain ICMP",
   "cm_probe_tcp": "Vain TCP",
   "cm_tcp_port": "TCP-portti",
-  "cm_tcp_port_hint": "TCP-testeissä käytettävä portti. Oletus: 443.",
   "cm_retention": "Säilytä mittaukset (päivää)",
   "cm_retention_hint": "0 = säilytä kaikki. Muuten tätä vanhemmat mittaukset poistetaan.",
   "cm_outage_threshold": "Katkoksen kynnys",

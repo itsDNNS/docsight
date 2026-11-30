@@ -128,8 +128,8 @@
     }
 
     function parseConnectionMonitorBootstrapText(text) {
-        var value = parseRecord(text, ['label', 'host', 'remove']);
-        if (typeof value.label !== 'string' || typeof value.host !== 'string' || typeof value.remove !== 'string') failBootstrap();
+        var value = parseRecord(text, ['label', 'host', 'port', 'remove']);
+        if (['label', 'host', 'port', 'remove'].some(function (key) { return typeof value[key] !== 'string'; })) failBootstrap();
         return value;
     }
 

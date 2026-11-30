@@ -134,14 +134,12 @@ class ConnectionMonitorCollector(Collector):
     def _probe_targets(self, targets: list[dict], now: float) -> list[dict]:
         """Probe targets in parallel and return sample dicts."""
         samples = []
-        tcp_port = int(self._config_mgr.get("connection_monitor_tcp_port", 443))
-
         with ThreadPoolExecutor(
             max_workers=max(len(targets), 1),
             thread_name_prefix="cm-probe",
         ) as pool:
             futures = {
-                pool.submit(self._probe.probe, t["host"], t.get("tcp_port", tcp_port)): t
+                pool.submit(self._probe.probe, t["host"], t["tcp_port"]): t
                 for t in targets
             }
             for future in as_completed(futures, timeout=5):

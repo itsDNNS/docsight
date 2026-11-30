@@ -332,6 +332,30 @@ def test_connection_monitor_settings_report_failed_target_requests(page, live_se
     expect(rows).to_have_count(count)
 
 
+def test_connection_monitor_settings_set_each_targets_port(page, live_server):
+    """Each target keeps its own TCP port; there is no global port field that would not apply."""
+    saved = []
+    page.route("**/api/connection-monitor/targets", lambda route: route.fulfill(json=[
+        {"id": 7, "label": "Gateway", "host": "192.0.2.1", "tcp_port": 8443},
+    ]))
+    page.route("**/api/connection-monitor/targets/7", lambda route: (
+        saved.append(route.request.post_data_json), route.fulfill(json={"ok": True})))
+    page.goto(f"{live_server}/settings#mod-docsight_connection_monitor")
+
+    expect(page.locator("#connection_monitor_tcp_port")).to_have_count(0)
+    port = page.get_by_label("TCP port")
+    expect(port).to_have_value("8443")
+    port.fill("0")
+    # The list sits inside the settings form; a bad port must not block saving the other settings.
+    assert page.locator("#settings-form").evaluate("form => form.checkValidity()")
+    port.blur()
+    expect(port).to_have_value("8443")
+    with page.expect_response("**/api/connection-monitor/targets/7"):
+        port.fill("80")
+        port.blur()
+    assert saved == [{"tcp_port": 80}]
+
+
 def test_connection_monitor_trace_history_keeps_the_last_chosen_target(demo_page):
     """A late history answer for an earlier target must not replace the target chosen after it."""
     page = demo_page

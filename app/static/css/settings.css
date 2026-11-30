@@ -1201,6 +1201,14 @@ button.notification-collapse-button {
 .backup-path-input { cursor: pointer; }
 .backup-auto-settings.is-off { opacity: 0.5; }
 .cm-targets-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-sm); }
+.cm-settings-target-host { display: flex; gap: var(--space-sm); align-items: flex-end; min-width: 0; }
+.cm-settings-target-host > :first-child { flex: 1; min-width: 0; }
+.cm-settings-target-port { width: 7em; flex-shrink: 0; }
+/* On phones the host keeps a full row; port and Remove move below it. */
+@media (max-width: 640px) {
+  .cm-settings-target-host { flex-wrap: wrap; }
+  .cm-settings-target-host > :first-child { flex-basis: 100%; }
+}
 .api-token-banner {
   margin-bottom: var(--space-md);
   padding: 16px;

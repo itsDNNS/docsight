@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Μόνο ICMP",
   "cm_probe_tcp": "Μόνο TCP",
   "cm_tcp_port": "Θύρα TCP",
-  "cm_tcp_port_hint": "Θύρα για τους ελέγχους TCP. Προεπιλογή: 443.",
   "cm_retention": "Διατήρηση μετρήσεων (ημέρες)",
   "cm_retention_hint": "0 = διατήρηση όλων. Αλλιώς οι παλαιότερες μετρήσεις διαγράφονται.",
   "cm_outage_threshold": "Όριο διακοπής",

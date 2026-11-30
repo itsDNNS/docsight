@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Só ICMP",
   "cm_probe_tcp": "Só TCP",
   "cm_tcp_port": "Porta TCP",
-  "cm_tcp_port_hint": "Porta usada nos testes TCP. Predefinição: 443.",
   "cm_retention": "Manter medições (dias)",
   "cm_retention_hint": "0 = manter tudo. Caso contrário, as medições mais antigas do que este número de dias são eliminadas.",
   "cm_outage_threshold": "Limiar de quebra",

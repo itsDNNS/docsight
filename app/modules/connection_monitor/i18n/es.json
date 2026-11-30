@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Solo ICMP",
   "cm_probe_tcp": "Solo TCP",
   "cm_tcp_port": "Puerto TCP",
-  "cm_tcp_port_hint": "Puerto usado para las pruebas TCP. Predeterminado: 443.",
   "cm_retention": "Conservar mediciones (días)",
   "cm_retention_hint": "0 = conservar todo. Si no, se eliminan las mediciones con más días de antigüedad.",
   "cm_outage_threshold": "Umbral de corte",

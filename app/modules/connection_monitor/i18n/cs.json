@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Pouze ICMP",
   "cm_probe_tcp": "Pouze TCP",
   "cm_tcp_port": "Port TCP",
-  "cm_tcp_port_hint": "Port pro testy TCP. Výchozí: 443.",
   "cm_retention": "Uchovávat měření (dny)",
   "cm_retention_hint": "0 = uchovávat vše. Jinak se starší měření smažou.",
   "cm_outage_threshold": "Práh výpadku",

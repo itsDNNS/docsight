@@ -67,13 +67,23 @@ def api_get_targets():
     return jsonify(storage.get_targets())
 
 
+def _invalid_port(data):
+    port = data.get("tcp_port", 443)
+    return type(port) is not int or not 1 <= port <= 65535
+
+
+_PORT_ERROR = {"error": "tcp_port must be a whole number from 1 to 65535"}
+
+
 @bp.route("/api/connection-monitor/targets", methods=["POST"])
 @require_auth
 def api_create_target():
     storage = _get_cm_storage()
     data = request.get_json()
-    if not data or not data.get("label"):
+    if not isinstance(data, dict) or not data.get("label"):
         return jsonify({"error": "label required"}), 400
+    if _invalid_port(data):
+        return jsonify(_PORT_ERROR), 400
     host = data.get("host", "").strip()
     tid = storage.create_target(
         label=data["label"],
@@ -91,8 +101,10 @@ def api_create_target():
 def api_update_target(target_id):
     storage = _get_cm_storage()
     data = request.get_json()
-    if not data:
+    if not isinstance(data, dict) or not data:
         return jsonify({"error": "No data provided"}), 400
+    if _invalid_port(data):
+        return jsonify(_PORT_ERROR), 400
     # Auto-enable target when a non-empty host is provided
     host = data.get("host")
     if host is not None and host.strip() and "enabled" not in data:

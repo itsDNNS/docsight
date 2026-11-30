@@ -61,15 +61,23 @@
 
         // Host field + remove button wrapper
         var hostField = document.createElement('div');
-        hostField.className = 'form-field';
-        hostField.style.cssText = 'display: flex; gap: var(--space-sm); align-items: flex-end;';
+        hostField.className = 'cm-settings-target-host';
 
         var hostWrap = document.createElement('div');
-        hostWrap.style.flex = '1';
         var hostInput = makeInput('cm-host-' + target.id, target.host, '8.8.8.8');
         hostInput.dataset.field = 'host';
         hostWrap.appendChild(makeLabel('cm-host-' + target.id, i18n.host));
         hostWrap.appendChild(hostInput);
+
+        // TCP port of this target, used whenever it is probed over TCP
+        // No HTML constraints: the list sits inside the settings form, whose saving they would block.
+        var portWrap = document.createElement('div');
+        portWrap.className = 'cm-settings-target-port';
+        var portInput = makeInput('cm-port-' + target.id, String(target.tcp_port), '443');
+        portInput.inputMode = 'numeric';
+        portInput.dataset.field = 'tcp_port';
+        portWrap.appendChild(makeLabel('cm-port-' + target.id, i18n.port));
+        portWrap.appendChild(portInput);
 
         var removeBtn = document.createElement('button');
         removeBtn.type = 'button';
@@ -87,24 +95,41 @@
         removeBtn.appendChild(removeText);
 
         hostField.appendChild(hostWrap);
+        hostField.appendChild(portWrap);
         hostField.appendChild(removeBtn);
 
         row.appendChild(labelField);
         row.appendChild(hostField);
 
         // Save on blur
-        [labelInput, hostInput].forEach(function (input) {
+        function flash(input, color) {
+            input.style.borderColor = color;
+            setTimeout(function () { input.style.borderColor = ''; }, 1500);
+        }
+
+        // A port outside 1-65535 goes back to the saved one, so the field never differs from the target.
+        var savedPort = portInput.value;
+        [labelInput, hostInput, portInput].forEach(function (input) {
             input.addEventListener('blur', function () {
+                var value = input.value.trim();
+                if (input === portInput) {
+                    if (!/^[0-9]+$/.test(value) || +value < 1 || +value > 65535) {
+                        if (value !== savedPort) flash(input, 'var(--crit)');
+                        input.value = savedPort;
+                        return;
+                    }
+                    value = +value;
+                }
+                if (!value) return;
                 var patch = {};
-                patch[input.dataset.field] = input.value.trim();
-                if (!patch[input.dataset.field]) return;
+                patch[input.dataset.field] = value;
                 request('/api/connection-monitor/targets/' + target.id, {
                     method: 'PUT',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(patch)
                 }, function () {
-                    input.style.borderColor = 'var(--good)';
-                    setTimeout(function () { input.style.borderColor = ''; }, 1500);
+                    if (input === portInput) input.value = savedPort = String(value);
+                    flash(input, 'var(--good)');
                 });
             });
         });

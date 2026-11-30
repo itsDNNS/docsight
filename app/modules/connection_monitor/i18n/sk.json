@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Iba ICMP",
   "cm_probe_tcp": "Iba TCP",
   "cm_tcp_port": "Port TCP",
-  "cm_tcp_port_hint": "Port na testy TCP. Predvolené: 443.",
   "cm_retention": "Uchovávať merania (dni)",
   "cm_retention_hint": "0 = uchovávať všetko. Inak sa staršie merania odstránia.",
   "cm_outage_threshold": "Prah výpadku",

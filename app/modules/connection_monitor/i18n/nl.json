@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Alleen ICMP",
   "cm_probe_tcp": "Alleen TCP",
   "cm_tcp_port": "TCP-poort",
-  "cm_tcp_port_hint": "Poort voor TCP-controles. Standaard: 443.",
   "cm_retention": "Metingen bewaren (dagen)",
   "cm_retention_hint": "0 = alles bewaren. Anders worden metingen ouder dan dit aantal dagen verwijderd.",
   "cm_outage_threshold": "Storingsdrempel",

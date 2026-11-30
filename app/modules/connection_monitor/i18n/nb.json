@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Bare ICMP",
   "cm_probe_tcp": "Bare TCP",
   "cm_tcp_port": "TCP-port",
-  "cm_tcp_port_hint": "Port for TCP-tester. Standard: 443.",
   "cm_retention": "Behold målinger (dager)",
   "cm_retention_hint": "0 = behold alt. Ellers slettes målinger som er eldre enn dette antallet dager.",
   "cm_outage_threshold": "Terskel for brudd",

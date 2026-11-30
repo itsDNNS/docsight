@@ -11,7 +11,6 @@
   "cm_probe_icmp": "ICMP only",
   "cm_probe_tcp": "TCP only",
   "cm_tcp_port": "TCP port",
-  "cm_tcp_port_hint": "Port used for TCP probes. Default: 443.",
   "cm_retention": "Keep samples (days)",
   "cm_retention_hint": "0 = keep all data. Otherwise, delete samples older than this many days.",
   "cm_outage_threshold": "Outage threshold",
