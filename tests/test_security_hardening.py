@@ -11,7 +11,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 
+from app.module_loader import ModuleLoader
 from app.theme_registry import download_theme
+from tests.module_loader.test_atomic_registration import _manifest, _write_module
 from app.collectors import _ModuleConfigProxy
 from app.config import ConfigManager
 from app.runtime import current_runtime
@@ -59,8 +61,10 @@ class TestThemeURLValidation:
 
     def test_download_rejects_untrusted_url(self, tmp_path):
         """download_theme should refuse untrusted download URLs."""
-        result = download_theme("http://evil.com/theme", str(tmp_path / "evil_theme"))
+        with patch("app.module_download.urllib.request.urlopen") as urlopen:
+            result = download_theme("http://evil.com/theme", str(tmp_path / "evil_theme"))
         assert result is False
+        urlopen.assert_not_called()
 
     @patch("app.module_download.urllib.request.urlopen")
     def test_download_skips_untrusted_file_urls(self, mock_urlopen, tmp_path):
@@ -152,39 +156,33 @@ class TestModuleConfigProxy:
 # ── Community module route protection ──
 
 
+def _loader_error(tmp_path, path, app=None):
+    """Load a community module whose blueprint registers path through the real ModuleLoader; return its error."""
+    root = tmp_path / (path.strip("/").replace("/", "_") or "root")
+    root.mkdir()
+    _write_module(root, "probe", _manifest("community.probe", {"routes": "routes.py"}),
+                  f'from flask import Blueprint\nbp = Blueprint("probe_bp", __name__)\nbp.add_url_rule("{path}", "p", lambda: "x")\n')
+    return ModuleLoader(app or Flask(__name__), search_paths=[str(root)]).load_all()[0].error
+
+
 class TestCommunityRouteProtection:
     """Community modules must not shadow core routes."""
 
-    def test_blocks_login_route(self):
-        """A community module trying to register /login should be blocked."""
+    def test_blocks_login_route(self, tmp_path):
+        """A community module trying to register /login or / should be blocked."""
+        for path in ("/login", "/"):
+            assert "protected route conflicts" in (_loader_error(tmp_path, path) or ""), path
 
-        app = Flask(__name__)
-        # Register a core /login route first
-        @app.route("/login")
-        def login():
-            return "core login"
+    def test_api_config_prefix_protected(self, tmp_path):
+        # The prefix itself and a route below it are both blocked; both outcomes are reported together.
+        blocked = {path: "protected route conflicts" in (_loader_error(tmp_path, path) or "") for path in ("/api/config", "/api/config/steal")}
+        assert blocked == {"/api/config": True, "/api/config/steal": True}
 
-        # Can't easily test without a real module file, so test the
-        # protection constants directly
-        from app.module_contributions import _PROTECTED_ROUTES, _PROTECTED_API_PREFIXES
-        assert "/login" in _PROTECTED_ROUTES
-        assert "/" in _PROTECTED_ROUTES
-        assert any(p.startswith("/api/config") for p in _PROTECTED_API_PREFIXES)
-
-    def test_api_config_prefix_protected(self):
-        from app.module_contributions import _PROTECTED_API_PREFIXES
-        # A route like /api/config/steal should be blocked
-        test_route = "/api/config/steal"
-        blocked = any(test_route.startswith(p) for p in _PROTECTED_API_PREFIXES)
-        assert blocked is True
-
-    def test_module_api_route_allowed(self):
+    def test_module_api_route_allowed(self, tmp_path):
         """Module-specific API routes like /api/weather/... should be allowed."""
-        from app.module_contributions import _PROTECTED_ROUTES, _PROTECTED_API_PREFIXES
-        test_route = "/api/weather/current"
-        in_protected = test_route in _PROTECTED_ROUTES
-        prefix_blocked = any(test_route.startswith(p) for p in _PROTECTED_API_PREFIXES)
-        assert not in_protected and not prefix_blocked
+        app = Flask(__name__)
+        assert _loader_error(tmp_path, "/api/weather/current", app) is None
+        assert "/api/weather/current" in {rule.rule for rule in app.url_map.iter_rules()}
 
 
 # ── Path safety helpers ──

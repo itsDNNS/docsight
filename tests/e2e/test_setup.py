@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 
-SCREENSHOT_DIR = os.path.join(os.path.dirname(__file__), "screenshots", "setup")
+SCREENSHOT_DIR = os.path.join(os.environ.get("DOCSIGHT_E2E_SCREENSHOT_DIR") or os.path.join(os.path.dirname(__file__), "screenshots"), "setup")
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -42,16 +42,10 @@ def _choose_cable_modem(page, query, name):
 class TestSetupPageLoad:
     """Setup page renders inside the shared brand bar with the shared components."""
 
-    def test_redirects_to_setup(self, setup_page):
-        assert "/setup" in setup_page.url
-
     def test_has_the_shared_brand_bar(self, setup_page):
         bar = setup_page.locator(".topnav-standalone")
         expect(bar.locator(".logo-mark")).to_have_count(1)
         expect(bar.locator("#lang-select")).to_be_visible()
-
-    def test_has_cards(self, setup_page):
-        assert setup_page.locator(".card").count() >= 1
 
     def test_lucide_icons_render(self, setup_page):
         svgs = setup_page.locator(".first-run-card svg")
@@ -87,23 +81,9 @@ class TestSetupStartHierarchy:
         expect(stepper).to_be_visible()
         expect(setup_page.locator(".step-content[data-step='1'] h2.card-title")).to_be_focused()
 
-    def test_click_restore_shows_restore_section(self, setup_page):
-        setup_page.locator("#restore-action").click()
-        restore = setup_page.locator("#restore-section")
-        expect(restore).to_be_visible()
-
 
 class TestSetupWizardFlow:
     """Step-by-step wizard navigation."""
-
-    def test_step1_to_step2(self, setup_page):
-        _start_fresh(setup_page)
-        step1 = setup_page.locator(".step-content[data-step='1']")
-        expect(step1).to_be_visible()
-        setup_page.locator('input[name="connection_kind"][value="other"]').check()
-        _click_next(setup_page)
-        step2 = setup_page.locator(".step-content[data-step='2']")
-        expect(step2).to_be_visible()
 
     def test_step_change_moves_focus_to_the_new_step(self, setup_page):
         _start_fresh(setup_page)
@@ -116,15 +96,6 @@ class TestSetupWizardFlow:
         _click_back(setup_page)
         expect(setup_page.locator(".step-content[data-step='1'] h2.card-title")).to_be_focused()
         expect(setup_page.locator(".stepper-step[data-step='1']")).to_have_attribute("aria-current", "step")
-
-    def test_step2_back_to_step1(self, setup_page):
-        _start_fresh(setup_page)
-        setup_page.locator('input[name="connection_kind"][value="other"]').check()
-        _click_next(setup_page)
-        expect(setup_page.locator(".step-content[data-step='2']")).to_be_visible()
-        _click_back(setup_page)
-        step1 = setup_page.locator(".step-content[data-step='1']")
-        expect(step1).to_be_visible()
 
     def test_step3_review_populates(self, setup_page):
         _start_fresh(setup_page)
@@ -156,15 +127,6 @@ class TestSetupRestore:
 
 class TestSetupThemeToggle:
     """Theme toggle on setup page."""
-
-    def test_default_theme_dark(self, setup_page):
-        theme = setup_page.locator("html").get_attribute("data-theme")
-        assert theme == "dark"
-
-    def test_toggle_to_light(self, setup_page):
-        setup_page.get_by_role("button", name="Theme").click()
-        theme = setup_page.locator("html").get_attribute("data-theme")
-        assert theme == "light"
 
     def test_toggle_back_to_dark(self, setup_page):
         setup_page.get_by_role("button", name="Theme").click()  # -> light

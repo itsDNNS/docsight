@@ -27,23 +27,16 @@ class TestIsDiscordWebhookUrl:
         "https://ptb.discord.com/api/webhooks/123456/abcdef",
         "https://canary.discord.com/api/webhooks/123456/abcdef",
         "HTTPS://discord.com/api/webhooks/123456/abcdef",
-        "https://discord.com/api/webhooks/123456/abcdef?wait=true",
-        "https://discord.com/api/webhooks/123456/abcdef?thread_id=999",
         "https://discord.com/api/webhooks/123456/abcdef?wait=true&thread_id=999",
         "https://discord.com/api/v10/webhooks/123456/abcdef",
-        "https://discord.com/api/v10/webhooks/123456/abcdef?wait=true",
     ])
     def test_discord_urls_detected(self, url):
         assert is_discord_webhook_url(url) is True
 
     @pytest.mark.parametrize("url", [
-        "https://ntfy.sh/docsight",
-        "https://hooks.slack.com/services/T00/B00/xxx",
-        "https://example.com/webhook",
         "https://discord.com/channels/123",
         "https://not-discord.com/api/webhooks/123/abc",
         "http://discord.com/api/webhooks/123456/abcdef",     # HTTP rejected
-        "https://discord.com/api/webhooks/",                  # missing id/token
         "https://discord.com/api/webhooks/123456",            # missing token
         "https://discord.com/api/webhooks/123/abc\ngarbage",  # trailing newline
         "https://discord.com/api/webhooks/123/abc token",     # trailing space

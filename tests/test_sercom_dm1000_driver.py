@@ -333,12 +333,6 @@ class TestFetchPayload:
             with patch.object(driver, "login", side_effect=RuntimeError("bad credentials")):
                 assert driver._fetch_payload("RF_DS_param") == {}
 
-    def test_fetch_payload_strict_mode_reports_sercom_login_redirect_from_well_formed_redirect(self, driver):
-        response = make_response(None, status_code=302, headers={"Location": "/login.html"})
-        with patch.object(driver._session, "get", return_value=response):
-            with pytest.raises(RuntimeError, match="redirected to login"):
-                driver._fetch_payload("RF_DS_param", raise_on_error=True, allow_reauth=False)
-
     def test_fetch_payload_strict_mode_reports_sercom_login_redirect_from_malformed_headers(self, driver):
         response = make_response(
             None,

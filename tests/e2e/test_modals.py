@@ -800,6 +800,11 @@ def test_dashboard_toast_shows_below_the_top_bar_and_hides_again(demo_page):
     assert toast.evaluate("node => getComputedStyle(node).position") == "fixed"
     top_bar = demo_page.locator("#topnav").bounding_box()
     assert toast.bounding_box()["y"] >= top_bar["y"] + top_bar["height"]
+    # Scrolled, the offline banner (shown only offline) must not cover the sticky top bar.
+    demo_page.mouse.wheel(0, 400)
+    banner = demo_page.locator("#offline-status-banner")
+    if banner.is_visible():
+        assert demo_page.locator("#topnav").bounding_box()["y"] >= banner.bounding_box()["y"] + banner.bounding_box()["height"] - 0.5
 
     demo_page.evaluate("showToast('Network error', 'error')")
     expect(toast).to_have_class(re.compile(r"\btoast-error\b"))

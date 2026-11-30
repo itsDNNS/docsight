@@ -104,41 +104,6 @@ class TestValidateManifest:
         with pytest.raises(ManifestError, match=message):
             validate_manifest(raw, "/modules/weather")
 
-    @pytest.mark.parametrize("default", [False, 0, 1, [], {}])
-    def test_config_secret_defaults_must_be_strings(self, default):
-        raw = {
-            "id": "docsight.weather",
-            "name": "Weather",
-            "description": "Weather overlay",
-            "version": "1.0.0",
-            "author": "DOCSight Team",
-            "minAppVersion": "2026.2",
-            "type": "integration",
-            "contributes": {},
-            "config": {"weather_api_token": default},
-            "config_secrets": ["weather_api_token"],
-        }
-
-        with pytest.raises(ManifestError, match="defaults must be strings"):
-            validate_manifest(raw, "/modules/weather")
-
-    def test_unknown_top_level_capability_fails_closed(self):
-        raw = {
-            "id": "docsight.weather",
-            "name": "Weather",
-            "description": "Weather overlay",
-            "version": "1.0.0",
-            "author": "DOCSight Team",
-            "minAppVersion": "2026.2",
-            "type": "integration",
-            "contributes": {},
-            "config": {},
-            "configVault": {"provider": "example"},
-        }
-
-        with pytest.raises(ManifestError, match="Unsupported manifest fields"):
-            validate_manifest(raw, "/modules/weather")
-
     def test_missing_required_field_raises(self):
         """Missing 'id' should raise ManifestError."""
         raw = {

@@ -43,7 +43,6 @@ class TestTargetsAPI:
 
     def test_create_target(self, client):
         c, _ = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/targets",
             json={"label": "Test", "host": "1.1.1.1"},
@@ -54,7 +53,6 @@ class TestTargetsAPI:
 
     def test_create_target_without_host_is_disabled(self, client):
         c, storage = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/targets",
             json={"label": "New target"},
@@ -65,7 +63,6 @@ class TestTargetsAPI:
 
     def test_create_target_with_host_is_enabled(self, client):
         c, storage = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/targets",
             json={"label": "Test", "host": "1.1.1.1"},
@@ -76,7 +73,6 @@ class TestTargetsAPI:
 
     def test_update_host_auto_enables_target(self, client):
         c, storage = client
-        _auth_session(c)
         # Create disabled target (no host)
         resp = c.post(
             "/api/connection-monitor/targets",
@@ -95,7 +91,6 @@ class TestTargetsAPI:
     def test_update_target(self, client):
         c, storage = client
         storage.create_target("Test", "1.1.1.1")
-        _auth_session(c)
         resp = c.put(
             "/api/connection-monitor/targets/1",
             json={"label": "Updated"},
@@ -105,7 +100,6 @@ class TestTargetsAPI:
     def test_delete_target(self, client):
         c, storage = client
         storage.create_target("Test", "1.1.1.1")
-        _auth_session(c)
         resp = c.delete("/api/connection-monitor/targets/1")
         assert resp.status_code == 200
 
@@ -439,7 +433,6 @@ class TestPinnedDaysAPI:
 
     def test_pin_day(self, client):
         c, _ = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/pinned-days",
             json={"date": "2026-03-10"},
@@ -468,7 +461,6 @@ class TestPinnedDaysAPI:
     def test_pin_day_via_timestamp(self, client, zone):
         """POST with timestamp instead of date derives date server-side."""
         c, _ = client
-        _auth_session(c)
         from datetime import datetime, timezone
         # 2026-03-10 12:00:00 UTC
         ts = datetime(2026, 3, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp()
@@ -484,7 +476,6 @@ class TestPinnedDaysAPI:
 
     def test_pin_day_with_label(self, client):
         c, _ = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/pinned-days",
             json={"date": "2026-03-10", "label": "Outage"},
@@ -498,7 +489,6 @@ class TestPinnedDaysAPI:
     def test_pin_day_invalid_date(self, client, day):
         """A given date is validated even when a usable timestamp is sent along."""
         c, _ = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/pinned-days",
             json={"date": day, "timestamp": time.time() - 86400},
@@ -508,7 +498,6 @@ class TestPinnedDaysAPI:
 
     def test_pin_day_future_date(self, client):
         c, _ = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/pinned-days",
             json={"date": "2099-01-01"},
@@ -518,7 +507,6 @@ class TestPinnedDaysAPI:
     @pytest.mark.parametrize("body", [{}, ["2026-07-10"]])
     def test_pin_day_missing_date_and_timestamp(self, client, body):
         c, _ = client
-        _auth_session(c)
         resp = c.post(
             "/api/connection-monitor/pinned-days",
             json=body,
@@ -527,7 +515,6 @@ class TestPinnedDaysAPI:
 
     def test_unpin_day(self, client):
         c, _ = client
-        _auth_session(c)
         c.post("/api/connection-monitor/pinned-days", json={"date": "2026-03-10"})
         resp = c.delete("/api/connection-monitor/pinned-days/2026-03-10")
         assert resp.status_code == 200
@@ -536,14 +523,12 @@ class TestPinnedDaysAPI:
 
     def test_unpin_nonexistent(self, client):
         c, _ = client
-        _auth_session(c)
         resp = c.delete("/api/connection-monitor/pinned-days/2026-01-01")
         assert resp.status_code == 404
 
     def test_pinned_day_older_than_7d_returns_raw(self, client):
         """Pinned day raw data should be served when resolution=raw, even beyond the 7d window."""
         c, storage = client
-        _auth_session(c)
         tid = storage.create_target("Test", "1.1.1.1")
         now = time.time()
         old_ts = now - 10 * 86400  # 10 days ago
@@ -568,7 +553,6 @@ class TestPinnedDaysAPI:
     def test_pinned_day_older_than_7d_export_returns_raw(self, client):
         """CSV export of a pinned day should return raw samples."""
         c, storage = client
-        _auth_session(c)
         tid = storage.create_target("Test", "1.1.1.1")
         now = time.time()
         old_ts = now - 10 * 86400
@@ -790,36 +774,7 @@ class TestCapabilityAPI:
 
 
 class TestAuthProtection:
-    """Verify all endpoints return 401 when auth is enabled but not provided."""
-
-    def test_targets_get_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/targets").status_code == 401
-
-    def test_targets_post_requires_auth(self, auth_client):
-        c, _ = auth_client
-        resp = c.post("/api/connection-monitor/targets", json={"label": "X", "host": "1.1.1.1"})
-        assert resp.status_code == 401
-
-    def test_samples_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/samples/1").status_code == 401
-
-    def test_summary_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/summary").status_code == 401
-
-    def test_outages_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/outages/1").status_code == 401
-
-    def test_export_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/export/1").status_code == 401
-
-    def test_capability_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/capability").status_code == 401
+    """Signed-in requests with auth enabled; the route auth coverage test checks the 401s."""
 
     def test_authenticated_capability_hides_probe_detection_details(
         self, auth_client
@@ -856,19 +811,6 @@ class TestAuthProtection:
         assert helper_marker not in response_text
         assert raw_marker not in response_text
         assert "/private/" not in response_text
-
-    def test_pinned_days_get_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.get("/api/connection-monitor/pinned-days").status_code == 401
-
-    def test_pinned_days_post_requires_auth(self, auth_client):
-        c, _ = auth_client
-        resp = c.post("/api/connection-monitor/pinned-days", json={"date": "2026-03-10"})
-        assert resp.status_code == 401
-
-    def test_pinned_days_delete_requires_auth(self, auth_client):
-        c, _ = auth_client
-        assert c.delete("/api/connection-monitor/pinned-days/2026-03-10").status_code == 401
 
     def test_authenticated_request_passes(self, auth_client):
         c, _ = auth_client

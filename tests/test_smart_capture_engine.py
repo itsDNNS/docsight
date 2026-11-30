@@ -1,13 +1,12 @@
 """Tests for Smart Capture execution engine."""
 
-import itertools
 
 import pytest
 from unittest.mock import MagicMock
 
 from app.storage import SnapshotStorage
 from app.smart_capture.engine import SmartCaptureEngine
-from app.smart_capture.types import Trigger, ExecutionStatus
+from app.smart_capture.types import Trigger
 
 
 def _make_config(**overrides):
@@ -225,41 +224,6 @@ class TestEndToEnd:
         assert len(suppressed) == 1
         assert "global_cooldown" in suppressed[0]["suppression_reason"]
 
-    def test_execution_update_lifecycle(self, storage):
-        """Verify execution can progress: pending -> fired -> completed."""
-        config = _make_config()
-        engine = SmartCaptureEngine(storage, config)
-        engine.register_trigger(Trigger(
-            event_type="modulation_change",
-            require_details={"direction": "downgrade"},
-        ))
-
-        engine.evaluate([{
-            "timestamp": "2026-03-15T10:00:00Z",
-            "severity": "warning",
-            "event_type": "modulation_change",
-            "message": "drop",
-            "details": {"direction": "downgrade", "changes": []},
-        }])
-
-        rows = storage.get_executions(status="pending")
-        assert len(rows) == 1
-        eid = rows[0]["id"]
-
-        # Simulate action adapter firing
-        storage.update_execution(eid, status=ExecutionStatus.FIRED,
-                                 fired_at="2026-03-15T10:00:05Z")
-        row = storage.get_execution(eid)
-        assert row["status"] == "fired"
-
-        # Simulate result linking
-        storage.update_execution(eid, status=ExecutionStatus.COMPLETED,
-                                 completed_at="2026-03-15T10:01:00Z",
-                                 linked_result_id=42)
-        row = storage.get_execution(eid)
-        assert row["status"] == "completed"
-        assert row["linked_result_id"] == 42
-
 
 class TestAdapterDispatch:
     def test_adapter_called_on_pending_execution(self, storage):
@@ -312,9 +276,15 @@ def _target_fires(severity, trigger_enabled, sub_filter_result):
 
 class TestConfigDrivenTriggerGating:
     @pytest.mark.parametrize("severity,trigger_enabled,sub_filter_result,limited", [
-        (*case, limited)
-        for case in itertools.product(["warning", "info"], [None, True, False], [None, True, False])
-        for limited in ([False, True] if _target_fires(*case) else [False])
+        # Short-circuiting gates (severity -> config_key -> sub_filter) plus all 4 firing paths and guardrail suppression.
+        ("info", True, True, False),
+        ("warning", False, None, False),
+        ("warning", False, True, False),
+        ("warning", True, False, False),
+        ("warning", None, True, False),
+        ("warning", True, None, False),
+        ("warning", True, True, False),
+        ("warning", True, True, True),
     ])
     def test_poll_writes_and_dispatches_in_order(self, storage, monkeypatch, severity,
                                                  trigger_enabled, sub_filter_result, limited):

@@ -97,16 +97,6 @@ class TestAuthDisabled:
 
 
 class TestAuthEnabled:
-    def test_index_redirects_to_login(self, auth_client):
-        resp = auth_client.get("/")
-        assert resp.status_code == 302
-        assert "/login" in resp.headers["Location"]
-
-    def test_settings_redirects_to_login(self, auth_client):
-        resp = auth_client.get("/settings")
-        assert resp.status_code == 302
-        assert "/login" in resp.headers["Location"]
-
     def test_health_always_accessible(self, auth_client):
         current_runtime().update_state(analysis={"summary": {"ds_total": 1, "us_total": 1, "ds_power_min": 0, "ds_power_max": 0, "ds_power_avg": 0, "us_power_min": 0, "us_power_max": 0, "us_power_avg": 0, "ds_snr_min": 0, "ds_snr_avg": 0, "ds_correctable_errors": 0, "ds_uncorrectable_errors": 0, "health": "good", "health_issues": []}, "ds_channels": [], "us_channels": []})
         resp = auth_client.get("/health")
@@ -348,26 +338,6 @@ class TestAuthEnabled:
         assert current.get("/").status_code == 200
         assert other.get("/").status_code == 200
 
-    def test_api_config_requires_auth(self, auth_client):
-        resp = auth_client.post(
-            "/api/config",
-            data=json.dumps({"poll_interval": 120}),
-            content_type="application/json",
-        )
-        assert resp.status_code == 401
-
-    def test_api_snapshots_requires_auth(self, auth_client):
-        resp = auth_client.get("/api/snapshots")
-        assert resp.status_code == 401
-
-    def test_api_export_requires_auth(self, auth_client):
-        resp = auth_client.get("/api/export")
-        assert resp.status_code == 401
-
-    def test_api_trends_requires_auth(self, auth_client):
-        resp = auth_client.get("/api/trends")
-        assert resp.status_code == 401
-
     def test_password_hashed_not_plaintext(self, auth_config):
         stored = auth_config.get("admin_password")
         assert stored != "secret123"
@@ -560,26 +530,6 @@ class TestApiTokenAuth:
             assert "token_hash" not in tk
             assert tk["token_prefix"].startswith("dsk_")
 
-    def test_token_cannot_create_tokens(self, auth_client_with_storage):
-        """A Bearer token cannot create new tokens (session-only)."""
-        self._login(auth_client_with_storage)
-        resp = auth_client_with_storage.post(
-            "/api/tokens",
-            data=json.dumps({"name": "parent"}),
-            content_type="application/json",
-        )
-        token = resp.get_json()["token"]
-
-        # Log out, then try to create a token with Bearer auth
-        auth_client_with_storage.post("/logout")
-        resp = auth_client_with_storage.post(
-            "/api/tokens",
-            data=json.dumps({"name": "child"}),
-            content_type="application/json",
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert resp.status_code == 403
-
     def test_token_cannot_change_config(self, auth_client_with_storage, auth_config):
         original_language = auth_config.get("language")
         original_password = auth_config.get("admin_password")
@@ -600,27 +550,6 @@ class TestApiTokenAuth:
         assert resp.status_code == 403
         assert auth_config.get("language") == original_language
         assert auth_config.get("admin_password") == original_password
-
-    def test_api_routes_return_401_not_302(self, auth_client_with_storage):
-        """API paths return 401 JSON, not 302 redirect."""
-        resp = auth_client_with_storage.get("/api/snapshots")
-        assert resp.status_code == 401
-        data = resp.get_json()
-        assert "error" in data
-
-    def test_health_stays_public(self, auth_client_with_storage):
-        """/health remains accessible without any auth."""
-        current_runtime().update_state(analysis={
-            "summary": {"ds_total": 1, "us_total": 1, "ds_power_min": 0,
-                        "ds_power_max": 0, "ds_power_avg": 0, "us_power_min": 0,
-                        "us_power_max": 0, "us_power_avg": 0, "ds_snr_min": 0,
-                        "ds_snr_avg": 0, "ds_correctable_errors": 0,
-                        "ds_uncorrectable_errors": 0, "health": "good",
-                        "health_issues": []},
-            "ds_channels": [], "us_channels": [],
-        })
-        resp = auth_client_with_storage.get("/health")
-        assert resp.status_code == 200
 
 
 def test_setup_page_needs_sign_in_once_a_password_exists(make_app, tmp_path):

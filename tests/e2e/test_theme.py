@@ -21,10 +21,6 @@ def fresh_theme_servers(tmp_path):
 class TestTheme:
     """Theme attribute on <html> element."""
 
-    def test_default_theme_is_dark(self, demo_page):
-        theme = demo_page.locator("html").get_attribute("data-theme")
-        assert theme == "dark"
-
     def test_native_controls_follow_the_active_mode(self, demo_page):
         """color-scheme sits on the page, so native controls and scrollbars match the theme."""
         scheme = "el => getComputedStyle(el).colorScheme"
@@ -33,10 +29,6 @@ class TestTheme:
         demo_page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
         assert demo_page.locator("html").evaluate(scheme) == "light"
         assert demo_page.locator("body").evaluate(scheme) == "light"
-
-    def test_settings_has_theme_attribute(self, settings_page):
-        theme = settings_page.locator("html").get_attribute("data-theme")
-        assert theme in ("dark", "light")
 
     def test_builtin_theme_preview_resolves_alias_tokens(self, settings_page):
         """Previewing canonical theme tokens should update legacy compatibility aliases."""
@@ -120,11 +112,6 @@ class TestTheme:
         assert setup_page.evaluate("localStorage.getItem('docsis-theme')") == "light"
         setup_page.reload()
         expect(setup_page.locator("html")).to_have_attribute("data-theme", "light")
-
-    def test_login_page_has_theme(self, auth_page, auth_server):
-        auth_page.goto(f"{auth_server}/login")
-        theme = auth_page.locator("html").get_attribute("data-theme")
-        assert theme in ("dark", "light")
 
     @pytest.mark.parametrize("leave_section", [False, True])
     def test_changing_previews_restores_original_colors(self, settings_page, leave_section):

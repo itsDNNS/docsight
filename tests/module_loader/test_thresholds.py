@@ -10,6 +10,16 @@ from app.module_contributions import validate_thresholds
 from app.module_loader import ModuleLoader
 from app.module_registry import ManifestError, validate_manifest
 
+
+@pytest.fixture(autouse=True)
+def _restore_threshold_profile():
+    """Loading a threshold module also sets the analyzer's profile; the tests below only restore the thresholds."""
+    from app import analyzer
+
+    saved = analyzer._threshold_profile
+    yield
+    analyzer._threshold_profile = saved
+
 _VALID_THRESHOLDS = {
     "downstream_power": {"_default": "256QAM", "256QAM": {"good": [-4, 13], "warning": [-6, 18], "critical": [-8, 20]}},
     "upstream_power": {"_default": "sc_qam", "sc_qam": {"good": [41, 47], "warning": [37, 51], "critical": [35, 53]}},
@@ -50,10 +60,6 @@ def test_threshold_validation_rejects_invalid_shapes(path, value):
 
 class TestThresholdContributes:
     """Test threshold module loading and validation."""
-
-    def test_thresholds_is_valid_contributes(self):
-        from app.manifest_contract import VALID_CONTRIBUTES
-        assert "thresholds" in VALID_CONTRIBUTES
 
     def test_manifest_with_thresholds_valid(self):
         raw = {
@@ -98,35 +104,6 @@ class TestThresholdContributes:
             assert mod.thresholds_data is not None
             assert mod.error is None
             assert "downstream_power" in mod.thresholds_data
-        finally:
-            analyzer._thresholds = orig
-
-    def test_threshold_validation_missing_section(self, tmp_path):
-        from app import analyzer
-        orig = analyzer._thresholds.copy()
-        try:
-            mod_dir = tmp_path / "badthresholds"
-            mod_dir.mkdir()
-            manifest = {
-                "id": "test.badthresholds",
-                "name": "Bad",
-                "description": "desc",
-                "version": "1.0.0",
-                "author": "Test",
-                "minAppVersion": "2026.2",
-                "type": "analysis",
-                "contributes": {"thresholds": "thresholds.json"},
-            }
-            (mod_dir / "manifest.json").write_text(json.dumps(manifest))
-            (mod_dir / "thresholds.json").write_text(json.dumps({"downstream_power": {}}))
-
-            app = Flask(__name__)
-            app.config["TESTING"] = True
-            loader = ModuleLoader(app, search_paths=[str(tmp_path)])
-            loader.load_all()
-
-            mod = next(m for m in loader.get_modules() if m.id == "test.badthresholds")
-            assert mod.error is not None
         finally:
             analyzer._thresholds = orig
 

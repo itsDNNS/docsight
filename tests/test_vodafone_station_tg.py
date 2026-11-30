@@ -16,10 +16,17 @@ from app.drivers.utils import pbkdf2_sha256
 DOCSIS_HTML = Path(__file__).parent / "fixtures/vodafone_tg/status_docsis_data.html"
 
 
-@pytest.mark.parametrize("channel_type,version", [("SC-QAM", "docsis30"), ("OFDM", "docsis31")])
-@pytest.mark.parametrize("snr,expected", [
-    (40, 40.0), (40.5, 40.5), (-40.5, 40.5),
-    ("40.5", 40.5), ("40.5 dB", 40.5), (0, None), (None, None),
+@pytest.mark.parametrize("channel_type,version,snr,expected", [
+    *(
+        ("SC-QAM", "docsis30", snr, expected)
+        for snr, expected in [
+            (40, 40.0), (40.5, 40.5), (-40.5, 40.5),
+            ("40.5", 40.5), ("40.5 dB", 40.5), (0, None), (None, None),
+        ]
+    ),
+    # SNR parsing runs identically before OFDM lane selection; retain parsed-string and null checks on OFDM.
+    ("OFDM", "docsis31", "40.5 dB", 40.5),
+    ("OFDM", "docsis31", None, None),
 ])
 def test_tg_downstream_accepts_numeric_and_string_snr(channel_type, version, snr, expected):
     row = {

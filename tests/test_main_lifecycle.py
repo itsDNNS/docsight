@@ -77,7 +77,7 @@ def test_sigterm_after_startup_log_marker_exits_cleanly(tmp_path, marker):
     # Port 9 (discard) is assumed closed, so the modem poll fails at once.
     env = {"DATA_DIR": str(tmp_path), "MODULES_DIR": str(tmp_path / "modules"),
            "WEB_HOST": "127.0.0.1", "WEB_PORT": "0", "MODEM_URL": "http://127.0.0.1:9"}
-    proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=Path(main.__file__).parents[1],
+    proc = subprocess.Popen([sys.executable, "-B", "-m", "app.main"], cwd=Path(main.__file__).parents[1],
                             env=env, stderr=subprocess.PIPE, text=True)
     output = []
     reached = threading.Event()

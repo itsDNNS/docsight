@@ -27,10 +27,10 @@ def _checker_after_first_ask(monkeypatch, cfg):
     """Install a checker for cfg whose fetch threads are only recorded, and ask it once."""
     current_runtime().config_manager = cfg
     _ThreadProbe.calls.clear()
+    monkeypatch.setattr("app.runtime.threading.Thread", _ThreadProbe)
     monkeypatch.setattr(current_runtime(), "update_checker", UpdateChecker(
         app_version="v2026-07-01.1",
         is_enabled=cfg.is_update_check_enabled,
-        spawn=lambda target: _ThreadProbe(target, daemon=True).start(),
     ))
     assert current_runtime().update_checker.latest() is None
     return current_runtime().update_checker
@@ -47,8 +47,7 @@ def test_update_check_enabled_starts_background_fetch_thread(make_config, monkey
     checker = _checker_after_first_ask(monkeypatch, make_config({"update_check_enabled": True}))
 
     assert len(_ThreadProbe.calls) == 1
-    assert _ThreadProbe.calls[0].daemon is True
-    assert _ThreadProbe.calls[0].started is True
+    assert (_ThreadProbe.calls[0].daemon, _ThreadProbe.calls[0].started) == (True, True)
     assert checker.snapshot()["checking"] is True
 
 

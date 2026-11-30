@@ -1,7 +1,5 @@
 """Tests for modulation parsing and health classification."""
 
-import pytest
-
 from app.modules.modulation.engine import (
     _parse_qam_order,
     _canonical_label,
@@ -14,74 +12,27 @@ from app.modules.modulation.engine import (
 # ── _parse_qam_order ──
 
 class TestParseQamOrder:
-    def test_qpsk(self):
-        assert _parse_qam_order("4QAM") == 4
-
-    def test_numeric_qam(self):
-        assert _parse_qam_order("64QAM") == 64
-        assert _parse_qam_order("256-QAM") == 256
-        assert _parse_qam_order("16 QAM") == 16
-
+    # Core format/unparseable matrix is covered in tests/test_docsis_utils.py;
+    # keep re-export binding + 4096QAM/None checks here.
     def test_4096qam(self):
         assert _parse_qam_order("4096QAM") == 4096
-
-    def test_ofdm_returns_none(self):
-        assert _parse_qam_order("OFDM") is None
-        assert _parse_qam_order("OFDMA") is None
 
     def test_empty_returns_none(self):
         assert _parse_qam_order("") is None
         assert _parse_qam_order(None) is None
 
-    def test_unknown_returns_none(self):
-        assert _parse_qam_order("something_weird") is None
-
-    def test_case_insensitive(self):
-        assert _parse_qam_order("qpsk") == 4
-        assert _parse_qam_order("64qam") == 64
-
-    def test_8qam(self):
-        assert _parse_qam_order("8QAM") == 8
-
-    def test_32qam(self):
-        assert _parse_qam_order("32QAM") == 32
-
-    def test_1024qam(self):
-        assert _parse_qam_order("1024QAM") == 1024
-
-    @pytest.mark.parametrize("value", ["64-QAM", "64 QAM", "64QAM", "64qam"])
-    def test_various_64qam_formats(self, value):
-        assert _parse_qam_order(value) == 64
-
 
 # ── _canonical_label ──
 
 class TestCanonicalLabel:
-    def test_qpsk(self):
-        assert _canonical_label("4QAM") == ("4QAM", 4)
-
-    def test_numeric_qam(self):
-        assert _canonical_label("64QAM") == ("64QAM", 64)
-        assert _canonical_label("256-QAM") == ("256QAM", 256)
-
-    def test_ofdm(self):
-        assert _canonical_label("OFDM") == ("OFDM", None)
-        assert _canonical_label("OFDMA") == ("OFDMA", None)
-
+    # Core canonical-label matrix is covered in tests/test_docsis_utils.py;
+    # keep None and 4096QAM checks here.
     def test_empty(self):
         assert _canonical_label("") == ("Unknown", None)
         assert _canonical_label(None) == ("Unknown", None)
 
-    def test_1024qam_label(self):
-        assert _canonical_label("1024QAM") == ("1024QAM", 1024)
-
     def test_4096qam_label(self):
         assert _canonical_label("4096QAM") == ("4096QAM", 4096)
-
-    def test_hyphenated(self):
-        label, qam = _canonical_label("256-QAM")
-        assert label == "256QAM"
-        assert qam == 256
 
 
 # ── _distribution_pct ──
@@ -113,10 +64,6 @@ class TestDistributionPct:
         assert len(result) == 5
         assert result["4QAM"] == 20.0
 
-    def test_single_observation(self):
-        obs = [("64QAM", 64)]
-        result = _distribution_pct(obs)
-        assert result == {"64QAM": 100.0}
 
 
 # ── _health_index_for_group (per-protocol scaling) ──

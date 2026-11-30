@@ -120,16 +120,10 @@ def driver():
     return SB6141Driver("http://192.168.100.1", "", "")
 
 
-@pytest.fixture(params=[
-    SAMPLE_SIGNAL_HTML,
-    # Headings split across inline elements must still identify their tables.
-    SAMPLE_SIGNAL_HTML.replace(">Downstream <", ">Down<span>stream</span> <"),
-    SAMPLE_SIGNAL_HTML.replace(">Upstream <", ">Up<span>stream</span> <"),
-    SAMPLE_SIGNAL_HTML.replace(">Signal Status (Codewords)<", ">Code<span>words</span><"),
-], ids=["captured", "split-downstream", "split-upstream", "split-codewords"])
-def mock_signal(driver, request):
+@pytest.fixture
+def mock_signal(driver):
     """Patch session.get to return sample signal HTML."""
-    with serve_html(driver, request.param):
+    with serve_html(driver, SAMPLE_SIGNAL_HTML):
         yield driver
 
 
@@ -240,12 +234,6 @@ class TestDeviceInfo:
         assert info["model"] == "SB6141"
         assert info["sw_version"] == "SB_KOMODO-1.0.7.3-SCM02-NOSH"
 
-    def test_fallback_on_error(self, driver):
-        import requests
-        with patch.object(driver._session, "get", side_effect=requests.ConnectionError()):
-            info = driver.get_device_info()
-            assert info["model"] == "SB6141"
-
     def test_connection_info_empty(self, driver):
         assert driver.get_connection_info() == {}
 
@@ -283,6 +271,22 @@ class TestEdgeCases:
             assert len(data["channelDs"]["docsis30"]) == 2
             assert data["channelDs"]["docsis30"][0]["corrErrors"] is None
             assert data["channelDs"]["docsis30"][0]["nonCorrErrors"] is None
+
+    @pytest.mark.parametrize(
+        ("original", "replacement"),
+        [
+            (">Downstream <", ">Down<span>stream</span> <"),
+            (">Upstream <", ">Up<span>stream</span> <"),
+            (">Signal Status (Codewords)<", ">Code<span>words</span><"),
+        ],
+        ids=["split-downstream", "split-upstream", "split-codewords"],
+    )
+    def test_split_heading_matches_captured(self, driver, original, replacement):
+        """Headings split across inline elements must still identify their tables."""
+        with serve_html(driver, SAMPLE_SIGNAL_HTML):
+            expected = driver.get_docsis_data()
+        with serve_html(driver, SAMPLE_SIGNAL_HTML.replace(original, replacement)):
+            assert driver.get_docsis_data() == expected
 
 
 # -- Analyzer integration --

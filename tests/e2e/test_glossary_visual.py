@@ -10,7 +10,7 @@ from playwright.sync_api import expect
 from tests.e2e.support.navigation import open_view
 
 
-SCREENSHOT_DIR = os.path.join(os.path.dirname(__file__), "screenshots", "glossary")
+SCREENSHOT_DIR = os.path.join(os.environ.get("DOCSIGHT_E2E_SCREENSHOT_DIR") or os.path.join(os.path.dirname(__file__), "screenshots"), "glossary")
 
 
 @pytest.fixture(autouse=True, scope="module")

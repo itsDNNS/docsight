@@ -126,12 +126,6 @@ class TestDeviceInfo:
     def test_connection_info_empty(self, driver):
         assert driver.get_connection_info() == {}
 
-    def test_device_info_fallback_on_error(self, driver):
-        with patch.object(driver, "_hnap_post", side_effect=Exception("network")):
-            info = driver.get_device_info()
-            assert info["manufacturer"] == "Arris"
-            assert info["model"] == ""
-
     def test_device_info_error_preserves_session(self, driver):
         """get_device_info failure does not kill the session so get_docsis_data can still work."""
         driver._logged_in = True

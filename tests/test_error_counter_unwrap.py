@@ -109,10 +109,12 @@ def _wrap_offset_by_loop(offset, raw, previous_unwrapped):
 
 @pytest.mark.parametrize(("offset", "raw", "previous_unwrapped"), [
     (0, 692_254, 4_294_495_351),
-    (0, 0, PERIOD - 1),
     (PERIOD, 10, 2 * PERIOD - 5),
     (0, 5, 3 * PERIOD + 7),
-    *[(0, 100, 100 + k * PERIOD + delta) for k in (0, 1, 2) for delta in (-1, 0, 1)],
+    (0, 100, 100 - 1),
+    (0, 100, 100),
+    (0, 100, 100 + PERIOD - 1),
+    (0, 100, 100 + PERIOD),
     (2 * PERIOD, 0, PERIOD),
 ])
 def test_wrap_offset_matches_the_per_period_loop(offset, raw, previous_unwrapped):

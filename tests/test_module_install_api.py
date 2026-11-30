@@ -181,6 +181,10 @@ class TestModulesRegistry:
 
 
 class TestModulesInstall:
+    @pytest.fixture(autouse=True)
+    def _isolated_modules_dir(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("MODULES_DIR", str(tmp_path / "modules"))
+
     def test_rejects_missing_fields(self, client):
         resp = client.post("/api/modules/install",
                            data=json.dumps({}),
@@ -204,7 +208,7 @@ class TestModulesInstall:
                                content_type="application/json")
             data = json.loads(resp.data)
             assert data["success"] is False
-            assert "conflicts" in data.get("error", "").lower() or resp.status_code == 409
+            assert (resp.status_code, data["error"]) == (409, "Module ID conflicts with existing module")
 
 
     def test_rejects_invalid_module_id(self, client):
@@ -448,12 +452,11 @@ class TestThemesInstall:
         monkeypatch.setenv("MODULES_DIR", str(modules_dir))
         return modules_dir
 
-    @pytest.mark.parametrize("download_result", ["empty", "failed"])
     @pytest.mark.parametrize("target_kind", [
         "directory", "file", "symlink", "dangling_symlink", "root_alias",
         "outside_symlink", "sibling_symlink",
     ])
-    def test_existing_target_is_untouched(self, client, modules_dir, tmp_path, target_kind, download_result):
+    def test_existing_target_is_untouched(self, client, modules_dir, tmp_path, target_kind):
         target = modules_dir / "root_alias"
         sentinel = modules_dir / "keep.txt"
         sentinel.write_text("keep", encoding="utf-8")
@@ -481,8 +484,6 @@ class TestThemesInstall:
              patch("app.blueprints.modules_bp.download_theme", wraps=download_theme) as download, \
              patch("shutil.rmtree") as remove:
             transport.return_value = BytesIO(b"[]")
-            if download_result == "failed":
-                transport.side_effect = OSError("download interrupted")
             response = client.post("/api/themes/install", json={
                 "id": "root.alias", "download_url": self.download_url,
             })

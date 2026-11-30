@@ -153,15 +153,16 @@ def make_config(tmp_path):
 
 
 @pytest.fixture
-def foreign_system_tz(monkeypatch):
+def foreign_system_tz():
     """Give the process a system zone (UTC+14) unlike the configured zones of a test, where TZ can change at runtime."""
     if not hasattr(time, "tzset"):
         yield
         return
-    monkeypatch.setenv("TZ", "Pacific/Kiritimati")
-    time.tzset()
-    yield
-    monkeypatch.undo()
+    # An own MonkeyPatch: undoing the shared one would also lift the _no_network guard before later teardowns.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "Pacific/Kiritimati")
+        time.tzset()
+        yield
     time.tzset()
 
 

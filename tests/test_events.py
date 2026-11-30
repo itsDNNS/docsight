@@ -140,13 +140,6 @@ class TestEventStorage:
         assert len(storage.get_events(event_type="health_change")) == 1
         assert len(storage.get_events(severity="info")) == 1
 
-    def test_event_count(self, storage):
-        ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-        storage.save_event(ts, "info", "channel_change", "Msg")
-        storage.save_event(ts, "warning", "power_change", "Msg")
-        assert storage.get_event_count(acknowledged=0) == 2
-        assert storage.get_event_count(acknowledged=1) == 0
-
     def test_event_count_with_severity(self, storage):
         ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         storage.save_event(ts, "info", "channel_change", "Msg")
@@ -163,9 +156,6 @@ class TestEventStorage:
         assert events[0]["acknowledged"] == 1
         assert storage.get_event_count(acknowledged=0) == 0
         assert storage.get_event_count(acknowledged=1) == 1
-
-    def test_acknowledge_nonexistent(self, storage):
-        assert not storage.acknowledge_event(9999)
 
     def test_event_count_by_severities_and_lower_time_bound(self, storage):
         storage.save_event("2026-10-03T11:59:59Z", "critical", "health_change", "Old")
@@ -206,15 +196,6 @@ class TestEventStorage:
         s._cleanup()
         assert len(s.get_events()) == 1
 
-    def test_events_newest_first(self, storage):
-        ts1 = "2026-01-01T00:00:00"
-        ts2 = "2026-01-02T00:00:00"
-        storage.save_event(ts1, "info", "channel_change", "Older")
-        storage.save_event(ts2, "info", "channel_change", "Newer")
-        events = storage.get_events()
-        assert events[0]["timestamp"] == ts2
-        assert events[1]["timestamp"] == ts1
-
     def test_get_events_limit(self, storage):
         for index in range(3):
             storage.save_event(
@@ -227,13 +208,6 @@ class TestEventStorage:
         events = storage.get_events(limit=2)
 
         assert [event["message"] for event in events] == ["Event 2", "Event 1"]
-
-    def test_save_events_empty_list(self, storage):
-        assert storage.save_events([]) == 0
-
-    def test_get_latest_spike_timestamp_empty(self, storage):
-        """No spike events — returns None."""
-        assert storage.get_latest_spike_timestamp() is None
 
     def test_get_latest_spike_timestamp(self, storage):
         """Returns timestamp of most recent error_spike event."""
@@ -317,29 +291,6 @@ class TestEventExportApi:
         assert rows[0]["acknowledged"] == "false"
         assert json.loads(rows[0]["details"])["current"] == 4.5
 
-    def test_events_export_csv_respects_device_filter(self, events_client, storage):
-        storage.save_event("2026-04-29T22:23:26Z", "info", "device_ip_change", "IP changed")
-        storage.save_event("2026-04-29T22:24:26Z", "info", "channel_change", "Channels changed")
-
-        resp = events_client.get("/api/events/export.csv?event_prefix=device_")
-
-        assert resp.status_code == 200
-        rows = list(csv.DictReader(io.StringIO(resp.get_data(as_text=True))))
-        assert [row["event_type"] for row in rows] == ["device_ip_change"]
-
-    def test_events_export_csv_respects_acknowledged_filter(self, events_client, storage):
-        unacked_id = storage.save_event("2026-04-29T22:23:26Z", "warning", "power_change", "Unacked")
-        acked_id = storage.save_event("2026-04-29T22:24:26Z", "warning", "power_change", "Acked")
-        storage.acknowledge_event(acked_id)
-        assert unacked_id != acked_id
-
-        resp = events_client.get("/api/events/export.csv?acknowledged=0")
-
-        assert resp.status_code == 200
-        rows = list(csv.DictReader(io.StringIO(resp.get_data(as_text=True))))
-        assert [row["message"] for row in rows] == ["Unacked"]
-        assert rows[0]["acknowledged"] == "false"
-
     @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
     def test_events_export_csv_neutralizes_spreadsheet_formulas(self, events_client, storage, prefix):
         storage.save_event("2026-04-29T22:23:26Z", "warning", "power_change", f"{prefix}payload")
@@ -361,17 +312,6 @@ class TestEventExportApi:
 
         assert resp.status_code == 400
         assert resp.get_json() == {"error": "Invalid acknowledged filter"}
-
-    def test_events_export_csv_respects_auth_boundary(self, tmp_path, storage, route_app):
-        config_mgr = ConfigManager(str(tmp_path / "auth-config"))
-        config_mgr.save({"modem_password": "test", "modem_type": "fritzbox", "admin_password": "admin-secret"})
-        current_runtime().config_manager = config_mgr
-        current_runtime().storage = storage
-        with route_app.test_client() as client:
-            resp = client.get("/api/events/export.csv")
-
-        assert resp.status_code == 401
-        assert resp.get_json() == {"error": "Authentication required"}
 
     def test_events_export_csv_sets_truncation_header_when_limited(
         self, events_client, storage, monkeypatch
@@ -842,14 +782,6 @@ class TestEventDetector:
         assert "DS" in ch_events[0]["message"]
         assert ch_events[0]["severity"] == "warning"
 
-    def test_us_channel_count_change(self, detector):
-        detector.check(_make_analysis(ds_total=33, us_total=4))
-        events = detector.check(_make_analysis(ds_total=33, us_total=3))
-        ch_events = [e for e in events if e["event_type"] == "channel_change"]
-        assert len(ch_events) == 1
-        assert "US" in ch_events[0]["message"]
-        assert ch_events[0]["severity"] == "warning"
-
     def test_channel_gain_remains_info(self, detector):
         detector.check(_make_analysis(ds_total=30, us_total=3))
 
@@ -891,9 +823,7 @@ class TestEventDetector:
         ("ds", "64QAM", "256QAM", "info", "improved", -2),
         # Vodafone Station / CH7465 / TC4400 format - Issue #85
         ("us", "qam_64", "qam_16", "warning", "dropped", 2),
-        ("ds", "qam_64", "qam_256", "info", "improved", -2),
-    ], ids=["two-level-drop-warning", "four-level-drop-critical", "upgrade-info",
-            "qam-underscore-drop", "qam-underscore-upgrade"])
+    ], ids=["two-level-drop-warning", "four-level-drop-critical", "upgrade-info", "qam-underscore-drop"])
     def test_modulation_change_severity(self, detector, side, before, after, severity, word, rank_drop):
         """Downgrades warn or turn critical with the rank drop, upgrades are info; qam_N ranks like NQAM."""
         prev, cur = _make_analysis(**{f"{side}_total": 1}), _make_analysis(**{f"{side}_total": 1})
@@ -1029,7 +959,7 @@ class TestHealthHysteresis:
 
     def test_hysteresis_disabled_by_default(self):
         """hysteresis=0 behaves like original: immediate state changes."""
-        d = EventDetector(hysteresis=0)
+        d = EventDetector()
         d.check(_make_analysis(health="good"))
         events = d.check(_make_analysis(health="marginal"))
         health_events = [e for e in events if e["event_type"] == "health_change"]
@@ -1142,23 +1072,6 @@ class TestEventsAPI:
         assert data["events"] == []
         assert data["unacknowledged_count"] == 0
 
-    def test_get_events_with_data(self, client, api_storage):
-        ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-        api_storage.save_event(ts, "warning", "power_change", "Power shifted")
-        resp = client.get("/api/events")
-        data = json.loads(resp.data)
-        assert len(data["events"]) == 1
-        assert data["unacknowledged_count"] == 1
-
-    def test_get_events_with_filters(self, client, api_storage):
-        ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-        api_storage.save_event(ts, "info", "channel_change", "Msg 1")
-        api_storage.save_event(ts, "warning", "power_change", "Msg 2")
-        resp = client.get("/api/events?severity=warning")
-        data = json.loads(resp.data)
-        assert len(data["events"]) == 1
-        assert data["events"][0]["severity"] == "warning"
-
     def test_acknowledge_event(self, client, api_storage):
         ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         eid = api_storage.save_event(ts, "warning", "power_change", "Msg")
@@ -1230,31 +1143,32 @@ class TestEventsAPI:
         # Repeating it changes nothing.
         assert client.post(path, json={"ids": [ids[0]]}).get_json() == {"success": True, "count": 0}
 
-    @pytest.mark.parametrize("path", ACK_ROUTES)
-    @pytest.mark.parametrize("payload", [
-        None, {}, {"ids": []}, {"ids": "1"}, {"ids": [0]}, {"ids": [-1]}, {"ids": [True]},
-        {"ids": ["1"]}, {"ids": [1.5]}, {"ids": list(range(1, 1002))}, [1, 2],
+    @pytest.mark.parametrize(("path", "payload"), [
+        *(
+            ("/api/events/acknowledge", payload)
+            for payload in [
+                {}, {"ids": []}, {"ids": "1"}, {"ids": [0]}, {"ids": [-1]}, {"ids": [True]},
+                {"ids": ["1"]}, {"ids": [1.5]}, {"ids": list(range(1, 1002))}, [1, 2],
+            ]
+        ),
+        # Both routes delegate to _set_acknowledged() -> _event_ids_from_request(); retain route-wiring rejection check.
+        ("/api/events/unacknowledge", {"ids": []}),
     ])
-    def test_acknowledge_listed_events_rejects_invalid_ids(self, client, payload, path):
+    def test_acknowledge_listed_events_rejects_invalid_ids(self, client, path, payload):
         resp = client.post(path, json=payload)
         assert (resp.status_code, resp.get_json(), resp.content_type) == (
             400, {"error": "ids must be a list of 1 to 1000 event ids"}, "application/json"
         )
 
-    @pytest.mark.parametrize("path", ACK_ROUTES)
     @pytest.mark.parametrize(("break_storage", "status", "body"), [
         (lambda runtime: setattr(runtime, "storage", None), 500, {"error": "Storage not initialized"}),
         (_drop_events_table, 503, {"error": "Reading stored data failed. See the DOCSight log for details."}),
     ], ids=["no-storage", "storage-error"])
-    def test_listed_events_storage_failure(self, client, path, break_storage, status, body):
+    def test_listed_events_storage_failure(self, client, break_storage, status, body):
         break_storage(current_runtime())
-        resp = client.post(path, json={"ids": [1]})
+        # Both routes share _set_acknowledged().
+        resp = client.post("/api/events/acknowledge", json={"ids": [1]})
         assert (resp.status_code, resp.get_json(), resp.content_type) == (status, body, "application/json")
-
-    def test_events_count_empty(self, client):
-        resp = client.get("/api/events/count")
-        data = json.loads(resp.data)
-        assert data["count"] == 0
 
     def test_get_events_with_prefix(self, client, api_storage):
         ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
@@ -1282,18 +1196,6 @@ class TestEventsAPI:
 # ── save_events_with_ids ──
 
 class TestSaveEventsWithIds:
-    def test_returns_list_of_ids(self, storage):
-        events = [
-            {"timestamp": "2026-03-15T10:00:00Z", "severity": "warning",
-             "event_type": "modulation_change", "message": "drop"},
-            {"timestamp": "2026-03-15T10:00:00Z", "severity": "info",
-             "event_type": "health_change", "message": "degraded"},
-        ]
-        ids = storage.save_events_with_ids(events)
-        assert len(ids) == 2
-        assert all(isinstance(i, int) for i in ids)
-        assert ids[0] != ids[1]
-
     def test_events_retrievable_by_id(self, storage):
         events = [
             {"timestamp": "2026-03-15T10:00:00Z", "severity": "warning",

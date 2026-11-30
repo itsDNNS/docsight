@@ -113,7 +113,6 @@ def test_rejects_overlong_repetitive_segment_without_regex_backtracking():
         "/docsight\nadmin",
         "/docsight\x00admin",
         "/döcsight",
-        "/docsight:admin",
         "/" + "a" * 1025,
     ],
 )

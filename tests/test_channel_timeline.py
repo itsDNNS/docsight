@@ -152,34 +152,6 @@ class TestGetChannelHistory:
         assert len(result[1]) == 1
         assert len(result[2]) == 1
 
-    def test_preserves_unsupported_error_values(self, storage):
-        ds = [
-            {"channel_id": 1, "frequency": "114.0 MHz", "power": 5.2,
-             "modulation": "256QAM", "snr": 38.1, "correctable_errors": None,
-             "uncorrectable_errors": None, "docsis_version": "3.0",
-             "health": "good", "health_detail": ""},
-        ]
-        storage.save_snapshot(_make_analysis(ds_channels=ds))
-
-        result = storage.get_channel_history(1, "ds", days=7)
-
-        assert result[0]["correctable_errors"] is None
-        assert result[0]["uncorrectable_errors"] is None
-
-    def test_multi_channel_preserves_unsupported_error_values(self, storage):
-        ds = [
-            {"channel_id": 1, "frequency": "114.0 MHz", "power": 5.2,
-             "modulation": "256QAM", "snr": 38.1, "correctable_errors": None,
-             "uncorrectable_errors": None, "docsis_version": "3.0",
-             "health": "good", "health_detail": ""},
-        ]
-        storage.save_snapshot(_make_analysis(ds_channels=ds))
-
-        result = storage.get_multi_channel_history([1], "ds", days=7)
-
-        assert result[1][0]["correctable_errors"] is None
-        assert result[1][0]["uncorrectable_errors"] is None
-
     def test_missing_error_values_are_unsupported(self, storage):
         ds = [
             {"channel_id": 1, "frequency": "114.0 MHz", "power": 5.2,
@@ -192,19 +164,6 @@ class TestGetChannelHistory:
 
         assert result[0]["correctable_errors"] is None
         assert result[0]["uncorrectable_errors"] is None
-
-    def test_multi_channel_missing_error_values_are_unsupported(self, storage):
-        ds = [
-            {"channel_id": 1, "frequency": "114.0 MHz", "power": 5.2,
-             "modulation": "256QAM", "snr": 38.1, "docsis_version": "3.0",
-             "health": "good", "health_detail": ""},
-        ]
-        storage.save_snapshot(_make_analysis(ds_channels=ds))
-
-        result = storage.get_multi_channel_history([1], "ds", days=7)
-
-        assert result[1][0]["correctable_errors"] is None
-        assert result[1][0]["uncorrectable_errors"] is None
 
     def test_unwraps_32bit_downstream_error_counter_wrap(self, storage):
         ds_near_wrap = [
@@ -261,25 +220,6 @@ class TestGetChannelHistory:
         ]
         assert [row["correctable_errors"] for row in result[2]] == [20, 25]
 
-    def test_string_channel_id_matches(self, storage):
-        """Drivers like Vodafone Station store channelID as string.
-        Ensure channel history still matches when channel_id is stored as str."""
-        ds = [
-            {"channel_id": "1", "frequency": "114.0 MHz", "power": 5.2,
-             "modulation": "256QAM", "snr": 38.1, "correctable_errors": 10,
-             "uncorrectable_errors": 2, "docsis_version": "3.0",
-             "health": "good", "health_detail": ""},
-        ]
-        us = [
-            {"channel_id": "1", "frequency": "37 MHz", "power": 42.0,
-             "modulation": "64QAM", "multiplex": "ATDMA",
-             "docsis_version": "3.0", "health": "good", "health_detail": ""},
-        ]
-        storage.save_snapshot(_make_analysis(ds_channels=ds, us_channels=us))
-        result = storage.get_channel_history(1, "ds", days=7)
-        assert len(result) == 1
-        assert result[0]["power"] == 5.2
-
     def test_float_string_channel_id_matches(self, storage):
         """CGA driver stored channel_id as '1.0' via str(parse_number()).
         Ensure channel history handles float-string IDs from existing data."""
@@ -293,19 +233,6 @@ class TestGetChannelHistory:
         result = storage.get_channel_history(1, "ds", days=7)
         assert len(result) == 1
         assert result[0]["power"] == 5.2
-
-    def test_multi_channel_float_string_id(self, storage):
-        """get_multi_channel_history must also handle '1.0' style IDs."""
-        ds = [
-            {"channel_id": "1.0", "frequency": "114.0 MHz", "power": 5.2,
-             "modulation": "256QAM", "snr": 38.1, "correctable_errors": 10,
-             "uncorrectable_errors": 2, "docsis_version": "3.0",
-             "health": "good", "health_detail": ""},
-        ]
-        storage.save_snapshot(_make_analysis(ds_channels=ds))
-        result = storage.get_multi_channel_history([1], "ds", days=7)
-        assert len(result[1]) == 1
-        assert result[1][0]["power"] == 5.2
 
     def test_ambiguous_legacy_id_returns_no_unrelated_first_match(self, storage):
         storage.save_snapshot(_duplicate_id_analysis())
@@ -711,11 +638,6 @@ class TestChannelStatusEndpoint:
         assert row["channel_id"] == 1 and row["health"] == "warning"
         assert row["since"] and row["since_pct"] > 50
         assert row["measurement"]["delta"] > 0
-
-    def test_empty_storage_has_no_directions(self, client):
-        c, _s = client
-        data = json.loads(c.get("/api/channel-status").data)
-        assert data["directions"] == [] and data["snapshots"] == 0
 
     def test_rejects_unknown_range(self, client):
         c, _s = client

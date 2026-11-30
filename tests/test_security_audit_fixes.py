@@ -14,27 +14,34 @@ from tests.conftest import OPEN_INSTANCE_ENVIRON
 # ── Finding 1: SSRF via registry URL ──
 
 
+def _fetch_untrusted(url):
+    with patch("app.module_download.urllib.request.urlopen") as urlopen:
+        result = fetch_registry(url)
+    urlopen.assert_not_called()
+    return result
+
+
 class TestFetchRegistrySSRF:
     """fetch_registry must reject untrusted URLs."""
 
     def test_rejects_http_url(self):
-        result = fetch_registry("http://evil.com/registry.json")
+        result = _fetch_untrusted("http://evil.com/registry.json")
         assert result == []
 
     def test_rejects_internal_url(self):
-        result = fetch_registry("http://169.254.169.254/latest/meta-data/")
+        result = _fetch_untrusted("http://169.254.169.254/latest/meta-data/")
         assert result == []
 
     def test_rejects_file_url(self):
-        result = fetch_registry("file:///etc/passwd")
+        result = _fetch_untrusted("file:///etc/passwd")
         assert result == []
 
     def test_rejects_localhost(self):
-        result = fetch_registry("http://localhost:8080/registry.json")
+        result = _fetch_untrusted("http://localhost:8080/registry.json")
         assert result == []
 
     def test_rejects_untrusted_https(self):
-        result = fetch_registry("https://evil.com/registry.json")
+        result = _fetch_untrusted("https://evil.com/registry.json")
         assert result == []
 
     @patch("app.module_download.urllib.request.urlopen")

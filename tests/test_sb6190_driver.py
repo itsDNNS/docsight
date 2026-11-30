@@ -281,13 +281,6 @@ class TestDeviceInfo:
 
         assert info == {"manufacturer": "Arris", "model": "SB6190", "sw_version": "9.1.103AA72", **hardware}
 
-    def test_fallback_on_connection_error(self, driver):
-        with patch.object(driver._session, "get", side_effect=requests.ConnectionError()):
-            info = driver.get_device_info()
-            assert info["manufacturer"] == "Arris"
-            assert info["model"] == "SB6190"
-            assert info["sw_version"] == ""
-
     def test_connection_info_empty(self, driver):
         assert driver.get_connection_info() == {}
 

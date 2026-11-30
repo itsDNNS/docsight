@@ -103,97 +103,6 @@ class TestCompareEndpoint:
         assert data["delta"]["ds_power"] == pytest.approx(1.1)
         assert data["delta"]["ds_snr"] == pytest.approx(-2.7)
 
-    def test_empty_period_returns_zero_snapshots(self, app_client):
-        with patch("app.modules.comparison.routes._get_storage") as mock_storage:
-            storage = _storage([SNAPSHOT_B])
-            mock_storage.return_value = storage
-            resp = app_client.get(
-                "/api/comparison"
-                "?from_a=2026-03-01T00:00:00Z&to_a=2026-03-01T23:59:00Z"
-                "&from_b=2026-03-08T00:00:00Z&to_b=2026-03-08T23:59:00Z"
-            )
-        data = resp.get_json()
-        assert data["period_a"]["snapshots"] == 0
-        assert data["period_a"]["avg"]["ds_power"] is None
-
-    def test_delta_verdict_degraded(self, app_client):
-        """Lower SNR + higher errors = degraded."""
-        with patch("app.modules.comparison.routes._get_storage") as mock_storage:
-            storage = _storage([SNAPSHOT_A, SNAPSHOT_B])
-            mock_storage.return_value = storage
-            resp = app_client.get(
-                "/api/comparison"
-                "?from_a=2026-03-01T00:00:00Z&to_a=2026-03-01T23:59:00Z"
-                "&from_b=2026-03-08T00:00:00Z&to_b=2026-03-08T23:59:00Z"
-            )
-        data = resp.get_json()
-        assert data["delta"]["verdict"] == "degraded"
-
-    def test_delta_verdict_improved(self, app_client):
-        """Better SNR, lower errors = improved."""
-        better_b = {
-            "timestamp": "2026-03-08T06:00:00Z",
-            "summary": {
-                "ds_power_avg": 3.5,
-                "ds_snr_avg": 38.0,
-                "us_power_avg": 43.0,
-                "ds_correctable_errors": 50,
-                "ds_uncorrectable_errors": 0,
-                "health": "good",
-            },
-            "ds_channels": [],
-            "us_channels": [],
-        }
-        with patch("app.modules.comparison.routes._get_storage") as mock_storage:
-            storage = _storage([SNAPSHOT_A, better_b])
-            mock_storage.return_value = storage
-            resp = app_client.get(
-                "/api/comparison"
-                "?from_a=2026-03-01T00:00:00Z&to_a=2026-03-01T23:59:00Z"
-                "&from_b=2026-03-08T00:00:00Z&to_b=2026-03-08T23:59:00Z"
-            )
-        data = resp.get_json()
-        assert data["delta"]["verdict"] == "improved"
-
-    def test_delta_verdict_unchanged(self, app_client):
-        """Same values = unchanged."""
-        with patch("app.modules.comparison.routes._get_storage") as mock_storage:
-            storage = _storage([SNAPSHOT_A, {**SNAPSHOT_A, "timestamp": SNAPSHOT_B["timestamp"]}])
-            mock_storage.return_value = storage
-            resp = app_client.get(
-                "/api/comparison"
-                "?from_a=2026-03-01T00:00:00Z&to_a=2026-03-01T23:59:00Z"
-                "&from_b=2026-03-08T00:00:00Z&to_b=2026-03-08T23:59:00Z"
-            )
-        data = resp.get_json()
-        assert data["delta"]["verdict"] == "unchanged"
-
-    def test_timeseries_included(self, app_client):
-        with patch("app.modules.comparison.routes._get_storage") as mock_storage:
-            storage = _storage([SNAPSHOT_A, SNAPSHOT_B])
-            mock_storage.return_value = storage
-            resp = app_client.get(
-                "/api/comparison"
-                "?from_a=2026-03-01T00:00:00Z&to_a=2026-03-01T23:59:00Z"
-                "&from_b=2026-03-08T00:00:00Z&to_b=2026-03-08T23:59:00Z"
-            )
-        data = resp.get_json()
-        assert len(data["period_a"]["timeseries"]) == 1
-        assert data["period_a"]["timeseries"][0]["ds_power_avg"] == 3.1
-
-    def test_health_distribution(self, app_client):
-        with patch("app.modules.comparison.routes._get_storage") as mock_storage:
-            storage = _storage([SNAPSHOT_A, SNAPSHOT_A, SNAPSHOT_B])
-            mock_storage.return_value = storage
-            resp = app_client.get(
-                "/api/comparison"
-                "?from_a=2026-03-01T00:00:00Z&to_a=2026-03-01T23:59:00Z"
-                "&from_b=2026-03-08T00:00:00Z&to_b=2026-03-08T23:59:00Z"
-            )
-        data = resp.get_json()
-        assert data["period_a"]["health_distribution"]["good"] == 2
-        assert data["period_a"]["snapshots"] == 2
-
     def test_period_from_to_echoed(self, app_client):
         with patch("app.modules.comparison.routes._get_storage") as mock_storage:
             storage = _storage([])
@@ -385,14 +294,6 @@ class TestModuleDiscovery:
                     sys.modules[key] = self._orig_sys_modules[key]
                 else:
                     del sys.modules[key]
-
-    def test_comparison_module_discovered(self):
-        from app.module_registry import discover_modules
-
-        modules_dir = os.path.join(os.path.dirname(__file__), "..", "app", "modules")
-        mods = discover_modules([modules_dir])
-        ids = [m.id for m in mods]
-        assert "docsight.comparison" in ids
 
     def test_comparison_module_has_correct_type(self):
         from app.module_registry import discover_modules

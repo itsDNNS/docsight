@@ -85,6 +85,8 @@ TZ=UTC python scripts/e2e_shards.py run --shard 1 --reverse -- -q --tb=short
 TZ=UTC python scripts/e2e_shards.py run --all -- -q --tb=short
 ```
 
+Screenshot tests write their PNGs to `tests/e2e/screenshots/` by default, which CI uploads. For an isolated local run, set `DOCSIGHT_E2E_SCREENSHOT_DIR` to a directory outside the checkout, for example `DOCSIGHT_E2E_SCREENSHOT_DIR=/path/outside/checkout TZ=UTC python scripts/e2e_shards.py run --shard 3 -- -q`.
+
 The original canonical single-process command also remains available for rollback comparison:
 
 ```bash

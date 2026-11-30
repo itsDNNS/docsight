@@ -197,8 +197,42 @@ def _manual_poll(error, make_app, make_config):
     assert app.test_client().post("/api/poll").status_code == 500
 
 
+# Entry points whose driver catches status codes (401/403/500) or ConnectionError separately from RequestException.
+_STATUS_OR_TRANSPORT_BRANCH_DRIVERS = {
+    CM1000Driver, PyurFast3896Driver, SagemcomDriver, SurfboardDriver, VodafoneStationDriver,
+}
+# Entry points whose HTTP 500 takes a retry, wording or re-raise path of its own; elsewhere it shares
+# the RequestException handler with ConnectionError, whose traceback carries the URL more often.
+_OWN_500_PATH = {
+    (CM3000Driver, "login"), (CM3500Driver, "login"), (CM8200Driver, "get_docsis_data"),
+    (HitronCoda4680Driver, "login"), (SercomDM1000Driver, "login"),
+}
+
+
+def _redaction_failures_for(driver_cls, method, reasons):
+    if reasons == PRE_LOGIN_CHECK:
+        return (500,)
+    if driver_cls in _STATUS_OR_TRANSPORT_BRANCH_DRIVERS:
+        base = (401, 500, requests.ConnectionError)
+        if driver_cls in (SagemcomDriver, SurfboardDriver) and method == "get_docsis_data":
+            return base + (requests.ReadTimeout,)
+        return base
+    if driver_cls is CM8200Driver and method == "login":
+        return (500, 504, requests.ConnectionError)
+    if driver_cls in (HitronCoda4680Driver, SercomDM1000Driver) and method == "get_docsis_data":
+        return (401, 500, requests.ConnectionError)
+    if (driver_cls, method) in _OWN_500_PATH:
+        return (500, requests.ConnectionError)
+    return (requests.ConnectionError,)
+
+
 @pytest.mark.parametrize("driver_cls,method,failure,raises", [
-    *[(d, m, f, r is not None) for d, m, reasons in ENTRY_POINTS for f, r in zip(REQUEST_FAILURES, reasons)],
+    *[
+        (d, m, f, r is not None)
+        for d, m, reasons in ENTRY_POINTS
+        for f, r in zip(REQUEST_FAILURES, reasons)
+        if f in _redaction_failures_for(d, m, reasons)
+    ],
     (SurfboardDriver, "login", requests.exceptions.SSLError, True),
 ])
 def test_logged_request_failures_show_no_url_userinfo_or_query(

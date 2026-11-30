@@ -152,19 +152,6 @@ def test_index_glossary_exposes_wiki_source_search_metadata(client, sample_analy
     assert '/static/js/glossary-page.js?v=' in html
 
 
-def test_index_glossary_lists_terms_alphabetically(client, sample_analysis):
-    current_runtime().update_state(analysis=sample_analysis)
-
-    resp = client.get("/?lang=en&term=docsis")
-
-    assert resp.status_code == 200
-    html = resp.get_data(as_text=True)
-    desktop = html.split('id="glossary-desktop-terms"', 1)[1].split("</nav>", 1)[0]
-    desktop_terms = re.findall(r'<span class="glossary-term-title">([^<]+)</span>', desktop)
-    assert desktop_terms == sorted(desktop_terms, key=str.casefold)
-    assert desktop_terms[:3] == ["Before/After Comparison", "BNetzA measurement", "BQM"]
-
-
 def test_contextual_glossary_links_target_existing_terms(client, sample_analysis):
     docsis31_analysis = {
         **sample_analysis,

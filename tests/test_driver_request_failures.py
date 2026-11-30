@@ -121,13 +121,11 @@ ODD = requests.RequestException("odd", response=UNAUTHORIZED)
 # Driver factory, endpoint, response, re-login allowed, re-login error, message, chained cause.
 FETCH_FAILURES = [
     (_hitron, "/p", hitron_http_error(500), True, None, f"{H} fetch /p failed: 500 Client Error", requests.HTTPError),
-    (_hitron, "/p", requests.Timeout("slow"), True, None, f"{H} fetch /p failed: slow", requests.Timeout),
     (_hitron, "/p", ODD, True, None, f"{H} fetch /p failed: odd", requests.RequestException),
     (_hitron, "/p", hitron_http_error(403), True, RuntimeError("no"), f"{H} re-login before fetching /p failed: no",
      RuntimeError),
     (_hitron, "/p", hitron_response({"errCode": "9", "errMsg": "busy"}), True, None, f"{H} /p failed: busy", None),
     (_sercom, "t", sercom_http_error(500), True, None, f"{S} fetch t failed: 500 Client Error", requests.HTTPError),
-    (_sercom, "t", requests.Timeout("slow"), True, None, f"{S} fetch t failed: slow", requests.Timeout),
     (_sercom, "t", ODD, True, None, f"{S} fetch t failed: odd", requests.RequestException),
     (_sercom, "t", sercom_response({}, headers={"Location": "login.html?token=c2VjcmV0"}), False, None,
      f"{S} fetch t redirected to login (Location: login.html)", None),
@@ -143,8 +141,14 @@ FETCH_FAILURES = [
 ]
 
 
-@pytest.mark.parametrize("strict", [True, False])
-@pytest.mark.parametrize("make_driver, endpoint, response, reauth, login_error, message, cause", FETCH_FAILURES)
+# Indices covering every distinct fetch_failed() callsite in HitronCoda4680 (3) and SercomDM1000 (7) for non-strict mode.
+_NON_STRICT_CALLSITE_INDICES = (0, 2, 3, 4, 6, 8, 9, 10, 11, 12)
+
+
+@pytest.mark.parametrize("make_driver, endpoint, response, reauth, login_error, message, cause, strict", [
+    *((*row, True) for row in FETCH_FAILURES),
+    *((*FETCH_FAILURES[i], False) for i in _NON_STRICT_CALLSITE_INDICES),
+])
 def test_fetch_failure_raises_in_strict_mode_and_warns_otherwise(
     make_driver, endpoint, response, reauth, login_error, message, cause, strict, caplog
 ):

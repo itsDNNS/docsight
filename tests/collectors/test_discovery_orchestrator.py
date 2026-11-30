@@ -435,7 +435,8 @@ class TestPollingLoopOrchestrator:
 
     @patch("app.drivers.driver_registry.load_driver")
     def test_orchestrator_skips_disabled_collectors(self, mock_load, mock_runtime, mock_storage):
-        """Speedtest/BQM collectors should be skipped when not configured."""
+        """A disabled collector is neither polled nor collected."""
+        from app.collectors import discover_collectors
         from app.main import polling_loop
 
         mock_driver = self._working_driver(mock_load)
@@ -444,12 +445,13 @@ class TestPollingLoopOrchestrator:
         stop = threading.Event()
         self._stop_when(stop, lambda: mock_driver.get_docsis_data.call_count)
 
-        polling_loop(config_mgr, mock_storage, stop, mock_runtime)
+        disabled = MagicMock(is_enabled=MagicMock(return_value=False))
+        disabled.name = "disabled"
+        with patch("app.main.discover_collectors", side_effect=lambda *a, **k: discover_collectors(*a, **k) + [disabled]):
+            polling_loop(config_mgr, mock_storage, stop, mock_runtime)
 
-        # Core storage should not have speedtest/bqm methods called
-        # (those are now handled by module-internal storage)
-        mock_storage.get_latest_speedtest_id.assert_not_called()
-        mock_storage.save_bqm_graph.assert_not_called()
+        disabled.should_poll.assert_not_called()
+        disabled.collect.assert_not_called()
 
     @patch("app.drivers.driver_registry.load_driver")
     def test_orchestrator_handles_collector_exception(self, mock_load, mock_runtime, mock_storage):

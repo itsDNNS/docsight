@@ -146,9 +146,21 @@ def test_static_js_and_css_requests_include_app_version(page, live_server):
 def test_offline_cached_shell_is_explicitly_read_only(
     page, context, path_prefix_servers, browser_errors
 ):
-    """Offline reload should show cached shell state without pretending live data is current."""
+    """Online the shell records its time; offline, in the page and after a reload from the worker cache, it is read-only."""
+    # Isolated runs report navigator.onLine === false; this page-scoped getter gives the page its online state
+    # only once the test switches it on; the in-page 'online'/'offline' events are dispatched, the reload below is real.
+    page.add_init_script("Object.defineProperty(navigator, 'onLine', {configurable: true, get: () => window.__testOnline === true});")
+    page.clock.set_fixed_time("2026-10-02T12:00:00Z")
+    # At this width the English last-known line wraps only once it carries the timestamp.
+    page.set_viewport_size({"width": 1246, "height": 720})
     _open_authenticated_pwa(page, path_prefix_servers)
     page.evaluate("() => navigator.serviceWorker.ready")
+    banner = page.locator("#offline-status-banner")
+    page.evaluate("() => { window.__testOnline = true; window.dispatchEvent(new Event('online')); }")
+    expect(banner).to_be_hidden()
+    stored = page.evaluate("() => localStorage.getItem('docsight:last-known-dashboard-shell')")
+    assert stored == "2026-10-02T12:00:00.000Z"
+    last_known = "Last-known shell: " + page.evaluate("value => new Date(value).toLocaleString()", stored)
     # The shell's own scripts come from the worker's cache, not from what the browser happens to keep.
     cached_scripts = page.evaluate(
         """async () => {
@@ -160,14 +172,17 @@ def test_offline_cached_shell_is_explicitly_read_only(
     )
     assert any(path.endswith("/static/js/dashboard.js") for path in cached_scripts), cached_scripts
 
+    page.evaluate("() => { window.__testOnline = false; window.dispatchEvent(new Event('offline')); }")
+    expect(page.locator("#offline-last-known")).to_have_text(last_known)
+    # The sticky top bar and toasts sit below the banner, measured with its final text.
+    assert page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--offline-banner-height')") == f"{banner.bounding_box()['height']}px"
     context.set_offline(True)
     try:
         page.reload(wait_until="domcontentloaded")
-        banner = page.locator("#offline-status-banner")
         expect(banner).to_be_visible()
         expect(banner).to_contain_text("Offline")
         expect(banner).to_contain_text("read-only")
-        expect(banner).to_contain_text("last-known")
+        expect(page.locator("#offline-last-known")).to_have_text(last_known)
         assert page.locator("#refresh-btn").is_disabled()
     finally:
         context.set_offline(False)

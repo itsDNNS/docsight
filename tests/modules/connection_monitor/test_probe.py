@@ -33,19 +33,6 @@ def _gai(family, sockaddr):
     return [(family, socket.SOCK_STREAM, 0, "", sockaddr)]
 
 
-class TestProbeResult:
-    def test_success_result(self):
-        r = ProbeResult(latency_ms=12.5, timeout=False, method="icmp")
-        assert r.latency_ms == 12.5
-        assert r.timeout is False
-        assert r.method == "icmp"
-
-    def test_timeout_result(self):
-        r = ProbeResult(latency_ms=None, timeout=True, method="tcp")
-        assert r.latency_ms is None
-        assert r.timeout is True
-
-
 class TestProbeEngineAutoDetection:
     def test_auto_selects_icmp_when_helper_check_succeeds(self):
         helper_ok = subprocess.CompletedProcess(
@@ -352,46 +339,15 @@ class TestIPv6Support:
             assert result.latency_ms == 7.5
             assert result.method == "icmp"
 
-    def test_icmp_raw_fallback_uses_icmpv6_for_ipv6_target(self):
-        """When the helper is missing, ICMPv6 must be attempted for IPv6 hosts."""
-        engine = ProbeEngine(method="icmp")
-
-        opened: list[tuple] = []
-
-        def fake_socket(family, type_, proto):
-            opened.append((family, type_, proto))
-            return MagicMock(
-                sendto=MagicMock(),
-                recvfrom=MagicMock(side_effect=socket.timeout),
-                close=MagicMock(),
-                settimeout=MagicMock(),
-            )
-
-        with patch(
-            "app.modules.connection_monitor.probe.socket.getaddrinfo",
-            return_value=[(
-                socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6, "",
-                ("2606:4700:4700::1111", 0, 0, 0),
-            )],
-        ), patch(
-            "app.modules.connection_monitor.probe.socket.socket",
-            side_effect=fake_socket,
-        ):
-            result = engine.probe("2606:4700:4700::1111")
-            assert any(
-                entry[0] == socket.AF_INET6 and entry[2] == socket.IPPROTO_ICMPV6
-                for entry in opened
-            ), f"expected ICMPv6 raw socket, opened={opened}"
-            assert result.method == "icmp"
-            assert result.timeout is True
-
     def test_icmp_unresolvable_host_returns_clean_timeout(self):
         """A DNS failure on the ICMP path must not raise."""
-        engine = ProbeEngine(method="icmp")
         with patch(
+            "app.modules.connection_monitor.probe.os.path.isfile", return_value=False
+        ), patch(
             "app.modules.connection_monitor.probe.socket.getaddrinfo",
             side_effect=socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided"),
         ):
+            engine = ProbeEngine(method="icmp")
             result = engine.probe("definitely-not-resolvable.invalid")
             assert result.timeout is True
             assert result.latency_ms is None

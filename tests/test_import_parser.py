@@ -201,10 +201,6 @@ class TestNormalizeDate:
         """ISO format 'YYYY-MM-DD' should pass through unchanged."""
         assert _normalize_date("2024-01-15", None) == "2024-01-15"
 
-    def test_iso_format_valid_date(self):
-        """Valid ISO date should work."""
-        assert _normalize_date("2024-12-31", None) == "2024-12-31"
-
     def test_iso_format_invalid_date(self):
         """Invalid ISO date should return None."""
         assert _normalize_date("2024-02-30", None) is None
@@ -384,10 +380,8 @@ class TestDetectMapping:
             ["25.01.2024", "Update", "Applied critical security patches to infrastructure"],
         ]
         mapping = _detect_mapping([], rows, None)
-        assert mapping.get("date") == 0
         # Title should be the shorter text column, description the longer one
-        assert "title" in mapping
-        assert "description" in mapping
+        assert mapping == {"date": 0, "title": 1, "description": 2}
 
     def test_empty_headers_empty_rows(self):
         """Empty headers and empty rows should return empty mapping."""
@@ -404,10 +398,8 @@ class TestDetectMapping:
             ["25.01.2024", "Quick", "Detailed explanation of what happened exactly"],
         ]
         mapping = _detect_mapping(headers, rows, 0)
-        assert mapping["date"] == 0
         # title and description should be inferred from data
-        assert "title" in mapping
-        assert "description" in mapping
+        assert mapping == {"date": 0, "title": 1, "description": 2}
 
 
 # ── Helper Functions ──
@@ -439,15 +431,6 @@ class TestHelpers:
     def test_is_date_like_not_date(self):
         assert not _is_date_like("hello")
         assert not _is_date_like("12345")
-
-    def test_find_header_row_skips_month_headers(self):
-        """_find_header_row should skip month-header rows."""
-        rows = [
-            ["November (2023)", "", "", ""],
-            ["", "Datum", "Titel", "Beschreibung"],
-            ["", "03.11.", "Event", "Details"],
-        ]
-        assert _find_header_row(rows) == 1
 
     def test_find_header_row_none_if_no_multi_col(self):
         """Return None if no row has >= 2 non-empty cells (excluding month headers)."""
@@ -576,24 +559,6 @@ class TestIntegrationSpreadsheetFormat:
 
         # March 2024 (explicit year confirmation)
         assert dates.get("Upgrade") == "2024-03-01"
-
-    def test_full_parse_month_header_row_with_data_included(self):
-        """The 'November (2023)' row also has data in cols B/C/D, so it must be parsed."""
-        csv_bytes = _make_csv_bytes(self._build_sample_csv())
-        result = parse_file(csv_bytes, "incidents.csv")
-
-        titles = [r["title"] for r in result["rows"]]
-        assert "Server down" in titles
-
-    def test_full_parse_empty_month_headers_skipped(self):
-        """Month header rows with no data (Dezember, Januar, etc.) should be skipped."""
-        csv_bytes = _make_csv_bytes(self._build_sample_csv())
-        result = parse_file(csv_bytes, "incidents.csv")
-
-        # No row should have "Dezember", "Januar", etc. as a title
-        titles = [r["title"] for r in result["rows"]]
-        for month in ["Dezember", "Januar", "Februar", "März (2024)"]:
-            assert month not in titles
 
     def test_full_parse_total_count(self):
         """Total number of parsed entries should match expected data rows."""

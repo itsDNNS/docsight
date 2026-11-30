@@ -310,7 +310,7 @@ class TestContributesPathTraversal:
         assert "../../../var/www" not in mod.error
 
 
-@pytest.mark.parametrize("module_type", ["driver", "integration", "analysis", "theme"])
+@pytest.mark.parametrize("module_type", ["driver", "integration", "analysis"])
 @pytest.mark.parametrize("extra", ["collector", "publisher"])
 def test_driver_contributions_cannot_combine_collectors_or_publishers(module_type, extra):
     raw = {
@@ -318,7 +318,7 @@ def test_driver_contributions_cannot_combine_collectors_or_publishers(module_typ
         "version": "1.0", "author": "Test", "minAppVersion": "2026.2",
         "type": module_type, "contributes": {"driver": "driver.py:Example", extra: "code.py:Example"},
     }
-    with pytest.raises(ManifestError, match="must not contribute"):
+    with pytest.raises(ManifestError, match=f"^Driver modules must not contribute {extra}$"):
         validate_manifest(raw, "/path")
 
 

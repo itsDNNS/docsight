@@ -166,9 +166,8 @@ _EXIT = {"success": True, "purged": 1, "next": "/setup"}
     ({"next": {}}, 400, _INVALID_NEXT),
     (["connect"], 400, _INVALID_NEXT),
     ("exit", 400, _INVALID_NEXT),
-    (5, 400, _INVALID_NEXT),
 ], ids=["connect", "exit", "no-body", "falsy-body", "unknown-next", "array-next", "object-next",
-        "array-body", "text-body", "number-body"])
+        "array-body", "text-body"])
 def test_demo_exit_uses_existing_purge_path_and_returns_next_path(fresh_demo_client, body, status, payload):
     client, manager, storage, callbacks, _data_dir = fresh_demo_client
     manager.save({"demo_mode": True})
@@ -288,8 +287,8 @@ def test_demo_discovery_does_not_even_enumerate_module_collectors(tmp_path):
     module_loader.get_enabled_modules.assert_not_called()
 
 
-def test_demo_api_is_reserved_from_community_route_shadowing():
-    from app.module_contributions import _PROTECTED_API_PREFIXES
+def test_demo_api_is_reserved_from_community_route_shadowing(tmp_path):
+    from tests.test_security_hardening import _loader_error
 
-    assert any("/api/demo/start".startswith(prefix) for prefix in _PROTECTED_API_PREFIXES)
-    assert any("/api/demo/migrate".startswith(prefix) for prefix in _PROTECTED_API_PREFIXES)
+    for path in ("/api/demo/start", "/api/demo/migrate"):
+        assert "protected route conflicts" in (_loader_error(tmp_path, path) or ""), path

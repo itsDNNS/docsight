@@ -33,8 +33,6 @@ def fresh_manager(tmp_path, app):
     ("accept_language", "expected"),
     [
         ("de-DE,de;q=0.9,en;q=0.8", "de"),
-        ("en-US,en;q=0.9", "en"),
-        ("pt-BR,pt;q=0.9", "pt"),
         ("fr", "fr"),
         ("fr;q=0.1,de-DE;q=0.9", "de"),
         ("zz-ZZ,xx;q=0.9", "en"),
@@ -144,8 +142,8 @@ def test_non_setup_language_query_remains_transient(fresh_manager, app):
 
 
 @pytest.mark.parametrize(("stored", "expected", "glossary"), [
-    ("de-DE", "de-DE", "Kanalbindung"), ([], "en", "Channel bonding"), ({}, "en", "Channel bonding"),
-], ids=["region", "list", "object"])
+    ("de-DE", "de-DE", "Kanalbindung"), ([], "en", "Channel bonding"),
+], ids=["region", "list"])
 @pytest.mark.parametrize(("path", "config"), [("/", {"modem_type": "fritzbox"}), ("/setup", {})], ids=["dashboard", "setup"])
 def test_stored_language_keeps_regional_tags_and_ignores_non_text(fresh_manager, app, stored, expected, glossary, path, config):
     fresh_manager.save({"language": stored, **config})

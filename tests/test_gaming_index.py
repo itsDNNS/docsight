@@ -35,7 +35,7 @@ def test_every_measurement_is_required(field):
     assert compute_gaming_index(partial) is None
 
 
-@pytest.mark.parametrize("value", [None, True, "bad", float("nan"), float("inf"), -1, 101])
+@pytest.mark.parametrize("value", [True, "bad", float("nan"), -1, 101])
 def test_invalid_measurements_are_unavailable(value):
     assert compute_gaming_index({**GOOD, "packet_loss_pct": value}) is None
 

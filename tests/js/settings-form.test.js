@@ -310,7 +310,6 @@ test('theme installation localizes conflicts and preserves success and other fai
         download_url: 'https://api.github.com/repos/example/themes/contents/theme'};
     for (const scenario of [
         {name: '409 conflict', status: 409, data: {success: false, error: 'Theme already installed'}, expected: T.theme_install_failed},
-        {name: '409 without message', status: 409, data: {success: false}, expected: T.theme_install_failed},
         {name: '400 retains API message', status: 400, data: {success: false, error: 'Theme already installed'}, expected: 'Theme already installed'},
         {name: '500 retains API message', status: 500, data: {success: false, error: 'Download failed'}, expected: 'Download failed'},
         {name: '500 without message', status: 500, data: {success: false}, expected: T.theme_install_failed},

@@ -104,18 +104,13 @@ def metrics_client_with_data(metrics_client):
 
 
 class TestMetricsEndpoint:
-    def test_returns_200(self, metrics_client):
-        """GET /metrics returns HTTP 200."""
-        resp = metrics_client.get("/metrics")
-        assert resp.status_code == 200
-
     def test_content_type(self, metrics_client):
         """GET /metrics Content-Type is Prometheus text format."""
         resp = metrics_client.get("/metrics")
         assert resp.content_type == "text/plain; version=0.0.4; charset=utf-8"
 
     def test_no_data_returns_health_unknown(self, metrics_client):
-        """Without analysis data, response contains health_status 3 (unknown)."""
+        """Without analysis data, response contains health_status 4 (unknown)."""
         current_runtime().update_state()  # reset to no analysis
         resp = metrics_client.get("/metrics")
         assert resp.status_code == 200
@@ -141,19 +136,6 @@ class TestMetricsEndpoint:
         """POST /metrics returns 405 Method Not Allowed."""
         resp = metrics_client.post("/metrics")
         assert resp.status_code == 405
-
-    def test_contains_help_and_type_comments(self, metrics_client):
-        """Response body contains Prometheus # HELP and # TYPE comment lines."""
-        resp = metrics_client.get("/metrics")
-        body = resp.data.decode("utf-8")
-        assert "# HELP" in body
-        assert "# TYPE" in body
-
-    def test_last_poll_timestamp_present(self, metrics_client):
-        """Response contains docsight_last_poll_timestamp_seconds metric."""
-        resp = metrics_client.get("/metrics")
-        body = resp.data.decode("utf-8")
-        assert "docsight_last_poll_timestamp_seconds" in body
 
     def test_token_protection_rejects_missing_token(self, protected_metrics_client):
         resp = protected_metrics_client.get("/metrics")

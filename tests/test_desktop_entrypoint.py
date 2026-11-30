@@ -1508,6 +1508,7 @@ def test_browser_smoke_injection_reaches_recovery_without_browser(
         thread=SimpleNamespace(join=lambda: None),
         stopped=threading.Event(),
     )
+    browser_calls = []
     monkeypatch.setattr(desktop, "select_port", lambda env: 8765)
     monkeypatch.setattr(desktop, "_start_app_thread", lambda *_args, **_kwargs: handle)
     monkeypatch.setattr(
@@ -1515,11 +1516,8 @@ def test_browser_smoke_injection_reaches_recovery_without_browser(
         "_wait_for_ready",
         lambda app_handle, **_kwargs: desktop.WaitOutcome.READY,
     )
-    monkeypatch.setattr(
-        desktop,
-        "open_browser",
-        lambda *_args: pytest.fail("browser injection must not invoke a browser"),
-    )
+    # Record instead of pytest.fail: the launcher's except BaseException would swallow a failure raised here.
+    monkeypatch.setattr(desktop, "open_browser", lambda *args: browser_calls.append(args) or False)
 
     desktop.StartupRunner(
         controller,
@@ -1535,6 +1533,7 @@ def test_browser_smoke_injection_reaches_recovery_without_browser(
     assert controller.state.recovery is desktop.RecoveryCode.BROWSER_FAILED
     assert controller.state.ready is True
     assert controller.state.url == "http://127.0.0.1:8765/"
+    assert browser_calls == []
 
 
 def test_no_port_smoke_injection_clears_url_before_port_selection(

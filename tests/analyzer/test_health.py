@@ -190,7 +190,7 @@ class TestHealthCritical:
         )
         result = analyze(data)
         assert "uncorr_errors_high" in result["summary"]["health_issues"]
-        assert result["summary"]["health"] in ("tolerated", "marginal", "critical")
+        assert result["summary"]["health"] == "tolerated"
 
     def test_uncorrectable_percent_requires_both_error_counter_types(self):
         """Partial counter support must not be scored as 100% uncorrectable."""

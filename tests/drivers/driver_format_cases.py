@@ -177,7 +177,8 @@ def _vodafone_cga(payload: Any) -> Any:
 def _vodafone_tg(html: str) -> Any:
     driver = VodafoneStationDriver("http://modem.invalid", "admin", "password")
     driver._variant, driver._tg_nonce = driver.VARIANT_TG, "captured-boundary"
-    return _poll(driver, "_tg_docsis_request", return_value=_Response(text=html))
+    with patch.object(driver._session, "post", return_value=_Response()):
+        return _poll(driver, "_tg_docsis_request", return_value=_Response(text=html))
 
 
 def _ch7465(ds_xml: str, us_xml: str) -> Any:

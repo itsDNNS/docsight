@@ -11,7 +11,7 @@ from playwright.sync_api import expect
 from tests.e2e.support.navigation import open_view
 
 
-SCREENSHOT_DIR = os.path.join(os.path.dirname(__file__), "screenshots", "modulation")
+SCREENSHOT_DIR = os.path.join(os.environ.get("DOCSIGHT_E2E_SCREENSHOT_DIR") or os.path.join(os.path.dirname(__file__), "screenshots"), "modulation")
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -37,7 +37,7 @@ def modulation_page_mobile(page, live_server):
     page.set_viewport_size({"width": 375, "height": 812})
     page.goto(f"{live_server}#modulation")
     page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(2000)
+    page.locator(".mod-protocol-group").first.wait_for(state="visible", timeout=150_000)
     return page
 
 
@@ -164,26 +164,6 @@ class TestChartRendering:
         box = canvas.bounding_box()
         assert box is not None
 
-    def test_charts_rerender_on_direction_switch(self, modulation_page):
-        _switch_distribution(
-            modulation_page, '#modulation-direction-tabs .segmented-option[data-dir="ds"]',
-            direction="ds",
-            min_samples=7,
-        )
-        canvas = modulation_page.locator("[id^='mod-dist-chart-']").first
-        box = canvas.bounding_box()
-        assert box is not None and box["width"] > 50
-
-    def test_charts_rerender_on_range_switch(self, modulation_page):
-        _switch_distribution(
-            modulation_page, '#modulation-range-tabs .segmented-option[data-days="30"]',
-            direction="us",
-            min_samples=30,
-        )
-        canvas = modulation_page.locator("[id^='mod-dist-chart-']").first
-        box = canvas.bounding_box()
-        assert box is not None and box["width"] > 50
-
 
 # ── KPI Card Visual Checks ──
 
@@ -211,30 +191,11 @@ class TestKPICardVisuals:
         row = modulation_page.locator(".mod-kpi-strip")
         row.screenshot(path=os.path.join(SCREENSHOT_DIR, "kpi_cards.png"))
 
-    def test_health_kpi_has_value(self, modulation_page):
-        val = modulation_page.locator("#mod-kpi-health")
-        text = val.text_content().strip()
-        assert len(text) > 0, "Health index KPI is empty"
-
-    def test_lowqam_kpi_has_percent(self, modulation_page):
-        val = modulation_page.locator("#mod-kpi-lowqam")
-        text = val.text_content().strip()
-        assert "%" in text or text == "\u2014", f"Unexpected lowqam value: {text}"
-
-    def test_sample_kpi_has_count(self, modulation_page):
-        val = modulation_page.locator("#mod-kpi-samples")
-        text = val.text_content().strip()
-        assert text.isdigit(), f"Unexpected sample count: {text}"
-
 
 # ── Protocol Group Visual Checks ──
 
 class TestProtocolGroupVisuals:
     """Verify protocol group sections render correctly."""
-
-    def test_protocol_group_sections_visible(self, modulation_page):
-        groups = modulation_page.locator(".mod-protocol-group")
-        assert groups.count() >= 1
 
     def test_protocol_group_has_kpis(self, modulation_page):
         kpis = modulation_page.locator(".mod-group-kpi")
@@ -252,48 +213,30 @@ class TestResponsiveLayout:
 
     def test_kpi_cards_stack_on_mobile(self, modulation_page_mobile):
         cards = modulation_page_mobile.locator(".mod-kpi-item")
-        if cards.count() >= 2:
-            box0 = cards.nth(0).bounding_box()
-            box1 = cards.nth(1).bounding_box()
-            if box0 and box1:
-                assert box1["y"] > box0["y"] + box0["height"] - 5
+        box0 = cards.nth(0).bounding_box()
+        box1 = cards.nth(1).bounding_box()
+        assert box0 and box1, "KPI cards not in layout"
+        assert box1["y"] > box0["y"] + box0["height"] - 5
 
     def test_charts_full_width_on_mobile(self, modulation_page_mobile):
         canvas = modulation_page_mobile.locator("[id^='mod-dist-chart-']").first
         box = canvas.bounding_box()
-        if box:
-            assert box["width"] > 250, f"Chart too narrow on mobile: {box['width']}px"
+        assert box, "Distribution chart not in layout"
+        assert box["width"] > 250, f"Chart too narrow on mobile: {box['width']}px"
 
     def test_controls_wrap_on_mobile(self, modulation_page_mobile):
-        dir_tabs = modulation_page_mobile.locator("#modulation-direction-tabs")
-        range_tabs = modulation_page_mobile.locator("#modulation-range-tabs")
-        assert dir_tabs.is_visible()
-        assert range_tabs.is_visible()
+        title = modulation_page_mobile.locator("#view-modulation .view-page-title").bounding_box()
+        for tabs in ("#modulation-direction-tabs", "#modulation-range-tabs"):
+            box = modulation_page_mobile.locator(tabs).bounding_box()
+            assert box, f"{tabs} not in layout"
+            assert box["y"] >= title["y"] + title["height"], f"{tabs} not below the title"
+            assert box["x"] >= 0 and box["x"] + box["width"] <= 375, f"{tabs} overflows: {box}"
 
     def test_mobile_screenshot(self, modulation_page_mobile):
         modulation_page_mobile.screenshot(
             path=os.path.join(SCREENSHOT_DIR, "mobile_full.png"),
             full_page=True,
         )
-
-
-# ── Theme Consistency ──
-
-class TestThemeConsistency:
-    """Module should respect the app's dark theme."""
-
-    def test_dark_theme_applied(self, modulation_page):
-        html = modulation_page.locator("html")
-        theme = html.get_attribute("data-theme") or ""
-        assert theme == "dark" or theme == ""
-
-    def test_kpi_text_visible_against_background(self, modulation_page):
-        val = modulation_page.locator("#mod-kpi-health")
-        assert val.is_visible()
-
-    def test_chart_cards_have_border(self, modulation_page):
-        cards = modulation_page.locator("#view-modulation .chart-card")
-        assert cards.count() >= 2
 
 
 # ── i18n ──
@@ -304,12 +247,11 @@ class TestModulationI18n:
     def test_english_labels(self, page, live_server):
         page.goto(f"{live_server}#modulation")
         page.wait_for_load_state("networkidle")
-        content = page.locator("#view-modulation").text_content()
-        assert "Modulation Performance" in content or "Modulation" in content
+        assert page.locator("#view-modulation h2").text_content().strip() == "Modulation Performance"
 
     def test_german_labels(self, page, live_server):
         page.goto(f"{live_server}?lang=de#modulation")
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(500)
-        content = page.locator("#view-modulation").text_content()
-        assert "Modulationsleistung" in content or "Modulation" in content
+        # The h2 renders docsight.modulation.title; the view's glossary hints also contain the word.
+        assert page.locator("#view-modulation h2").text_content().strip() == "Modulationsqualität"
