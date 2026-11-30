@@ -97,6 +97,30 @@ class TestTargetsAPI:
         )
         assert resp.status_code == 200
 
+    def test_target_ports_are_stored_on_create_and_update(self, client):
+        c, storage = client
+        tid = c.post("/api/connection-monitor/targets", json={"label": "Web", "tcp_port": 80}).get_json()["id"]
+        assert c.put(f"/api/connection-monitor/targets/{tid}", json={"tcp_port": 8443}).status_code == 200
+        assert storage.get_target(tid)["tcp_port"] == 8443
+
+    @pytest.mark.parametrize("port", [0, 65536, "80", True, 1.5, None])
+    def test_target_port_must_be_a_whole_number_from_1_to_65535(self, client, port):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+
+        created = c.post("/api/connection-monitor/targets", json={"label": "New", "tcp_port": port})
+        updated = c.put(f"/api/connection-monitor/targets/{tid}", json={"tcp_port": port})
+
+        assert (created.status_code, updated.status_code) == (400, 400)
+        assert [target["tcp_port"] for target in storage.get_targets()] == [443]
+
+    def test_target_requests_need_a_json_object(self, client):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+
+        assert c.post("/api/connection-monitor/targets", json=[1]).status_code == 400
+        assert c.put(f"/api/connection-monitor/targets/{tid}", json=[1]).status_code == 400
+
     def test_delete_target(self, client):
         c, storage = client
         storage.create_target("Test", "1.1.1.1")

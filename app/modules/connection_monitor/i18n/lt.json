@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Tik ICMP",
   "cm_probe_tcp": "Tik TCP",
   "cm_tcp_port": "TCP prievadas",
-  "cm_tcp_port_hint": "TCP tikrinimams naudojamas prievadas. Numatytasis: 443.",
   "cm_retention": "Saugoti matavimus (dienų)",
   "cm_retention_hint": "0 = saugoti viską. Kitu atveju senesni matavimai ištrinami.",
   "cm_outage_threshold": "Trikdžio slenkstis",

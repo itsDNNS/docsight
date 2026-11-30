@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Nur ICMP",
   "cm_probe_tcp": "Nur TCP",
   "cm_tcp_port": "TCP-Port",
-  "cm_tcp_port_hint": "Port für TCP-Prüfungen. Standard: 443.",
   "cm_retention": "Messwerte behalten (Tage)",
   "cm_retention_hint": "0 = alle Daten behalten. Sonst werden ältere Messwerte nach so vielen Tagen gelöscht.",
   "cm_outage_threshold": "Ausfallschwelle",

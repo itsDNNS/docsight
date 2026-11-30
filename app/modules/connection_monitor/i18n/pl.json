@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Tylko ICMP",
   "cm_probe_tcp": "Tylko TCP",
   "cm_tcp_port": "Port TCP",
-  "cm_tcp_port_hint": "Port używany do sprawdzeń TCP. Domyślnie: 443.",
   "cm_retention": "Przechowuj pomiary (dni)",
   "cm_retention_hint": "0 = przechowuj wszystko. W przeciwnym razie starsze pomiary są usuwane.",
   "cm_outage_threshold": "Próg przerwy",

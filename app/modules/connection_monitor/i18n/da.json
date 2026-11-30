@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Kun ICMP",
   "cm_probe_tcp": "Kun TCP",
   "cm_tcp_port": "TCP-port",
-  "cm_tcp_port_hint": "Port til TCP-test. Standard: 443.",
   "cm_retention": "Gem målinger (dage)",
   "cm_retention_hint": "0 = gem alt. Ellers slettes målinger, der er ældre end dette antal dage.",
   "cm_outage_threshold": "Grænse for afbrydelse",

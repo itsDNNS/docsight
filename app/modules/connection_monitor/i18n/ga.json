@@ -11,7 +11,6 @@
   "cm_probe_icmp": "ICMP amháin",
   "cm_probe_tcp": "TCP amháin",
   "cm_tcp_port": "Port TCP",
-  "cm_tcp_port_hint": "Port do thástálacha TCP. Réamhshocrú: 443.",
   "cm_retention": "Coinnigh tomhais (laethanta)",
   "cm_retention_hint": "0 = coinnigh gach rud. Seachas sin scriostar tomhais níos sine.",
   "cm_outage_threshold": "Tairseach bhriste",

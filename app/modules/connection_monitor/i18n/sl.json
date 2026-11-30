@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Samo ICMP",
   "cm_probe_tcp": "Samo TCP",
   "cm_tcp_port": "Vrata TCP",
-  "cm_tcp_port_hint": "Vrata za preizkuse TCP. Privzeto: 443.",
   "cm_retention": "Ohrani meritve (dni)",
   "cm_retention_hint": "0 = ohrani vse. Sicer se starejše meritve izbrišejo.",
   "cm_outage_threshold": "Prag izpada",

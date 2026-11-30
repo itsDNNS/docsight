@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Samo ICMP",
   "cm_probe_tcp": "Samo TCP",
   "cm_tcp_port": "TCP priključak",
-  "cm_tcp_port_hint": "Priključak za TCP provjere. Zadano: 443.",
   "cm_retention": "Čuvaj mjerenja (dana)",
   "cm_retention_hint": "0 = čuvaj sve. Inače se starija mjerenja brišu.",
   "cm_outage_threshold": "Prag prekida",

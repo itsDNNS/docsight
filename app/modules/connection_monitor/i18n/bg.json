@@ -11,7 +11,6 @@
   "cm_probe_icmp": "Само ICMP",
   "cm_probe_tcp": "Само TCP",
   "cm_tcp_port": "TCP порт",
-  "cm_tcp_port_hint": "Порт за TCP проверките. По подразбиране: 443.",
   "cm_retention": "Пази измерванията (дни)",
   "cm_retention_hint": "0 = пази всичко. Иначе по-старите измервания се изтриват.",
   "cm_outage_threshold": "Праг за прекъсване",

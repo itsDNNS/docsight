@@ -22,7 +22,6 @@ def mock_deps(tmp_path):
         "connection_monitor_enabled": True,
         "connection_monitor_poll_interval_ms": 5000,
         "connection_monitor_probe_method": "tcp",
-        "connection_monitor_tcp_port": 443,
         "connection_monitor_retention_days": 0,
         "connection_monitor_outage_threshold": 5,
         "connection_monitor_loss_warning_pct": 2.0,
@@ -95,6 +94,22 @@ class TestCollect:
             result = collector.collect()
             assert result.success is True
 
+    def test_each_target_is_probed_on_its_own_port(self, mock_deps):
+        config_mgr, storage, web = mock_deps
+        with patch("app.modules.connection_monitor.collector.ProbeEngine") as MockEngine:
+            probe = MockEngine.return_value.probe
+            probe.return_value = ProbeResult(latency_ms=1.0, timeout=False, method="tcp")
+            collector = ConnectionMonitorCollector(config_mgr=config_mgr, storage=storage, web=web)
+            collector._cm_storage = MagicMock()
+            collector._cm_storage.get_targets.return_value = [
+                {"id": 1, "host": "192.0.2.1", "enabled": True,
+                 "poll_interval_ms": 5000, "probe_method": "tcp", "tcp_port": 8443},
+            ]
+            collector._cm_storage.get_summary.return_value = {"sample_count": 1, "packet_loss_pct": 0.0}
+            collector._last_probe = {}
+            collector.collect()
+        probe.assert_called_once_with("192.0.2.1", 8443)
+
     def test_skips_targets_not_due(self, mock_deps):
         config_mgr, storage, web = mock_deps
         with patch("app.modules.connection_monitor.collector.ProbeEngine") as MockEngine:
@@ -121,7 +136,6 @@ class TestCleanupCycle:
             "connection_monitor_enabled": True,
             "connection_monitor_poll_interval_ms": 5000,
             "connection_monitor_probe_method": "tcp",
-            "connection_monitor_tcp_port": 443,
             "connection_monitor_retention_days": "7",
             "timezone": "Europe/Berlin",
             "connection_monitor_outage_threshold": 5,
@@ -166,7 +180,6 @@ def _config(interval_ms):
         "connection_monitor_enabled": True,
         "connection_monitor_poll_interval_ms": interval_ms,
         "connection_monitor_probe_method": "tcp",
-        "connection_monitor_tcp_port": 443,
         "connection_monitor_retention_days": 0,
         "connection_monitor_outage_threshold": 5,
         "connection_monitor_loss_warning_pct": 2.0,

@@ -39,11 +39,6 @@
                 <span class="form-hint">{{ t['docsight.connection_monitor.cm_probe_method_hint'] }}</span>
             </div>
             <div class="form-field">
-                <label class="form-label" for="connection_monitor_tcp_port">{{ t['docsight.connection_monitor.cm_tcp_port'] }}</label>
-                <input class="form-input" type="number" id="connection_monitor_tcp_port" name="connection_monitor_tcp_port" value="{{ config.connection_monitor_tcp_port or 443 }}" min="1" max="65535">
-                <span class="form-hint">{{ t['docsight.connection_monitor.cm_tcp_port_hint'] }}</span>
-            </div>
-            <div class="form-field">
                 <label class="form-label" for="connection_monitor_outage_threshold">{{ t['docsight.connection_monitor.cm_outage_threshold'] }}</label>
                 <input class="form-input" type="number" id="connection_monitor_outage_threshold" name="connection_monitor_outage_threshold" value="{{ config.connection_monitor_outage_threshold or 5 }}" min="1">
                 <span class="form-hint">{{ t['docsight.connection_monitor.cm_outage_threshold_hint'] }}</span>
@@ -74,6 +69,7 @@
 <script type="application/json" id="docsight-connection-monitor-settings-bootstrap">{{ {
     'label': t['docsight.connection_monitor.cm_target_label'],
     'host': t['docsight.connection_monitor.cm_target_host'],
+    'port': t['docsight.connection_monitor.cm_tcp_port'],
     'remove': t['docsight.connection_monitor.cm_remove']
 }|tojson }}</script>
 <script defer src="{{ module_static_url('docsight.connection_monitor', 'js/connection-monitor-settings.js', v=version) }}"></script>
