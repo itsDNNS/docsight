@@ -1576,6 +1576,11 @@
         </div>
     </div>
 
+    {% elif gaming_missing %}
+    {% set _missing = namespace(names=[]) %}
+    {% for key in gaming_missing %}{% set _missing.names = _missing.names + [t['gaming_comp_' ~ key]] %}{% endfor %}
+    {{ empty_state('gaming-incomplete-speedtest', 'gamepad-2', t.gaming_incomplete_title,
+                   t.gaming_incomplete_detail.replace('{metrics}', _missing.names|join(', ')), glossary='gaming_index') }}
     {% else %}
     {{ empty_state('gaming-no-speedtest', 'gamepad-2', t.gaming_speedtest_title, t.gaming_no_speedtest_detail,
                    action_label=t.gaming_speedtest_action, action_href=url_for('settings', _anchor='mod-docsight_speedtest'),

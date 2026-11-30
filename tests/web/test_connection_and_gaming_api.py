@@ -1,5 +1,7 @@
 """Tests for connection and gaming score endpoints."""
 
+import pytest
+
 from app.runtime import current_runtime
 
 
@@ -94,6 +96,22 @@ class TestGamingScoreEndpoint:
         assert response.status_code == 200
         soup = BeautifulSoup(response.data, "html.parser")
         assert soup.select_one("#view-gaming .gaming-grade-big") is None
+
+    @pytest.mark.parametrize("speedtest,shown,hidden,text", [
+        # Speedtest Tracker runs but its latest result lacks values: name them, offer no setup.
+        ({"ping_ms": 15, "jitter_ms": None, "packet_loss_pct": None}, "#gaming-incomplete-speedtest", "#gaming-no-speedtest",
+         "Missing values in the latest Speedtest result: Jitter, Packet Loss."),
+        (None, "#gaming-no-speedtest", "#gaming-incomplete-speedtest", "Set up Speedtest Tracker"),
+    ])
+    def test_gaming_view_tells_missing_values_from_a_missing_speedtest(self, client, sample_analysis, speedtest, shown, hidden, text):
+        from bs4 import BeautifulSoup
+
+        current_runtime().update_state(analysis=sample_analysis, speedtest_latest=speedtest)
+        soup = BeautifulSoup(client.get("/?lang=en").data, "html.parser")
+
+        assert soup.select_one(f"#view-gaming {hidden}") is None
+        assert text in soup.select_one(f"#view-gaming {shown}").get_text(" ", strip=True)
+        assert (soup.select_one(f"#view-gaming {shown} .view-empty-action") is None) is bool(speedtest)
 
     def test_enabled_flag_reflects_config(self, config_mgr, sample_analysis, make_app):
         config_mgr.save({"gaming_quality_enabled": True})

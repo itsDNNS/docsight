@@ -1061,6 +1061,8 @@
   "event_empty_action": "Skonfiguruj powiadomienia",
   "gaming_speedtest_title": "Brak danych speedtest",
   "gaming_speedtest_action": "Skonfiguruj Speedtest Tracker",
+  "gaming_incomplete_title": "Ostatni speedtest jest niekompletny",
+  "gaming_incomplete_detail": "Brakujące wartości w ostatnim wyniku speedtestu: {metrics}. Ocena wymaga wszystkich trzech pomiarów z tego samego wyniku, a niektóre serwery nie podają wszystkich wartości.",
   "bnetz_empty_text": "Prześlij raport PDF lub CSV z pomiaru breitbandmessung.de, aby porównać go z prędkością z umowy.",
   "seg_empty_action": "Otwórz ustawienia rozszerzeń",
   "setup_connection_question": "Jaki masz rodzaj łącza internetowego?",

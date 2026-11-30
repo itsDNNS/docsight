@@ -63,27 +63,46 @@ def _grade(score):
     return "F"
 
 
+_COMPONENTS = (
+    ("latency", "ping_ms", "ms", _score_latency),
+    ("jitter", "jitter_ms", "ms", _score_jitter),
+    ("packet_loss", "packet_loss_pct", "%", _score_packet_loss),
+)
+
+
+def _measured(speedtest: dict, name: str, field: str) -> float | None:
+    """The component's value, or None when it is missing or not a plausible measurement."""
+    value = speedtest.get(field)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not isfinite(value) or value < 0 or (name == "packet_loss" and value > 100):
+        return None
+    return value
+
+
+def _values(speedtest: dict | None) -> dict[str, float | None]:
+    return {name: _measured(speedtest, name, field) for name, field, _, _ in _COMPONENTS} if speedtest else {}
+
+
+def missing_gaming_measurements(speedtest: dict | None) -> list[str]:
+    """Names of the components a Speedtest result lacks; empty when there is no result at all."""
+    return [name for name, value in _values(speedtest).items() if value is None]
+
+
 def compute_gaming_index(speedtest: dict | None) -> GamingIndex | None:
     """Score complete measured latency data; missing values never imply zero."""
-    if not speedtest:
+    values = _values(speedtest)
+    if not values or None in values.values():
         return None
 
-    components = {}
-    for name, field, unit, scorer in (
-        ("latency", "ping_ms", "ms", _score_latency),
-        ("jitter", "jitter_ms", "ms", _score_jitter),
-        ("packet_loss", "packet_loss_pct", "%", _score_packet_loss),
-    ):
-        value = speedtest.get(field)
-        if value is None or isinstance(value, bool):
-            return None
-        try:
-            value = float(value)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        if not isfinite(value) or value < 0 or (name == "packet_loss" and value > 100):
-            return None
-        components[name] = {"score": scorer(value), "value": value, "unit": unit}
+    components = {
+        name: {"score": scorer(values[name]), "value": values[name], "unit": unit}
+        for name, _, unit, scorer in _COMPONENTS
+    }
 
     # Good latency cannot compensate for packet loss or unstable response times.
     score = min(component["score"] for component in components.values())

@@ -1061,6 +1061,8 @@
   "event_empty_action": "Seadista teavitused",
   "gaming_speedtest_title": "Speedtesti andmed puuduvad",
   "gaming_speedtest_action": "Seadista Speedtest Tracker",
+  "gaming_incomplete_title": "Viimane speedtest on puudulik",
+  "gaming_incomplete_detail": "Viimasest speedtesti tulemusest puuduvad väärtused: {metrics}. Hinnang vajab kõiki kolme mõõtmist samast tulemusest ja mõni server ei teata kõiki väärtusi.",
   "bnetz_empty_text": "Laadi üles breitbandmessung.de mõõtmise PDF- või CSV-aruanne, et võrrelda seda lepingujärgse kiirusega.",
   "seg_empty_action": "Ava laienduste seaded",
   "setup_connection_question": "Milline internetiühendus sul on?",

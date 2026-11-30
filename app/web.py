@@ -21,7 +21,7 @@ from .base_path import normalize_base_path
 from . import signal_health_view
 from .desktop_runtime import desktop_runtime_payload
 from .desktop_runtime_contract import DESKTOP_MODE_ENV
-from .gaming_index import compute_gaming_index
+from .gaming_index import compute_gaming_index, missing_gaming_measurements
 from .glossary import (
     get_glossary_categories,
     get_glossary_term,
@@ -554,6 +554,7 @@ def index():
     dev_info = state.get("device_info") or {}
     analysis = state["analysis"]
     gaming_index = compute_gaming_index(speedtest_latest) if gaming_quality_enabled else None
+    gaming_missing = missing_gaming_measurements(speedtest_latest) if gaming_quality_enabled and not gaming_index else []
     bnetz_latest = None
     if _storage and bnetz_enabled:
         try:
@@ -583,6 +584,7 @@ def index():
         demo_mode=demo_mode,
         onboarding_checklist=_onboarding_checklist(_config_manager, demo_mode),
         gaming_index=gaming_index,
+        gaming_missing=gaming_missing,
         bnetz_latest=bnetz_latest,
         metric_ranges=signal_health_view.build_metric_ranges(analysis, get_thresholds()),
         line_status=build_line_status(analysis),
