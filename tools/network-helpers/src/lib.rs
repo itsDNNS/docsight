@@ -125,7 +125,8 @@ pub fn probe(
     let mut buf = [MaybeUninit::<u8>::uninit(); 2048];
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() || sock.set_read_timeout(Some(remaining)).is_err() {
+        // socket2 turns a timeout below 1 µs into 0, which SO_RCVTIMEO reads as "wait forever".
+        if remaining < Duration::from_micros(1) || sock.set_read_timeout(Some(remaining)).is_err() {
             return Ok(None);
         }
         let (len, from) = match sock.recv_from(&mut buf) {
