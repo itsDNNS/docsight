@@ -286,6 +286,7 @@
             var stored = false;
             try { stored = window.localStorage.getItem(EXPERT_STORAGE_KEY) === '1'; } catch (e) { /* optional */ }
             setExpert(stored);
+            window.addEventListener('pagehide', stopHops);
             expert.addEventListener('click', function() {
                 var on = expert.getAttribute('aria-checked') !== 'true';
                 setExpert(on);
@@ -549,6 +550,7 @@
         var panel = document.getElementById('cm-traceroute-panel');
         if (expert) expert.setAttribute('aria-checked', String(on));
         if (panel) panel.hidden = !on;
+        syncHops();
     }
 
     function renderExportLinks() {
@@ -838,12 +840,99 @@
                 btn.classList.add('active');
                 trSelectedTargetId = t.id;
                 loadTraceHistory();
+                syncHops();
             };
             container.appendChild(btn);
         });
 
         trSelectedTargetId = targets[0].id;
         loadTraceHistory();
+        syncHops();
+    }
+
+    /* Expert mode measures every hop to the selected target live. The server keeps measuring
+       while this page asks every few seconds; switching off, away or to another target stops it. */
+    var HOPS_POLL_MS = 5000;
+    var hopTimer = null;
+    var hopsTarget = null; // the target the server measures for this page
+    var hopSeq = 0;
+
+    function stopHops() {
+        if (hopsTarget) fetch(docsightUrl('/api/connection-monitor/hops/' + hopsTarget), {method: 'DELETE', keepalive: true}).catch(function() {});
+        hopsTarget = null;
+    }
+
+    function syncHops() {
+        clearTimeout(hopTimer);
+        var panel = document.getElementById('cm-traceroute-panel');
+        var id = trSelectedTargetId;
+        if (!id || !panel || panel.hidden || !panel.closest('.view.active')) {
+            stopHops();
+            // Poll slowly while hidden, so coming back to the view picks the measurement up again.
+            if (panel && !panel.hidden) hopTimer = setTimeout(syncHops, HOPS_POLL_MS);
+            return;
+        }
+        if (hopsTarget && hopsTarget !== id) stopHops();
+        hopsTarget = id;
+        var seq = ++hopSeq;
+        docsightJson('/api/connection-monitor/hops/' + id, {method: 'POST'})
+            .then(function(data) { if (seq === hopSeq) renderHops(data); })
+            .catch(function(error) { if (seq === hopSeq) renderHops(null, error); })
+            .then(function() { if (seq === hopSeq) hopTimer = setTimeout(syncHops, HOPS_POLL_MS); });
+    }
+
+    /* data null: the request failed; a 409 means this installation cannot trace hops. */
+    function renderHops(data, error) {
+        var box = document.getElementById('cm-hops');
+        var table = document.getElementById('cm-hops-table');
+        var tbody = document.getElementById('cm-hops-tbody');
+        var note = document.getElementById('cm-hops-note');
+        var target = targets.find(function(t) { return t.id === trSelectedTargetId; });
+        document.getElementById('cm-hops-title').textContent = (box.dataset.lTitle || 'Hops to {target}').replace('{target}', target ? target.label : '');
+        var unavailable = !data && error && error.message === 'HTTP 409';
+        note.hidden = !unavailable;
+        document.getElementById('cm-hops-status').textContent = !data ? (unavailable ? '' : failureText())
+            : (box.dataset.lStatus || 'Live since {time} \u00b7 {rounds} rounds')
+                .replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds);
+        table.hidden = !data || !data.hops.length;
+        if (!data) return;
+        var peak = data.hops.reduce(function(m, h) { return Math.max(m, h.max_ms || 0); }, 10);
+        // Positions on a logarithmic scale from 0.1 ms to the slowest answer, as in the chart.
+        var pos = function(ms) { return (Math.log(Math.max(ms, 0.1) / 0.1) / Math.log(peak / 0.1) * 100) + '%'; };
+        tbody.textContent = '';
+        data.hops.forEach(function(h) {
+            var tr = document.createElement('tr');
+            tr.appendChild(textEl('td', 'dt-num', String(h.hop_index)));
+            var host = document.createElement('td');
+            host.className = 'cm-hop-host';
+            if (!h.addresses.length) host.textContent = '*';
+            h.addresses.forEach(function(a) {
+                host.appendChild(textEl('span', 'cm-hop-name', a.host || a.ip));
+                if (a.host) host.appendChild(textEl('span', 'cm-hop-ip', a.ip));
+            });
+            tr.appendChild(host);
+            tr.appendChild(textEl('td', 'dt-num' + (h.loss_pct > 0 ? ' cm-hop-loss' : ''), h.loss_pct.toFixed(2) + ' %'));
+            tr.appendChild(textEl('td', 'dt-num', formatMs(h.avg_ms)));
+            tr.appendChild(textEl('td', 'dt-num', formatMs(h.jitter_ms)));
+            var range = document.createElement('td');
+            range.className = 'cm-hop-range';
+            if (h.min_ms != null) {
+                var bar = document.createElement('span');
+                bar.className = 'cm-hop-bar';
+                bar.setAttribute('role', 'img');
+                bar.setAttribute('aria-label', formatMs(h.min_ms) + ' \u2013 ' + formatMs(h.max_ms) + ' ms');
+                var span = document.createElement('i');
+                span.style.left = pos(h.min_ms);
+                span.style.width = 'calc(' + pos(h.max_ms) + ' - ' + pos(h.min_ms) + ')';
+                var dot = document.createElement('b');
+                dot.style.left = pos(h.avg_ms);
+                bar.appendChild(span);
+                bar.appendChild(dot);
+                range.appendChild(bar);
+            }
+            tr.appendChild(range);
+            tbody.appendChild(tr);
+        });
     }
 
     var traceSeq = 0;

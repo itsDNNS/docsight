@@ -106,6 +106,28 @@
                 </button>
             </div>
         </div>
+        {# Live per-hop measurement of the selected target, polled while expert mode is on. #}
+        <div id="cm-hops" class="cm-hops"
+             data-l-title="{{ t['docsight.connection_monitor.traceroute.live_title'] }}"
+             data-l-status="{{ t['docsight.connection_monitor.traceroute.live_status'] }}">
+            <p class="cm-hops-head"><span id="cm-hops-title" class="cm-hops-title"></span> <span id="cm-hops-status" class="cm-hops-status"></span></p>
+            <p id="cm-hops-note" class="cm-hops-note" hidden>{{ t['docsight.connection_monitor.traceroute.live_unavailable'] }}</p>
+            <div class="cm-hops-wrap">
+                <table class="data-table data-table-compact cm-hops-table" id="cm-hops-table" aria-labelledby="cm-hops-title" hidden>
+                    <thead>
+                        <tr>
+                            <th scope="col" class="dt-num">{{ t['docsight.connection_monitor.traceroute.hop'] }}</th>
+                            <th scope="col">{{ t['docsight.connection_monitor.cm_target_host'] }}</th>
+                            <th scope="col" class="dt-num">{{ t['docsight.connection_monitor.traceroute.loss'] }}</th>
+                            <th scope="col" class="dt-num">{{ t['docsight.connection_monitor.traceroute.avg_ms'] }}</th>
+                            <th scope="col" class="dt-num">{{ t['docsight.connection_monitor.traceroute.jitter_ms'] }}</th>
+                            <th scope="col">{{ t['docsight.connection_monitor.traceroute.min_max'] }}</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cm-hops-tbody"></tbody>
+                </table>
+            </div>
+        </div>
         <div id="cm-traceroute-result" class="cm-traceroute-result"></div>
         <div id="cm-traceroute-no-traces" class="cm-traceroute-empty">
             {{ t['docsight.connection_monitor.traceroute.no_traces'] }}

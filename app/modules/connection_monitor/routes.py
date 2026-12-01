@@ -19,11 +19,12 @@ from app.web_auth import require_auth
 from app.runtime import current_runtime
 
 from .collector import configured_probe_interval_ms
-from .probe import ProbeEngine
+from .hop_session import HopSession, HopsUnavailable
+from .probe import ProbeEngine, helper_usable
 from .storage import (
     AGG_300S_MAX_AGE, AGG_60S_MAX_AGE, RAW_MAX_AGE, ConnectionMonitorStorage, p95_index, pinned_day_range,
 )
-from .traceroute_probe import TracerouteProbe
+from .traceroute_probe import HELPER_PATH, TracerouteProbe
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,13 @@ def _get_probe_engine():
 def _get_traceroute_probe():
     return current_runtime().derived_storage.get(
         "connection_monitor_traceroute_probe", TracerouteProbe
+    )
+
+
+def _get_hop_session():
+    return current_runtime().derived_storage.get(
+        "connection_monitor_hop_session",
+        lambda: HopSession(_get_traceroute_probe(), lambda: helper_usable(HELPER_PATH)),
     )
 
 
@@ -651,6 +659,30 @@ def api_run_traceroute(target_id):
         "route_fingerprint": result.route_fingerprint,
         "hops": hops,
     })
+
+
+# --- Live hops (expert mode) ---
+
+@bp.route("/api/connection-monitor/hops/<int:target_id>", methods=["POST"])
+@require_auth
+def api_hops(target_id):
+    """Keep the live hop measurement of this target running and return its per-hop summary."""
+    target = _get_cm_storage().get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+    try:
+        summary = _get_hop_session().poll(target_id, target["host"])
+    except HopsUnavailable:
+        return jsonify({"error": "unavailable"}), 409
+    summary["started"] = epoch_to_utc(summary["started"])
+    return jsonify(summary)
+
+
+@bp.route("/api/connection-monitor/hops/<int:target_id>", methods=["DELETE"])
+@require_auth
+def api_stop_hops(target_id):
+    _get_hop_session().stop(target_id)
+    return "", 204
 
 
 @bp.route("/api/connection-monitor/traces/<int:target_id>")

@@ -570,6 +570,62 @@ def test_connection_monitor_outage_band_opens_the_outage_with_its_traceroute(dem
     expect(detail).to_contain_text("gateway.example")
 
 
+HOPS = {
+    "target_id": 1, "started": "2026-12-01T20:00:00Z", "rounds": 12, "reached_target": True,
+    "hops": [
+        {"hop_index": 1, "addresses": [{"ip": "192.0.2.1", "host": "gateway.example"}], "sent": 12, "loss_pct": 0.0,
+         "avg_ms": 1.9, "min_ms": 1.2, "max_ms": 3.1, "last_ms": 2.0, "jitter_ms": 0.4},
+        {"hop_index": 2, "addresses": [], "sent": 12, "loss_pct": 100.0,
+         "avg_ms": None, "min_ms": None, "max_ms": None, "last_ms": None, "jitter_ms": None},
+        {"hop_index": 3, "addresses": [{"ip": "198.51.100.7", "host": None}, {"ip": "198.51.100.8", "host": None}],
+         "sent": 12, "loss_pct": 8.33, "avg_ms": 14.2, "min_ms": 9.8, "max_ms": 41.0, "last_ms": 12.5, "jitter_ms": 3.1},
+    ],
+}
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_connection_monitor_expert_mode_measures_every_hop_live(demo_page, width):
+    """Expert mode lists every hop of the selected target with loss, latency and range, and stops when switched off."""
+    page = demo_page
+    calls = []
+
+    def hops(route):
+        calls.append(route.request.method)
+        if route.request.method == "DELETE":
+            route.fulfill(status=204, body="")
+        else:
+            route.fulfill(json=HOPS)
+
+    page.route("**/api/connection-monitor/hops/*", hops)
+    _open_cm(page, width=width, expert=True)
+    rows = page.locator("#cm-hops-tbody tr")
+    expect(rows).to_have_count(3)
+    expect(page.locator("#cm-hops-status")).to_contain_text("12")
+    expect(rows.nth(0)).to_contain_text("gateway.example")
+    expect(rows.nth(0).locator(".cm-hop-ip")).to_have_text("192.0.2.1")
+    expect(rows.nth(1).locator("td").nth(1)).to_have_text("*")
+    expect(rows.nth(2)).to_contain_text("198.51.100.8")
+    # Loss is colored by its own size only; no verdict about where it comes from.
+    expect(rows.nth(2).locator(".cm-hop-loss")).to_have_text("8.33 %")
+    expect(rows.nth(0).locator(".cm-hop-loss")).to_have_count(0)
+    expect(rows.nth(2).locator(".cm-hop-bar")).to_have_attribute("aria-label", "9.8 \u2013 41.0 ms")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    page.locator("#cm-expert-switch").click()
+    page.wait_for_function("() => document.getElementById('cm-traceroute-panel').hidden")
+    page.wait_for_timeout(300)
+    assert calls[0] == "POST" and calls[-1] == "DELETE"
+
+
+def test_connection_monitor_expert_mode_explains_missing_hop_measurement(demo_page):
+    """Without the traceroute helper the expert mode says why there is no hop table."""
+    page = demo_page
+    page.route("**/api/connection-monitor/hops/*", lambda route: route.fulfill(status=409, json={"error": "unavailable"}))
+    _open_cm(page, expert=True)
+    expect(page.locator("#cm-hops-note")).to_be_visible()
+    expect(page.locator("#cm-hops-note")).to_contain_text("NET_RAW")
+    expect(page.locator("#cm-hops-table")).to_be_hidden()
+
+
 def test_connection_monitor_expert_mode_shows_traceroutes_and_is_remembered(demo_page):
     """Traceroutes belong to expert mode: hidden by default, shown by the switch, kept after a reload."""
     page = demo_page
