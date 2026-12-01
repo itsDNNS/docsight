@@ -11,6 +11,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 from app.blueprints.modules_bp import _remove_downloaded_module
+from app.runtime import current_runtime
 from app.theme_registry import download_theme
 from tests.fs_helpers import symlink_or_skip
 from tests.test_smart_capture_api import client, storage  # noqa: F401 (shared fixtures)
@@ -600,7 +601,7 @@ class TestModulesUninstall:
     def test_rejects_builtin_uninstall(self, client):
         with patch("app.blueprints.modules_bp._scan_installed_community_ids") as mock_scan, \
              patch("app.blueprints.modules_bp.current_runtime") as mock_loader:
-            mock_scan.return_value = {"docsight.speedtest": "docsight_speedtest"}
+            mock_scan.return_value = {"docsight.speedtest": ("docsight_speedtest", "1.0.0")}
             mock_mod = MagicMock()
             mock_mod.id = "docsight.speedtest"
             mock_mod.builtin = True
@@ -609,3 +610,137 @@ class TestModulesUninstall:
                                data=json.dumps({"id": "docsight.speedtest"}),
                                content_type="application/json")
             assert resp.status_code == 403
+
+
+def _write_manifest(directory, version, mod_id="community.test", **extra):
+    os.makedirs(directory, exist_ok=True)
+    manifest = {"id": mod_id, "name": "Community Test", "description": "Test module", "version": version,
+                "author": "DOCSight", "minAppVersion": "2026.1", "type": "analysis", "contributes": {}, **extra}
+    with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle)
+
+
+@pytest.mark.parametrize(("candidate", "current", "newer"), [
+    ("1.1.0", "1.0.0", True),
+    ("1.10", "1.9", True),
+    ("v1.2", "1.1", True),
+    ("1.1.0", "1.1", False),
+    ("1.0", "1.1", False),
+    ("1.1-beta", "1.0", False),
+    ("1.\u00b2", "1.0", False),
+    ("", "1.0", False),
+])
+def test_only_a_clearly_newer_version_is_an_update(candidate, current, newer):
+    from app.blueprints.modules_bp import _is_newer
+    assert _is_newer(candidate, current) is newer
+
+
+class TestModulesUpdate:
+    REGISTRY_URL = "https://api.github.com/repos/itsDNNS/docsight-modules/contents/test"
+
+    @pytest.fixture
+    def installed(self, tmp_path, monkeypatch):
+        """community.test 1.0.0, installed and disabled in a folder whose name is not its id."""
+        modules_dir = tmp_path / "modules"
+        _write_manifest(modules_dir / "test-folder", "1.0.0")
+        (modules_dir / "test-folder" / "old.txt").write_text("old")
+        monkeypatch.setenv("MODULES_DIR", str(modules_dir))
+        config = current_runtime().config_manager
+        config.save_disabled_modules(config.get_disabled_modules() | {"community.test"})
+        return modules_dir
+
+    def _update(self, client, registry_version="1.1.0", download=None):
+        entries = [{"id": "community.test", "name": "Community Test", "version": registry_version,
+                    "download_url": self.REGISTRY_URL, "min_app_version": "2026.1"}]
+        calls = []
+
+        def fake_download(url, target_dir):
+            calls.append(url)
+            return download(target_dir) if download else (_write_manifest(target_dir, "1.1.0"), True)[1]
+
+        with patch("app.blueprints.modules_bp.fetch_module_registry", return_value=entries), \
+                patch("app.blueprints.modules_bp.download_github_directory", side_effect=fake_download):
+            response = client.post("/api/modules/update", json={"id": "community.test", "download_url": "https://api.github.com/other"})
+        return response, calls
+
+    def test_registry_lists_the_installed_version_and_whether_an_update_exists(self, client, installed):
+        entries = [{"id": "community.test", "version": "1.1.0"}, {"id": "community.other", "version": "2.0"}]
+        with patch("app.blueprints.modules_bp.fetch_module_registry", return_value=entries):
+            listed = client.get("/api/modules/registry").get_json()
+        assert [(m["status"], m.get("installed_version"), m.get("update_available")) for m in listed] == [
+            ("installed_disabled", "1.0.0", True), ("not_installed", None, None)]
+
+    def test_update_replaces_the_files_from_the_registry_and_keeps_the_state(self, client, installed):
+        response, calls = self._update(client)
+
+        assert response.status_code == 200 and response.get_json() == {"success": True, "restart_required": True}
+        assert calls == [self.REGISTRY_URL]  # never the address the browser sent
+        assert sorted(os.listdir(installed)) == ["test-folder"]
+        assert sorted(os.listdir(installed / "test-folder")) == ["manifest.json"]
+        assert json.loads((installed / "test-folder" / "manifest.json").read_text())["version"] == "1.1.0"
+        assert "community.test" in current_runtime().config_manager.get_disabled_modules()
+
+    @pytest.mark.parametrize(("registry_version", "download", "status"), [
+        ("1.0.0", None, 409),
+        ("1.1.0", lambda target: False, 500),
+        ("1.1.0", lambda target: (_write_manifest(target, "1.1.0", mod_id="community.someone_else"), True)[1], 422),
+        ("1.1.0", lambda target: (_write_manifest(target, "1.0.0"), True)[1], 422),
+        ("1.1.0", lambda target: (_write_manifest(target, "1.1.0", config={"admin_password": ""},
+                                                       config_secrets=["admin_password"]), True)[1], 422),
+    ], ids=["up-to-date", "download-fails", "other-module", "not-newer", "claims-core-setting"])
+    def test_a_failed_update_leaves_the_installed_module_untouched(self, client, installed, registry_version, download, status):
+        response, _ = self._update(client, registry_version, download)
+
+        assert response.status_code == status and response.get_json()["success"] is False
+        assert sorted(os.listdir(installed)) == ["test-folder"]
+        assert sorted(os.listdir(installed / "test-folder")) == ["manifest.json", "old.txt"]
+
+    @pytest.mark.parametrize("restore_fails", [False, True])
+    def test_a_failed_swap_restores_the_installed_module_or_keeps_it_aside(self, client, installed, restore_fails):
+        real_rename = os.rename
+        failing = {"module", "previous"} if restore_fails else {"module"}
+
+        def rename(source, target):
+            if os.path.basename(source) in failing:  # moving the new version in, or the old one back
+                raise OSError("in use")
+            real_rename(source, target)
+
+        with patch("app.blueprints.modules_bp.os.rename", side_effect=rename):
+            response, _ = self._update(client)
+
+        assert response.status_code == 500
+        if restore_fails:
+            [staging] = os.listdir(installed)
+            assert sorted(os.listdir(installed / staging / "previous")) == ["manifest.json", "old.txt"]
+        else:
+            assert sorted(os.listdir(installed)) == ["test-folder"]
+            assert sorted(os.listdir(installed / "test-folder")) == ["manifest.json", "old.txt"]
+
+    @pytest.mark.parametrize(("other_module", "status"), [(False, 200), (True, 422)],
+                             ids=["keeps-its-own-secret", "takes-another-modules-secret"])
+    def test_an_update_keeps_its_own_secret_but_cannot_take_another(self, client, installed, other_module, status):
+        secret = {"config": {"api_token": ""}, "config_secrets": ["api_token"]}
+        _write_manifest(installed / ("other" if other_module else "test-folder"), "1.0.0",
+                        mod_id="community.other" if other_module else "community.test", **secret)
+
+        response, _ = self._update(client, download=lambda target: (_write_manifest(target, "1.1.0", **secret), True)[1])
+
+        assert response.status_code == status
+
+    def test_a_linked_module_folder_is_not_replaced(self, client, installed):
+        """A link that leaves the module root is refused by the path check; one inside it too."""
+        (installed / "repos").mkdir()
+        shutil.move(installed / "test-folder", installed / "repos" / "checkout")
+        symlink_or_skip(installed / "test-folder", installed / "repos" / "checkout", target_is_directory=True)
+
+        response, calls = self._update(client)
+
+        assert response.status_code == 409 and calls == []
+        assert os.path.islink(installed / "test-folder")
+
+    @pytest.mark.parametrize("mod_id", ["community.missing", "community.unlisted", []])
+    def test_only_installed_modules_from_the_registry_can_be_updated(self, client, installed, mod_id):
+        if mod_id == "community.unlisted":
+            _write_manifest(installed / "unlisted", "1.0", mod_id=mod_id)
+        with patch("app.blueprints.modules_bp.fetch_module_registry", return_value=[]):
+            assert client.post("/api/modules/update", json={"id": mod_id}).status_code == 404

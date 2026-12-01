@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "expected_total": 702,
+  "expected_total": 704,
   "baseline_cpu_seconds": 1767.127,
   "baseline_cases": 696,
   "baseline_calibration_seconds": 0.058163,
@@ -69,7 +69,7 @@
     },
     {
       "id": 5,
-      "collected_cases": 167,
+      "collected_cases": 169,
       "files": [
         "test_evidence_report_scope.py",
         "test_glossary.py",

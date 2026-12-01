@@ -567,7 +567,7 @@ def _theme_registry_payload():
     ]
 
 
-def _module_registry_payload(status="not_installed"):
+def _module_registry_payload(status="not_installed", **installed):
     return [
         {
             "id": "docsight.test_module",
@@ -578,6 +578,7 @@ def _module_registry_payload(status="not_installed"):
             "status": status,
             "download_url": "https://example.invalid/module.zip",
             "verified": True,
+            **installed,
         }
     ]
 
@@ -625,41 +626,33 @@ class TestSettingsToastStates:
         _assert_toast_state(settings_page, success)
 
     @pytest.mark.parametrize("success", [True, False])
-    def test_module_install_toast_state_matches_result(self, settings_page, success):
-        settings_page.route("**/api/modules/registry", lambda route: route.fulfill(json=_module_registry_payload()))
+    @pytest.mark.parametrize(("entry", "action"), [
+        ({}, "Install"),
+        ({"status": "installed_enabled"}, "Uninstall"),
+        ({"status": "installed_enabled", "installed_version": "0.9.0", "update_available": True}, "Update"),
+    ])
+    def test_module_action_toast_state_matches_result(self, settings_page, success, entry, action):
+        requests = []
+        settings_page.route("**/api/modules/registry", lambda route: route.fulfill(json=_module_registry_payload(**entry)))
         settings_page.route(
-            "**/api/modules/install",
-            lambda route: route.fulfill(json={"success": success} if success else {"success": False, "error": "Module failed"}),
+            f"**/api/modules/{action.lower()}",
+            lambda route: (requests.append(route.request.post_data_json),
+                           route.fulfill(json={"success": success} if success else {"success": False, "error": "Module failed"})),
         )
 
         settings_page.locator('button[data-section="extensions"]').click()
-        install_button = settings_page.locator('#module-registry-gallery button').first
-        expect(install_button).to_have_text(re.compile("Install", re.I))
-        install_button.click()
-        expect(install_button).to_have_text(re.compile("Confirm", re.I))
-        install_button.click()
+        button = settings_page.locator('#module-registry-gallery button').first
+        expect(button).to_have_text(action)
+        button.click()
+        expect(button).to_have_text(re.compile("Confirm", re.I))
+        button.click()
 
+        if action == "Update":
+            expect(settings_page.locator("#module-registry-gallery")).to_contain_text("v0.9.0 \u2192 v1.0.0")
+            expect(settings_page.locator('#module-registry-gallery button').nth(1)).to_have_text("Uninstall")
         _assert_toast_state(settings_page, success)
-
-    @pytest.mark.parametrize("success", [True, False])
-    def test_module_uninstall_toast_state_matches_result(self, settings_page, success):
-        settings_page.route(
-            "**/api/modules/registry",
-            lambda route: route.fulfill(json=_module_registry_payload(status="installed_enabled")),
-        )
-        settings_page.route(
-            "**/api/modules/uninstall",
-            lambda route: route.fulfill(json={"success": success} if success else {"success": False, "error": "Uninstall failed"}),
-        )
-
-        settings_page.locator('button[data-section="extensions"]').click()
-        uninstall_button = settings_page.locator('#module-registry-gallery button').first
-        expect(uninstall_button).to_have_text(re.compile("Uninstall", re.I))
-        uninstall_button.click()
-        expect(uninstall_button).to_have_text(re.compile("Confirm", re.I))
-        uninstall_button.click()
-
-        _assert_toast_state(settings_page, success)
+        # Only an install names the download; an update takes it from the registry on the server.
+        assert requests == [{"id": "docsight.test_module", **({"download_url": "https://example.invalid/module.zip"} if action == "Install" else {})}]
 
 
 class TestSettingsModuleRegistry:
