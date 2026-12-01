@@ -101,15 +101,25 @@
              data-l-status="{{ t['docsight.connection_monitor.traceroute.live_status'] }}"
              data-l-failed="{{ t['docsight.connection_monitor.traceroute.live_failed'] }}"
              data-l-unreached="{{ t['docsight.connection_monitor.traceroute.live_unreached'] }}"
-             data-l-no-answer="{{ t['docsight.connection_monitor.traceroute.no_answer'] }}">
+             data-l-no-answer="{{ t['docsight.connection_monitor.traceroute.no_answer'] }}"
+             data-l-period-empty="{{ t['docsight.connection_monitor.traceroute.period_empty'] }}">
             <div class="cm-section-head">
                 <h3 class="cm-section-title" id="cm-hops-title"></h3>
                 <div id="cm-traceroute-target-select" class="cm-traceroute-targets"></div>
+            </div>
+            {# Live measures now; the shown period reads the recorded hops for the chart's range or zoom. #}
+            <div class="segmented" id="cm-hops-mode" role="group" aria-label="{{ t['docsight.connection_monitor.traceroute.mode_label'] }}">
+                <button type="button" class="segmented-option active" data-hops-mode="live" aria-pressed="true">{{ t['docsight.connection_monitor.traceroute.mode_live'] }}</button>
+                <button type="button" class="segmented-option" data-hops-mode="period" aria-pressed="false">{{ t['docsight.connection_monitor.traceroute.mode_period'] }}</button>
             </div>
             <p id="cm-hops-status" class="cm-hops-status"></p>
             {# Only these notices are announced; the status line changes every few seconds. #}
             <div role="status">
                 <p id="cm-hops-note" class="cm-hops-note" hidden>{{ t['docsight.connection_monitor.traceroute.live_unavailable'] }}</p>
+                <p id="cm-hops-unrecorded" class="cm-hops-note" hidden>
+                    {{ t['docsight.connection_monitor.traceroute.period_unrecorded'] }}
+                    <a href="{{ url_for('settings', _anchor='mod-docsight_connection_monitor') }}">{{ t['docsight.connection_monitor.traceroute.period_settings'] }}</a>
+                </p>
                 <p id="cm-hops-ended" class="cm-hops-note" hidden>
                     {{ t['docsight.connection_monitor.traceroute.live_ended'] }}
                     <button type="button" class="cm-view-clear" id="cm-hops-continue">{{ t['docsight.connection_monitor.traceroute.live_continue'] }}</button>

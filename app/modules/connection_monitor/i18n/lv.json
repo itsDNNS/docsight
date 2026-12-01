@@ -85,5 +85,14 @@
   "cm_export_outages": "Eksportēt pārtraukumus (CSV)",
   "cm_targets_label": "Mērķi: rādīt vai slēpt diagrammā",
   "cm_chip_loss": "{value} zudumi",
-  "cm_mode_badge": "{method} režīms"
+  "cm_mode_badge": "{method} režīms",
+  "cm_hop_record": "Ierakstīt lēcienus",
+  "cm_hop_record_off": "Izslēgts",
+  "cm_hop_record_hint": "Reizi minūtē izseko šo mērķi un saglabā katra lēciena vērtības, lai eksperta režīms tās varētu parādīt arī pagātnes periodiem. Nepieciešams ICMP traceroute palīgrīks (NET_RAW).",
+  "traceroute.mode_label": "Lēcienu vērtības",
+  "traceroute.mode_live": "Tiešraidē",
+  "traceroute.mode_period": "Rādītais periods",
+  "traceroute.period_unrecorded": "Šī mērķa lēcieni netiek ierakstīti.",
+  "traceroute.period_settings": "Ieslēgt ierakstīšanu iestatījumos",
+  "traceroute.period_empty": "Šajā periodā nav ierakstītu lēcienu vērtību."
 }

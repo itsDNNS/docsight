@@ -85,5 +85,14 @@
   "cm_export_outages": "Експорт на прекъсванията (CSV)",
   "cm_targets_label": "Цели: показване или скриване в графиката",
   "cm_chip_loss": "{value} загуби",
-  "cm_mode_badge": "Режим {method}"
+  "cm_mode_badge": "Режим {method}",
+  "cm_hop_record": "Записване на скоковете",
+  "cm_hop_record_off": "Изключено",
+  "cm_hop_record_hint": "Проследява тази цел веднъж в минута и пази стойностите на всеки скок, за да може експертният режим да ги показва и за минали периоди. Изисква помощника за ICMP traceroute (NET_RAW).",
+  "traceroute.mode_label": "Стойности на скоковете",
+  "traceroute.mode_live": "На живо",
+  "traceroute.mode_period": "Показан период",
+  "traceroute.period_unrecorded": "Скоковете до тази цел не се записват.",
+  "traceroute.period_settings": "Включете записа в настройките",
+  "traceroute.period_empty": "Няма записани стойности на скоковете за този период."
 }

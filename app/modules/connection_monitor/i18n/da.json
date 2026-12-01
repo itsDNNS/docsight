@@ -85,5 +85,14 @@
   "cm_export_outages": "Eksportér afbrydelser (CSV)",
   "cm_targets_label": "Mål: vis eller skjul i diagrammet",
   "cm_chip_loss": "{value} tab",
-  "cm_mode_badge": "{method}-tilstand"
+  "cm_mode_badge": "{method}-tilstand",
+  "cm_hop_record": "Optag hop",
+  "cm_hop_record_off": "Fra",
+  "cm_hop_record_hint": "Sporer dette mål én gang i minuttet og gemmer værdierne for hvert hop, så eksperttilstand også kan vise dem for tidligere perioder. Kræver ICMP-traceroutehjælperen (NET_RAW).",
+  "traceroute.mode_label": "Hopværdier",
+  "traceroute.mode_live": "Live",
+  "traceroute.mode_period": "Vist periode",
+  "traceroute.period_unrecorded": "Hop til dette mål bliver ikke optaget.",
+  "traceroute.period_settings": "Optag dem i Indstillinger",
+  "traceroute.period_empty": "Ingen optagne hopværdier i denne periode."
 }

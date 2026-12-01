@@ -85,5 +85,14 @@
   "cm_export_outages": "Export outages (CSV)",
   "cm_targets_label": "Targets: show or hide in the chart",
   "cm_chip_loss": "{value} loss",
-  "cm_mode_badge": "{method} mode"
+  "cm_mode_badge": "{method} mode",
+  "cm_hop_record": "Record hops",
+  "cm_hop_record_off": "Off",
+  "cm_hop_record_hint": "Traces this target once a minute and keeps the values of every hop, so expert mode can show them for past periods. Needs the ICMP traceroute helper (NET_RAW).",
+  "traceroute.mode_label": "Hop values",
+  "traceroute.mode_live": "Live",
+  "traceroute.mode_period": "Shown period",
+  "traceroute.period_unrecorded": "The hops of this target are not recorded.",
+  "traceroute.period_settings": "Record them in Settings",
+  "traceroute.period_empty": "No recorded hop values in this period."
 }

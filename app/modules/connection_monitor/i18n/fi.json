@@ -85,5 +85,14 @@
   "cm_export_outages": "Vie katkokset (CSV)",
   "cm_targets_label": "Kohteet: näytä tai piilota kaaviossa",
   "cm_chip_loss": "{value} hävikki",
-  "cm_mode_badge": "{method}-tila"
+  "cm_mode_badge": "{method}-tila",
+  "cm_hop_record": "Tallenna hypyt",
+  "cm_hop_record_off": "Pois",
+  "cm_hop_record_hint": "Jäljittää kohteen kerran minuutissa ja säilyttää jokaisen hypyn arvot, jotta asiantuntijatila voi näyttää ne myös menneiltä jaksoilta. Vaatii ICMP-traceroute-apuohjelman (NET_RAW).",
+  "traceroute.mode_label": "Hyppyjen arvot",
+  "traceroute.mode_live": "Reaaliaikainen",
+  "traceroute.mode_period": "Näytetty jakso",
+  "traceroute.period_unrecorded": "Tämän kohteen hyppyjä ei tallenneta.",
+  "traceroute.period_settings": "Tallenna ne asetuksissa",
+  "traceroute.period_empty": "Tältä jaksolta ei ole tallennettuja hyppyjen arvoja."
 }

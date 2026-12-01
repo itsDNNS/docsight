@@ -1,28 +1,38 @@
-"""Live hop measurement: one stored target at a time, traced every few seconds into memory.
+"""Hop measurement: live in memory for one stored target, and an optional recording of one target.
 
-One runner thread traces the current target, so at most one helper process runs per
-instance; a new target takes over after the running trace, and the runner ends when there
-is nothing to measure. A measurement ends when nobody asked for it for IDLE_S, or after
-MAX_RUNTIME_S; then it stays readable until it is restarted or IDLE_S pass without a
-question. Nothing is written to the database.
+One runner thread traces, so at most one helper process runs per instance; a new target
+takes over after the running trace, and the runner ends when there is nothing to measure.
+A live measurement ends when nobody asked for it for IDLE_S, or after MAX_RUNTIME_S; then
+it stays readable until it is restarted or IDLE_S pass without a question. The recording
+traces its target every RECORD_INTERVAL_S (or takes the live rounds of the same target) and
+hands each round to the storage; it ends when the collector stops renewing it.
 """
 
+import json
 import logging
 import threading
 import time
 from collections import deque
+from types import SimpleNamespace
+
+from .probe import helper_usable
+from .traceroute_probe import HELPER_PATH, TracerouteProbe
 
 log = logging.getLogger("docsis.traceroute")
 
 INTERVAL_S = 5
+RECORD_INTERVAL_S = 60
 MAX_RUNTIME_S = 15 * 60
 IDLE_S = 60
 AVAILABLE_CACHE_S = 60
 # How long the helper waits for answers after its last request, so a trace stays short
 # even when the target does not answer.
 TRACE_TIMEOUT_MS = 1000
-# The runtime cache key; the collector ends the measurement when the module stops.
+# The runtime cache keys; the collector ends the measurement when the module stops.
 RUNTIME_KEY = "connection_monitor_hop_session"
+PROBE_KEY = "connection_monitor_traceroute_probe"
+# One request summarized: the stored hop buckets keep the same fields.
+PART_FIELDS = ("sent", "answered", "rtt_sum", "rtt_min", "rtt_max", "jitter_sum", "jitter_pairs", "first_ms", "last_ms")
 
 
 class HopsUnavailable(Exception):
@@ -49,6 +59,7 @@ class HopSession:
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._session: _Session | None = None
+        self._record: SimpleNamespace | None = None
         self._runner: threading.Thread | None = None
         self._available_state: tuple[float, bool] = (0.0, False)
 
@@ -65,19 +76,45 @@ class HopSession:
         with self._lock:
             if restart or self._needs_start(target_id, host, False):
                 self._session = _Session(target_id, host, self._clock())
-                if self._runner is None:
-                    self._wake.clear()
-                    self._runner = threading.Thread(target=self._run, daemon=True, name="connection-monitor-hops")
-                    self._runner.start()
-                else:
-                    self._wake.set()
+                self._start_runner()
             return self._touch()
 
+    def record(self, target_id: int | None, host: str | None = None, save=None) -> None:
+        """Keep recording this target (None: no recording); save(target_id, timestamp, result) stores a round.
+
+        The collector calls this on every cycle; the recording ends once the calls stop for IDLE_S.
+        """
+        if target_id is not None:
+            try:
+                self._check_available()
+            except HopsUnavailable:
+                target_id = None
+        with self._lock:
+            if target_id is None:
+                self._record = None
+                return
+            if self._record is None or (self._record.target_id, self._record.host) != (target_id, host):
+                self._record = SimpleNamespace(target_id=target_id, host=host, save=save, due=0.0)
+                self._start_runner()
+            self._record.renewed = self._clock()
+
     def stop(self, target_id: int | None = None) -> None:
+        """End the live measurement of this target; without a target, the recording too."""
         with self._lock:
             if self._session and target_id in (None, self._session.target_id):
                 self._session = None
-                self._wake.set()
+            if target_id is None:
+                self._record = None
+            self._wake.set()
+
+    def _start_runner(self) -> None:
+        """Start the runner, or wake it so the new work starts now (called under the lock)."""
+        if self._runner is None:
+            self._wake.clear()
+            self._runner = threading.Thread(target=self._run, daemon=True, name="connection-monitor-hops")
+            self._runner.start()
+        else:
+            self._wake.set()
 
     def _needs_start(self, target_id: int, host: str, restart: bool) -> bool:
         session = self._session
@@ -101,13 +138,36 @@ class HopSession:
     def _run(self) -> None:
         while True:
             with self._lock:
-                session = self._due()
-                if session is None:
+                job = self._next()
+                if job is None:
                     self._runner = None
                     return
-            self._trace(session)
-            if self._wake.wait(INTERVAL_S):
+            if job:
+                self._trace(*job)
+            with self._lock:
+                now = self._clock()
+                waits = [INTERVAL_S] if self._session and not self._session.expired else []
+                if self._record:
+                    waits.append(max(0.0, self._record.due - now))
+            if self._wake.wait(min(waits, default=0)):
                 self._wake.clear()
+
+    def _next(self):
+        """(host, live session, recording) to trace now, False for nothing yet, None when nothing is left (under the lock)."""
+        session = self._due()
+        record = self._record
+        now = self._clock()
+        if record and now - record.renewed >= IDLE_S:
+            self._record = record = None
+        if session is None and record is None:
+            return None
+        if record and session and (record.target_id, record.host) == (session.target_id, session.host):
+            record.due = now + RECORD_INTERVAL_S  # the live rounds are recorded
+            return session.host, session, record
+        if record and now >= record.due:
+            record.due = now + RECORD_INTERVAL_S
+            return record.host, None, record
+        return (session.host, session, None) if session else False
 
     def _due(self) -> _Session | None:
         """The session to trace now (called under the lock); ends sessions that ran long enough or that nobody asks for."""
@@ -123,33 +183,81 @@ class HopSession:
             return None
         return session
 
-    def _trace(self, session: _Session) -> None:
+    def _trace(self, host: str, session: _Session | None, record: SimpleNamespace | None) -> None:
+        started = time.time()
         try:
-            result = self._probe.run(session.host, timeout_ms=TRACE_TIMEOUT_MS, probes=1)
+            result = self._probe.run(host, timeout_ms=TRACE_TIMEOUT_MS, probes=1)
         except Exception as e:  # the next round tries again
-            log.warning("Live hop trace failed: %s", e)
+            log.warning("Hop trace failed: %s", e)
             result = None
+        traced = result is not None and bool(result.hops)
         with self._lock:
-            if result is not None and result.hops:
+            if session and traced:
                 session.rounds.append(result)
-            else:
+            elif session:
                 session.failed += 1
+        if record and traced:
+            try:
+                record.save(record.target_id, started, result)
+            except Exception as e:  # a full disk must not end the measurement
+                log.warning("Recording hops failed: %s", e)
+
+
+def shared(runtime) -> HopSession:
+    """The instance's hop measurement, shared by the routes and the collector."""
+    # The cache lock is not reentrant: resolve the probe before asking for the session.
+    probe = runtime.derived_storage.get(PROBE_KEY, TracerouteProbe)
+    return runtime.derived_storage.get(RUNTIME_KEY, lambda: HopSession(probe, lambda: helper_usable(HELPER_PATH)))
+
+
+def round_replies(result):
+    """(hop index, address or None, host, latency) for each request of one trace."""
+    for hop in result.hops:
+        for ip, latency in hop.replies or [(hop.hop_ip, hop.latency_ms)]:
+            yield hop.hop_index, ip, hop.hop_host if ip == hop.hop_ip else None, latency
+
+
+def request_part(ip, host, latency) -> dict:
+    """One request as a summary of its own; merge() combines summaries in time order."""
+    if ip is None:
+        return dict.fromkeys(PART_FIELDS, None) | {"sent": 1, "answered": 0, "rtt_sum": 0.0, "jitter_sum": 0.0,
+                                                   "jitter_pairs": 0, "addresses": {}}
+    return {"sent": 1, "answered": 1, "rtt_sum": latency, "rtt_min": latency, "rtt_max": latency,
+            "jitter_sum": 0.0, "jitter_pairs": 0, "first_ms": latency, "last_ms": latency, "addresses": {ip: host}}
+
+
+def merge(parts) -> dict:
+    """Combine summaries in time order; jitter also counts the change between neighbouring summaries."""
+    out = request_part(None, None, None) | {"sent": 0}
+    for part in parts:
+        out["sent"] += part["sent"]
+        for ip, host in part["addresses"].items():
+            out["addresses"][ip] = out["addresses"].get(ip) or host
+        if not part["answered"]:
+            continue
+        for field in ("answered", "rtt_sum", "jitter_sum", "jitter_pairs"):
+            out[field] += part[field]
+        if out["last_ms"] is None:
+            out.update(rtt_min=part["rtt_min"], rtt_max=part["rtt_max"], first_ms=part["first_ms"])
+        else:
+            out.update(rtt_min=min(out["rtt_min"], part["rtt_min"]), rtt_max=max(out["rtt_max"], part["rtt_max"]))
+            out["jitter_sum"] += abs(part["first_ms"] - out["last_ms"])
+            out["jitter_pairs"] += 1
+        out["last_ms"] = part["last_ms"]
+    return out
+
+
+def hop_summary(parts) -> list[dict]:
+    """Per hop from (hop index, summary) pairs in time order: requests, loss, latency and answering addresses."""
+    by_hop: dict[int, list] = {}
+    for index, part in parts:
+        by_hop.setdefault(index, []).append(part)
+    return [_hop_stats(index, merge(by_hop[index])) for index in sorted(by_hop)]
 
 
 def summarize(session: _Session) -> dict:
-    """Per hop over all rounds: requests, loss, latency and the addresses that answered."""
+    """The live measurement over all its rounds."""
     rounds = list(session.rounds)
-    hops: dict[int, dict] = {}
-    for result in rounds:
-        for hop in result.hops:
-            entry = hops.setdefault(hop.hop_index, {"sent": 0, "latencies": [], "addresses": {}})
-            for ip, latency in hop.replies or [(hop.hop_ip, hop.latency_ms)]:
-                entry["sent"] += 1
-                if ip is None:
-                    continue
-                entry["latencies"].append(latency)
-                known = entry["addresses"].get(ip)
-                entry["addresses"][ip] = known or (hop.hop_host if ip == hop.hop_ip else None)
     return {
         "target_id": session.target_id,
         "started": session.started_at,
@@ -157,21 +265,26 @@ def summarize(session: _Session) -> dict:
         "failed": session.failed,
         "expired": session.expired,
         "reached_target": bool(rounds) and rounds[-1].reached_target,
-        "hops": [_hop_stats(index, hops[index]) for index in sorted(hops)],
+        "hops": hop_summary((index, request_part(ip, host, latency))
+                            for result in rounds for index, ip, host, latency in round_replies(result)),
     }
 
 
-def _hop_stats(index: int, entry: dict) -> dict:
-    lat = entry["latencies"]
-    sent = entry["sent"]
+def bucket_part(row) -> dict:
+    """A stored hop bucket as a summary."""
+    return {field: row[field] for field in PART_FIELDS} | {"addresses": json.loads(row["addresses"])}
+
+
+def _hop_stats(index: int, m: dict) -> dict:
+    sent, answered = m["sent"], m["answered"]
     return {
         "hop_index": index,
-        "addresses": [{"ip": ip, "host": host} for ip, host in entry["addresses"].items()],
+        "addresses": [{"ip": ip, "host": host} for ip, host in m["addresses"].items()],
         "sent": sent,
-        "loss_pct": round((sent - len(lat)) / sent * 100, 2),
-        "avg_ms": round(sum(lat) / len(lat), 2) if lat else None,
-        "min_ms": min(lat) if lat else None,
-        "max_ms": max(lat) if lat else None,
+        "loss_pct": round((sent - answered) / sent * 100, 2),
+        "avg_ms": round(m["rtt_sum"] / answered, 2) if answered else None,
+        "min_ms": m["rtt_min"],
+        "max_ms": m["rtt_max"],
         # Mean change between consecutive answers.
-        "jitter_ms": round(sum(abs(b - a) for a, b in zip(lat, lat[1:])) / (len(lat) - 1), 2) if len(lat) > 1 else None,
+        "jitter_ms": round(m["jitter_sum"] / m["jitter_pairs"], 2) if m["jitter_pairs"] else None,
     }

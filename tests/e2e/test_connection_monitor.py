@@ -682,6 +682,34 @@ def test_connection_monitor_hop_measurement_stops_asking_when_it_cannot_go_on(de
         assert restarted.value.url.endswith("?restart=1")
 
 
+@pytest.mark.parametrize("recording", [True, False])
+def test_connection_monitor_hops_of_the_shown_period(demo_page, recording):
+    """The shown period reads the recorded hops for the chart's range, then for its zoom, and measures nothing live."""
+    page = demo_page
+    page.clock.install()  # no refresh redraws the chart during the drag
+    period = {"target_id": 1, "recording": recording, "hops": HOPS["hops"] if recording else []}
+    calls = _route_hops(page, lambda request: {"json": period if request.method == "GET" else HOPS})
+    _open_cm(page, expert=True)
+    expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    with page.expect_request(_hop_request("GET")) as whole:
+        page.locator('#cm-hops-mode [data-hops-mode="period"]').click()
+    expect(page.locator('#cm-hops-mode [data-hops-mode="period"]')).to_have_attribute("aria-pressed", "true")
+    assert ("DELETE" in [m for m, _ in calls]) and "start=" in whole.value.url
+    unrecorded = page.locator("#cm-hops-unrecorded")
+    if not recording:
+        expect(unrecorded).to_be_visible()
+        expect(page.locator("#cm-hops-table")).to_be_hidden()
+        return
+    expect(unrecorded).to_be_hidden()
+    expect(page.locator("#cm-hops-status")).to_have_text("")
+    expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    with page.expect_request(_hop_request("GET")) as zoomed:
+        _drag(page, 0.4, 0.6)
+    span = lambda url: float(re.search(r"end=([\d.]+)", url)[1]) - float(re.search(r"start=([\d.]+)", url)[1])
+    assert span(zoomed.value.url) < span(whole.value.url) / 2
+    assert [m for m, _ in calls].count("POST") == 1
+
+
 def test_connection_monitor_expert_mode_shows_traceroutes_and_is_remembered(demo_page):
     """Traceroutes belong to expert mode: hidden by default, shown by the switch, kept after a reload."""
     page = demo_page

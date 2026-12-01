@@ -85,5 +85,14 @@
   "cm_export_outages": "Esporta interruzioni (CSV)",
   "cm_targets_label": "Destinazioni: mostra o nascondi nel grafico",
   "cm_chip_loss": "{value} di perdita",
-  "cm_mode_badge": "Modalità {method}"
+  "cm_mode_badge": "Modalità {method}",
+  "cm_hop_record": "Registra gli hop",
+  "cm_hop_record_off": "Disattivato",
+  "cm_hop_record_hint": "Traccia questa destinazione una volta al minuto e conserva i valori di ogni hop, così la modalità esperto può mostrarli anche per periodi passati. Richiede l’helper traceroute ICMP (NET_RAW).",
+  "traceroute.mode_label": "Valori degli hop",
+  "traceroute.mode_live": "Live",
+  "traceroute.mode_period": "Periodo mostrato",
+  "traceroute.period_unrecorded": "Gli hop di questa destinazione non vengono registrati.",
+  "traceroute.period_settings": "Registrali nelle impostazioni",
+  "traceroute.period_empty": "Nessun valore di hop registrato in questo periodo."
 }

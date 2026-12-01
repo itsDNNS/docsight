@@ -1,5 +1,6 @@
 """SQLite storage for Connection Monitor targets and samples."""
 
+import json
 import logging
 import math
 import os
@@ -8,6 +9,7 @@ from datetime import date, timedelta
 from app.storage.migrations import run_migrations
 from app.storage.sqlite import DatabaseAccess, bulk_write
 from app.tz import local_to_utc, parse_utc
+from .hop_session import PART_FIELDS, bucket_part, merge, request_part, round_replies
 from .migrations import MIGRATIONS
 import time
 
@@ -18,6 +20,9 @@ logger = logging.getLogger(__name__)
 RAW_MAX_AGE = 7 * 86400
 AGG_60S_MAX_AGE = 30 * 86400
 AGG_300S_MAX_AGE = 90 * 86400
+# Recorded hops: requests for a day, then 300 s buckets until HOP_300S_MAX_AGE, 3600 s after that.
+HOP_RAW_MAX_AGE = 86400
+HOP_300S_MAX_AGE = 30 * 86400
 
 
 def p95_index(count: int) -> int:
@@ -524,6 +529,48 @@ class ConnectionMonitorStorage(DatabaseAccess):
                 )
             return created
 
+    # --- Recorded hops ---
+
+    def save_hop_round(self, target_id: int, timestamp: float, result) -> None:
+        bulk_write(
+            self.db_path,
+            "INSERT INTO hop_samples (target_id, timestamp, hop_index, hop_ip, hop_host, rtt_ms) VALUES (?, ?, ?, ?, ?, ?)",
+            [(target_id, timestamp, *reply) for reply in round_replies(result)],
+        )
+
+    def hop_parts(self, target_id: int, start: float, end: float) -> list[tuple[int, dict]]:
+        """(hop index, summary) in time order for [start, end): buckets first, they are older than any request row."""
+        span = "target_id = ? AND timestamp >= ? AND timestamp < ?"
+        with self._read() as conn:
+            buckets = conn.execute(f"SELECT * FROM hop_buckets WHERE {span} ORDER BY timestamp", (target_id, start, end)).fetchall()
+            requests = conn.execute(f"SELECT * FROM hop_samples WHERE {span} ORDER BY timestamp, id", (target_id, start, end)).fetchall()
+        return ([(row["hop_index"], bucket_part(row)) for row in buckets]
+                + [(row["hop_index"], request_part(row["hop_ip"], row["hop_host"], row["rtt_ms"])) for row in requests])
+
+    def aggregate_hops(self, now: float | None = None) -> None:
+        """Requests older than a day become 300 s buckets, those older than 30 days 3600 s buckets.
+
+        Cutoffs fall on bucket boundaries, so a bucket is always built from all of its sources at once.
+        """
+        now = time.time() if now is None else now
+        steps = (("hop_samples", "1 = 1", HOP_RAW_MAX_AGE, 300), ("hop_buckets", "bucket_seconds = 300", HOP_300S_MAX_AGE, 3600))
+        for table, kind, age, size in steps:
+            cutoff = (now - age) // size * size
+            with self._write() as conn:
+                rows = conn.execute(f"SELECT * FROM {table} WHERE {kind} AND timestamp < ? ORDER BY timestamp, rowid", (cutoff,)).fetchall()
+                buckets: dict[tuple, list] = {}
+                for row in rows:
+                    part = bucket_part(row) if table == "hop_buckets" else request_part(row["hop_ip"], row["hop_host"], row["rtt_ms"])
+                    buckets.setdefault((row["target_id"], row["timestamp"] // size * size, row["hop_index"]), []).append(part)
+                for (tid, start, index), parts in buckets.items():
+                    m = merge(parts)
+                    conn.execute(
+                        f"INSERT OR REPLACE INTO hop_buckets (target_id, timestamp, bucket_seconds, hop_index, {', '.join(PART_FIELDS)}, addresses)"
+                        f" VALUES ({', '.join('?' * (len(PART_FIELDS) + 5))})",
+                        (tid, start, size, index, *(m[f] for f in PART_FIELDS), json.dumps(m["addresses"])),
+                    )
+                conn.execute(f"DELETE FROM {table} WHERE {kind} AND timestamp < ?", (cutoff,))
+
     def aggregate(self, tz_name):
         """Run the full aggregation cascade for all targets.
 
@@ -549,6 +596,7 @@ class ConnectionMonitorStorage(DatabaseAccess):
                 tid, cutoff=now - AGG_300S_MAX_AGE,
                 source_seconds=300, target_seconds=3600
             )
+        self.aggregate_hops()
 
     # --- Traceroute CRUD ---
 
@@ -619,8 +667,9 @@ class ConnectionMonitorStorage(DatabaseAccess):
             return 0
         cutoff = time.time() - (retention_days * 86400)
         with self._write() as conn:
+            not_pinned = self._not_pinned(conn, tz_name)
             cur = conn.execute(
-                "DELETE FROM connection_samples WHERE timestamp < ?" + self._not_pinned(conn, tz_name),
+                "DELETE FROM connection_samples WHERE timestamp < ?" + not_pinned,
                 (cutoff,),
             )
             deleted = cur.rowcount
@@ -629,6 +678,8 @@ class ConnectionMonitorStorage(DatabaseAccess):
                 (cutoff,),
             )
             deleted += cur2.rowcount
+            # Recorded hops of pinned days stay, as their samples do.
+            deleted += conn.execute("DELETE FROM hop_buckets WHERE timestamp < ?" + not_pinned, (cutoff,)).rowcount
             if deleted:
                 logger.info("Connection Monitor: cleaned up %d old samples/buckets", deleted)
             return deleted

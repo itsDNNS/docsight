@@ -10,7 +10,7 @@ from app.modules.connection_monitor.event_rules import ConnectionEventRules
 from app.modules.connection_monitor.probe import ProbeEngine, timeout_result
 from app.modules.connection_monitor.storage import ConnectionMonitorStorage
 from app.modules.connection_monitor.traceroute_probe import TracerouteProbe
-from app.modules.connection_monitor.hop_session import RUNTIME_KEY as HOP_SESSION_KEY
+from app.modules.connection_monitor import hop_session
 from app.modules.connection_monitor.traceroute_trigger import TracerouteTrigger
 from app.tz import get_tz_name
 
@@ -88,6 +88,7 @@ class ConnectionMonitorCollector(Collector):
             interval_ms = configured_probe_interval_ms(self._config_mgr)
             all_targets = self._cm_storage.get_targets()
             self._sync_target_intervals(all_targets, interval_ms)
+            self._sync_hop_recording(all_targets)
             targets = [t for t in all_targets if t["enabled"]]
             if not targets:
                 return CollectorResult(source=self.name)
@@ -212,6 +213,15 @@ class ConnectionMonitorCollector(Collector):
                 self._cm_storage.update_target(t["id"], poll_interval_ms=interval_ms)
                 t["poll_interval_ms"] = interval_ms
 
+    def _sync_hop_recording(self, targets: list[dict]):
+        """Renew the hop recording of the chosen target; it ends once the monitor stops renewing it."""
+        chosen = self._config_mgr.get("connection_monitor_hop_record_target", 0)
+        target = next((t for t in targets if t["id"] == chosen and t["host"].strip()), None)
+        if target or self._web.derived_storage.value(hop_session.RUNTIME_KEY, None):
+            hop_session.shared(self._web).record(
+                target and target["id"], target and target["host"], self._cm_storage.save_hop_round
+            )
+
     def _ensure_default_targets(self):
         """Seed default targets on first enable."""
         if self._seeded:
@@ -229,6 +239,6 @@ class ConnectionMonitorCollector(Collector):
     def stop(self):
         """Shutdown background resources."""
         self._traceroute_trigger.shutdown()
-        hops = self._web.derived_storage.value(HOP_SESSION_KEY, None)
+        hops = self._web.derived_storage.value(hop_session.RUNTIME_KEY, None)
         if hops:
             hops.stop()

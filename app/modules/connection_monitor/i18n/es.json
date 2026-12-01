@@ -85,5 +85,14 @@
   "cm_export_outages": "Exportar cortes (CSV)",
   "cm_targets_label": "Destinos: mostrar u ocultar en el gráfico",
   "cm_chip_loss": "{value} de pérdida",
-  "cm_mode_badge": "Modo {method}"
+  "cm_mode_badge": "Modo {method}",
+  "cm_hop_record": "Registrar saltos",
+  "cm_hop_record_off": "Desactivado",
+  "cm_hop_record_hint": "Traza este destino una vez por minuto y guarda los valores de cada salto para que el modo experto pueda mostrarlos en periodos pasados. Requiere el asistente de traceroute ICMP (NET_RAW).",
+  "traceroute.mode_label": "Valores de los saltos",
+  "traceroute.mode_live": "En directo",
+  "traceroute.mode_period": "Periodo mostrado",
+  "traceroute.period_unrecorded": "Los saltos de este destino no se registran.",
+  "traceroute.period_settings": "Registrarlos en Ajustes",
+  "traceroute.period_empty": "No hay valores de saltos registrados en este periodo."
 }

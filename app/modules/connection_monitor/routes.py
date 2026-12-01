@@ -19,12 +19,13 @@ from app.web_auth import require_auth
 from app.runtime import current_runtime
 
 from .collector import configured_probe_interval_ms
-from .hop_session import RUNTIME_KEY as HOP_SESSION_KEY, HopSession, HopsUnavailable
-from .probe import ProbeEngine, helper_usable
+from . import hop_session
+from .hop_session import HopsUnavailable
+from .probe import ProbeEngine
 from .storage import (
     AGG_300S_MAX_AGE, AGG_60S_MAX_AGE, RAW_MAX_AGE, ConnectionMonitorStorage, p95_index, pinned_day_range,
 )
-from .traceroute_probe import HELPER_PATH, TracerouteProbe
+from .traceroute_probe import TracerouteProbe
 
 logger = logging.getLogger(__name__)
 
@@ -54,18 +55,11 @@ def _get_probe_engine():
 
 
 def _get_traceroute_probe():
-    return current_runtime().derived_storage.get(
-        "connection_monitor_traceroute_probe", TracerouteProbe
-    )
+    return current_runtime().derived_storage.get(hop_session.PROBE_KEY, TracerouteProbe)
 
 
 def _get_hop_session():
-    # The cache lock is not reentrant: resolve the probe before asking for the session.
-    probe = _get_traceroute_probe()
-    return current_runtime().derived_storage.get(
-        HOP_SESSION_KEY,
-        lambda: HopSession(probe, lambda: helper_usable(HELPER_PATH)),
-    )
+    return hop_session.shared(current_runtime())
 
 
 # --- Targets ---
@@ -683,6 +677,24 @@ def api_hops(target_id):
         return jsonify({"error": "unavailable"}), 409
     summary["started"] = epoch_to_utc(summary["started"])
     return jsonify(summary)
+
+
+@bp.route("/api/connection-monitor/hops/<int:target_id>", methods=["GET"])
+@require_auth
+def api_hop_history(target_id):
+    """Recorded per-hop summary of this target for [start, end), in the shape of the live one."""
+    start = request.args.get("start", type=float)
+    end = request.args.get("end", type=float)
+    if start is None or end is None or end <= start:
+        return jsonify({"error": "start and end are required"}), 400
+    storage = _get_cm_storage()
+    if not storage.get_target(target_id):
+        return jsonify({"error": "Target not found"}), 404
+    return jsonify({
+        "target_id": target_id,
+        "recording": current_runtime().config_manager.get("connection_monitor_hop_record_target", 0) == target_id,
+        "hops": hop_session.hop_summary(storage.hop_parts(target_id, start, end)),
+    })
 
 
 @bp.route("/api/connection-monitor/hops/<int:target_id>", methods=["DELETE"])

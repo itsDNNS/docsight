@@ -296,6 +296,13 @@
                 syncHops();
             }).observe(view, {attributes: true, attributeFilter: ['class']});
             document.getElementById('cm-hops-continue').addEventListener('click', function() { syncHops(true); });
+            document.querySelectorAll('#cm-hops-mode [data-hops-mode]').forEach(function(button) {
+                button.addEventListener('click', function() {
+                    hopMode = button.dataset.hopsMode;
+                    selectSegment(button);
+                    syncHops();
+                });
+            });
             expert.addEventListener('click', function() {
                 var on = expert.getAttribute('aria-checked') !== 'true';
                 setExpert(on);
@@ -440,7 +447,9 @@
                 if (meta && meta.resolution) lastResolution = meta.resolution;
                 hideNoData();
                 lastTargetData = allTargetData;
+                lastWindow = {start: start, end: end};
                 if (!chartView) renderNumbers(allTargetData);
+                if (hopMode === 'period') syncHops();
                 var outages = renderOutages(groupOutages(allOutageData));
                 var chartRange = pinnedDayView ? 86400 : currentRange;
                 CMCharts.renderCombinedChart('cm-combined-chart', allTargetData, chartRange, outages, {
@@ -514,6 +523,7 @@
         var seq = ++viewSeq;
         var wasZoomed = !!chartView;
         chartView = view;
+        if (hopMode === 'period') syncHops();
         var line = document.getElementById('cm-view-line');
         if (!view) {
             // Already on the whole range: the numbers of this load are shown.
@@ -867,6 +877,8 @@
     var hopTimer = null;
     var hopsTarget = null; // the target the server measures for this page, null while nothing runs
     var hopSeq = 0;
+    var hopMode = 'live'; // 'period': the recorded hops of the chart's range or zoom
+    var lastWindow = null; // the range of the latest load
 
     function stopHops() {
         ++hopSeq; // a request still on its way may neither draw nor plan the next one
@@ -879,6 +891,16 @@
         var panel = document.getElementById('cm-traceroute-panel');
         if (!trSelectedTargetId || !panel || panel.hidden || !panel.closest('.view.active')) {
             stopHops();
+            return;
+        }
+        if (hopMode === 'period') {
+            stopHops(); // nothing needs to be measured live meanwhile
+            var view = chartView || lastWindow;
+            if (!view) return;
+            var periodSeq = ++hopSeq;
+            docsightJson('/api/connection-monitor/hops/' + trSelectedTargetId + '?start=' + view.start + '&end=' + view.end)
+                .then(function(data) { return data; }, function() { return {failure: true}; })
+                .then(function(data) { if (periodSeq === hopSeq) renderHops(data); });
             return;
         }
         if (document.hidden) {
@@ -913,8 +935,11 @@
         document.getElementById('cm-hops-title').textContent = box.dataset.lTitle.replace('{target}', target ? target.label : '');
         document.getElementById('cm-hops-note').hidden = data.failure !== 409;
         document.getElementById('cm-hops-ended').hidden = !data.expired;
+        document.getElementById('cm-hops-unrecorded').hidden = !(ok && data.recording === false && !data.hops.length);
         var status = [];
-        if (ok && !data.expired) {
+        if (ok && !data.started) {
+            if (data.recording && !data.hops.length) status.push(box.dataset.lPeriodEmpty);
+        } else if (ok && !data.expired) {
             status.push(box.dataset.lStatus.replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds));
             if (data.failed) status.push(box.dataset.lFailed.replace('{count}', data.failed));
             if (data.rounds && !data.reached_target) status.push(box.dataset.lUnreached);

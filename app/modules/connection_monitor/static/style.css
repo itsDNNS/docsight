@@ -483,6 +483,7 @@
 
 /* Live hops: a quiet table; on phones the shared data table turns each hop into a labelled card. */
 .cm-hops { margin-bottom: var(--space-lg); }
+.cm-hops .segmented { margin-bottom: var(--space-sm); }
 .cm-hops-status, .cm-hops-note { margin: 0 0 var(--space-sm); color: var(--muted); font-size: 0.82rem; }
 .cm-hop-host span { display: block; }
 .cm-hop-loss { color: var(--crit); }

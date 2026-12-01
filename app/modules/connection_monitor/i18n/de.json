@@ -85,5 +85,14 @@
   "cm_export_outages": "Ausfälle exportieren (CSV)",
   "cm_targets_label": "Ziele: im Diagramm ein- oder ausblenden",
   "cm_chip_loss": "{value} Verlust",
-  "cm_mode_badge": "{method}-Modus"
+  "cm_mode_badge": "{method}-Modus",
+  "cm_hop_record": "Hops aufzeichnen",
+  "cm_hop_record_off": "Aus",
+  "cm_hop_record_hint": "Verfolgt dieses Ziel einmal pro Minute und behält die Werte jedes Hops, damit der Expertenmodus sie auch für vergangene Zeiträume zeigen kann. Braucht den ICMP-Traceroute-Helfer (NET_RAW).",
+  "traceroute.mode_label": "Hop-Werte",
+  "traceroute.mode_live": "Live",
+  "traceroute.mode_period": "Gezeigter Zeitraum",
+  "traceroute.period_unrecorded": "Die Hops dieses Ziels werden nicht aufgezeichnet.",
+  "traceroute.period_settings": "In den Einstellungen aufzeichnen",
+  "traceroute.period_empty": "Für diesen Zeitraum gibt es keine aufgezeichneten Hop-Werte."
 }
