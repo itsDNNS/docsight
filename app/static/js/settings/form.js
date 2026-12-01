@@ -16,7 +16,7 @@ function showTestResult(el, state, text) {
     el.style.display = 'flex';
     el.textContent = '';
     var mark = document.createElement('span');
-    mark.textContent = {loading: '\u23F3', ok: '\u2713', fail: '\u2717'}[state];
+    mark.textContent = {loading: '\u23F3', ok: '\u2713', warn: '!', fail: '\u2717'}[state];
     if (state === 'ok') mark.className = 'check-icon';
     el.appendChild(mark);
     el.appendChild(document.createTextNode(' ' + text));

@@ -10,6 +10,7 @@
     var themes = S.themes({showToast: form.showToast, guardUnsaved: form.guardUnsaved, saveInstantly: form.saveInstantly});
     var smartCapture = S.smart_capture({showToast: form.showToast});
     var registry = S.module_registry({showToast: form.showToast});
+    var doctor = S.doctor({showTestResult: form.showTestResult});
     navigation = S.navigation({syncSaveFooter: form.syncSaveFooter, onSection: function(id, panel) {
         if (id === 'access') tokens.loadApiTokens();
         if (panel && panel.querySelector('#backup-list')) backups.loadBackupList();
@@ -32,6 +33,7 @@
     expose(themes, 'toggleThemeFromAppearance applyFontToggle previewTheme cancelPreview applyPreviewedTheme applyTheme refreshRegistry');
     expose(notifications, 'subscribePwaPush unsubscribePwaPush');
     expose(registry, 'refreshModuleRegistry');
+    expose(doctor, 'runDoctorCheck');
     document.addEventListener('DOMContentLoaded', function() {
         if (typeof lucide !== 'undefined') lucide.createIcons();
         [themes, connections, backups, notifications, smartCapture, form, navigation, search].forEach(function(owner) { owner.init(); });

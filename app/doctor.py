@@ -425,7 +425,7 @@ def _check_configured_mode(raw_config: Mapping[str, Any], environ: Mapping[str, 
 def _check_backup(raw_config: Mapping[str, Any], environ: Mapping[str, str]) -> CheckResult:
     enabled = parse_stored_bool(_config_value(raw_config, environ, "backup_enabled"))
     backup_path = _config_value(raw_config, environ, "backup_path")
-    if not enabled and not backup_path:
+    if not enabled:  # the backup module stores a default folder, which only matters with backups on
         return CheckResult(
             id="storage.backup_path",
             category="storage",
@@ -433,7 +433,7 @@ def _check_backup(raw_config: Mapping[str, Any], environ: Mapping[str, str]) -> 
             message="automatic backups are not configured",
             core=False,
         )
-    if enabled and not backup_path:
+    if not backup_path:
         return CheckResult(
             id="storage.backup_path",
             category="storage",

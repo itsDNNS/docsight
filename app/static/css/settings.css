@@ -347,11 +347,16 @@ button.notification-collapse-button {
   color: var(--good);
   border: 1px solid color-mix(in srgb, var(--good) 20%, transparent);
 }
-.test-fail {
+.test-fail, .test-warn {
   display: flex;
   background: color-mix(in srgb, var(--crit) 10%, transparent);
   color: var(--crit);
   border: 1px solid color-mix(in srgb, var(--crit) 20%, transparent);
+}
+.test-warn {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 20%, transparent);
 }
 .test-loading {
   display: flex;
@@ -1195,6 +1200,9 @@ button.notification-collapse-button {
 .settings-note-tight { display: block; margin-bottom: var(--space-md); }
 .settings-test-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 .test-result-static { display: flex; }
+.doctor-results { list-style: none; padding: 0; margin: var(--space-sm) 0 0; display: grid; gap: var(--space-sm); }
+.doctor-results:empty { display: none; }
+.doctor-results li { min-width: 0; overflow-wrap: anywhere; }
 .isp-icon-preview { display: none; width: 28px; height: 28px; border-radius: 6px; }
 .registry-empty-icon { width: 40px; height: 40px; opacity: 0.3; }
 .theme-active-badge svg, .theme-active-badge i:where([data-lucide]) { width: 14px; height: 14px; }

@@ -92,7 +92,7 @@ def test_stored_bool_readers_keep_their_meaning(tmp_data_dir, monkeypatch, value
     assert bool(config.get("metrics_require_token")) is enabled
     assert SmartCaptureEngine(None, config)._is_enabled() is enabled
     assert _check_configured_mode(stored, {}).details["demo_mode"] is enabled
-    assert _check_backup(stored, {}).details["enabled"] is enabled
+    assert (_check_backup(stored, {}).status != "skipped") is enabled
     apprise = next(check for check in _check_integrations(stored, {}) if check.id == "integration.apprise")
     assert apprise.details["enabled"] is enabled
     assert (_check_admin_password(stored, {}).status == "skipped") is enabled
