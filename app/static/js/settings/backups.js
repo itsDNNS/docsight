@@ -261,6 +261,53 @@ function _createBrowseItem(label, targetPath, iconName, isMuted) {
     return div;
 }
 
+/* ── Restore ── */
+function validateSettingsRestore() {
+    var file = document.getElementById('settings-restore-file').files[0];
+    var meta = document.getElementById('settings-restore-meta');
+    var el = document.getElementById('settings-restore-result');
+    meta.hidden = true;
+    el.style.display = 'none';
+    if (!file) return;
+    showTestResult(el, 'loading', T.restore_validating);
+    DOCSightRestore.validate(file).then(function(res) {
+        if (!res.valid) throw new Error(res.error || T.invalid_backup);
+        if (document.getElementById('settings-restore-file').files[0] !== file) return;  // another file was picked meanwhile
+        el.style.display = 'none';
+        DOCSightRestore.describe(document.getElementById('settings-restore-meta-info'), res.meta,
+            {version: T.restore_version, date: T.restore_date, tables: T.restore_tables},
+            function(timestamp) { return formatDocsightTime(timestamp, 'datetime'); });
+        meta.hidden = false;
+    }).catch(function(err) {
+        if (document.getElementById('settings-restore-file').files[0] === file) showTestResult(el, 'fail', err.message || T.network_error);
+    });
+}
+
+function restoreFromSettings() {
+    var input = document.getElementById('settings-restore-file');
+    var file = input.files[0];
+    var btn = document.getElementById('settings-restore-btn');
+    var el = document.getElementById('settings-restore-result');
+    if (!file) return;
+    docsightConfirm({
+        title: T.restore_title, message: T.restore_replace_warning,
+        confirmText: T.restore_confirm, cancelText: T.cancel, danger: true
+    }).then(function(confirmed) {
+        if (!confirmed) return;
+        btn.disabled = input.disabled = true;
+        showTestResult(el, 'loading', T.restore_restoring);
+        return DOCSightRestore.restore(file).then(function(res) {
+            if (!res.success) throw new Error(res.error || T.restore_failed);
+            showTestResult(el, 'ok', T.restore_success);
+            // The dashboard shows the restored data, or leads to the setup when the backup has no configuration.
+            setTimeout(function() { window.location.href = docsightUrl('/'); }, 2000);
+        });
+    }).catch(function(err) {
+        showTestResult(el, 'fail', err.message || T.network_error);
+        btn.disabled = input.disabled = false;
+    });
+}
+
 function init() {
     var checkbox = document.getElementById('backup_enabled');
     var settings = document.getElementById('backup-auto-settings');
@@ -269,5 +316,5 @@ function init() {
         settings.toggleAttribute('inert', !checkbox.checked);
     });
 }
-return {init, downloadBackup, backupNow, loadBackupList, openBrowseModal, closeBrowseModal, selectBrowsePath};
+return {init, downloadBackup, backupNow, loadBackupList, openBrowseModal, closeBrowseModal, selectBrowsePath, validateSettingsRestore, restoreFromSettings};
 };
