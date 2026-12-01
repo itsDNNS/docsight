@@ -493,6 +493,7 @@
   "compare_no_data_range": "Geen gegevens voor de geselecteerde kanalen in dit tijdsbereik.",
   "restore_title": "Back-up herstellen",
   "restore_desc": "Upload een DOCSight-back-upbestand om uw gegevens te herstellen",
+  "restore_replace_warning": "Herstellen vervangt de huidige gegevens en instellingen door de back-up. Download eerst een back-up als je ze wilt bewaren. Daarna geldt het beheerderswachtwoord uit de back-up.",
   "restore_select_file": "Selecteer back-upbestand (.tar.gz)",
   "restore_validating": "Valideren...",
   "restore_confirm": "Herstellen",

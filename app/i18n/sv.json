@@ -493,6 +493,7 @@
   "compare_no_data_range": "Ingen data för de valda kanalerna inom detta tidsintervall.",
   "restore_title": "Återställ säkerhetskopia",
   "restore_desc": "Ladda upp en DOCSight säkerhetskopia för att återställa dina data",
+  "restore_replace_warning": "Återställningen ersätter aktuella data och inställningar med säkerhetskopian. Ladda ned en säkerhetskopia först om du vill behålla dem. Därefter gäller administratörslösenordet från säkerhetskopian.",
   "restore_select_file": "Välj säkerhetskopia (.tar.gz)",
   "restore_validating": "Validerar...",
   "restore_confirm": "Återställ",

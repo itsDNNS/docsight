@@ -493,6 +493,7 @@
   "compare_no_data_range": "Brak danych dla wybranych kanałów w tym przedziale czasowym.",
   "restore_title": "Przywróć kopię zapasową",
   "restore_desc": "Prześlij plik kopii zapasowej DOCSight, aby przywrócić dane",
+  "restore_replace_warning": "Przywrócenie zastępuje bieżące dane i ustawienia kopią zapasową. Jeśli chcesz je zachować, najpierw pobierz kopię zapasową. Następnie obowiązuje hasło administratora z kopii zapasowej.",
   "restore_select_file": "Wybierz plik kopii zapasowej (.tar.gz)",
   "restore_validating": "Sprawdzanie poprawności...",
   "restore_confirm": "Przywróć",

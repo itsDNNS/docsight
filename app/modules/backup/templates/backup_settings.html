@@ -22,6 +22,35 @@
         <div class="test-result" id="backup-download-result"></div>
     </div>
 
+    <!-- Restore -->
+    <div class="card">
+        <div class="card-header">
+            <div class="card-title-group">
+                <div class="card-icon">
+                    <i data-lucide="archive-restore"></i>
+                </div>
+                <div>
+                    <div class="card-title">{{ t.restore_title }}</div>
+                    <div class="card-subtitle">{{ t.restore_desc }} <a class="card-help" href="https://github.com/itsDNNS/docsight/wiki/Backup-and-Restore#restore-from-backup" target="_blank" rel="noopener noreferrer">{{ t.settings_learn_more }}</a></div>
+                </div>
+            </div>
+        </div>
+        <p class="form-hint">{{ t.restore_replace_warning }}</p>
+        <div class="form-field settings-gap">
+            <label class="form-label" for="settings-restore-file">{{ t.restore_select_file }}</label>
+            {# No name: the file is uploaded on its own and is not part of the settings form. #}
+            <input class="form-input" type="file" id="settings-restore-file" accept=".tar.gz,.gz" data-change-action="validateSettingsRestore">
+        </div>
+        <div class="settings-gap" id="settings-restore-meta" hidden>
+            <p class="form-hint settings-gap-below" id="settings-restore-meta-info"></p>
+            <button type="button" class="btn btn-danger" data-action="restoreFromSettings" id="settings-restore-btn">
+                <i data-lucide="archive-restore"></i>
+                {{ t.restore_confirm }}
+            </button>
+        </div>
+        <div class="test-result" id="settings-restore-result"></div>
+    </div>
+
     <!-- Automatic Backups -->
     <div class="card">
         <div class="card-header">

@@ -493,6 +493,7 @@
   "compare_no_data_range": "Nema podataka za odabrane kanale u ovom vremenskom rasponu.",
   "restore_title": "Vrati sigurnosnu kopiju",
   "restore_desc": "Učitajte datoteku sigurnosne kopije DOCSight da vratite svoje podatke",
+  "restore_replace_warning": "Vraćanje zamjenjuje trenutačne podatke i postavke sigurnosnom kopijom. Ako ih želite zadržati, najprije preuzmite sigurnosnu kopiju. Nakon toga vrijedi administratorska lozinka iz sigurnosne kopije.",
   "restore_select_file": "Odaberite datoteku sigurnosne kopije (.tar.gz)",
   "restore_validating": "Provjera...",
   "restore_confirm": "Vrati",

@@ -623,35 +623,6 @@ function _showResultError(resultDiv, msg) {
     resultDiv.textContent = '✗ ' + msg;
 }
 
-function _buildMetaInfo(container, meta) {
-    while (container.firstChild) container.removeChild(container.firstChild);
-    /* No time zone is configured yet during setup, so the browser zone applies. */
-    var date = meta.timestamp ? DOCSightBrowserContracts.formatTimestamp(meta.timestamp, {
-        locale: document.documentElement.lang || undefined
-    }) : '?';
-
-    var b1 = document.createElement('strong');
-    b1.textContent = SETUP_T.restore_version + ':';
-    container.appendChild(b1);
-    container.appendChild(document.createTextNode(' ' + (meta.app_version || '?')));
-    container.appendChild(document.createElement('br'));
-
-    var b2 = document.createElement('strong');
-    b2.textContent = SETUP_T.restore_date + ':';
-    container.appendChild(b2);
-    container.appendChild(document.createTextNode(' ' + date));
-
-    if (meta.tables) {
-        var tkeys = Object.keys(meta.tables);
-        var tables = tkeys.map(function(k) { return k + ': ' + meta.tables[k]; }).join(', ');
-        container.appendChild(document.createElement('br'));
-        var b3 = document.createElement('strong');
-        b3.textContent = SETUP_T.restore_tables + ':';
-        container.appendChild(b3);
-        container.appendChild(document.createTextNode(' ' + tables));
-    }
-}
-
 async function validateRestoreFile() {
     var fileInput = document.getElementById('restore-file');
     var metaDiv = document.getElementById('restore-meta');
@@ -663,16 +634,17 @@ async function validateRestoreFile() {
 
     _showResultLoading(resultDiv, SETUP_T.restore_validating);
 
-    var formData = new FormData();
-    formData.append('file', fileInput.files[0]);
-
     try {
-        var response = await fetch(docsightUrl('/api/restore/validate'), { method: 'POST', body: formData });
-        var res = await response.json();
+        var res = await DOCSightRestore.validate(fileInput.files[0]);
 
         if (res.valid) {
             resultDiv.style.display = 'none';
-            _buildMetaInfo(document.getElementById('restore-meta-info'), res.meta);
+            /* No time zone is configured yet during setup, so the browser zone applies. */
+            DOCSightRestore.describe(document.getElementById('restore-meta-info'), res.meta,
+                {version: SETUP_T.restore_version, date: SETUP_T.restore_date, tables: SETUP_T.restore_tables},
+                function(timestamp) {
+                    return DOCSightBrowserContracts.formatTimestamp(timestamp, {locale: document.documentElement.lang || undefined});
+                });
             metaDiv.hidden = false;
         } else {
             _showResultError(resultDiv, res.error || SETUP_T.invalid_backup);
@@ -692,12 +664,8 @@ async function doRestore() {
     btn.disabled = true;
     _showResultLoading(resultDiv, SETUP_T.restore_restoring);
 
-    var formData = new FormData();
-    formData.append('file', fileInput.files[0]);
-
     try {
-        var response = await fetch(docsightUrl('/api/restore'), { method: 'POST', body: formData });
-        var res = await response.json();
+        var res = await DOCSightRestore.restore(fileInput.files[0]);
 
         if (res.success) {
             resultDiv.className = 'test-result success';

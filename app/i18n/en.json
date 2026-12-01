@@ -493,6 +493,7 @@
   "compare_no_data_range": "No data for the selected channels in this time range.",
   "restore_title": "Restore Backup",
   "restore_desc": "Upload a DOCSight backup file to restore your data",
+  "restore_replace_warning": "Restoring replaces the current data and settings with the backup. Download a backup first if you want to keep them. The admin password from the backup applies afterwards.",
   "restore_select_file": "Select backup file (.tar.gz)",
   "restore_validating": "Validating...",
   "restore_confirm": "Restore",

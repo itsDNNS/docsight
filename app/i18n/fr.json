@@ -485,6 +485,7 @@
   "compare_no_data_range": "Aucune donnee pour les canaux selectionnes dans cette periode.",
   "restore_title": "Restaurer la sauvegarde",
   "restore_desc": "Telechargez un fichier de sauvegarde DOCSight pour restaurer vos donnees",
+  "restore_replace_warning": "La restauration remplace les données et paramètres actuels par la sauvegarde. Téléchargez d'abord une sauvegarde si vous souhaitez les conserver. Le mot de passe administrateur de la sauvegarde s'applique ensuite.",
   "restore_select_file": "Selectionner le fichier de sauvegarde (.tar.gz)",
   "restore_validating": "Validation...",
   "restore_confirm": "Restaurer",

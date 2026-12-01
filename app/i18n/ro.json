@@ -493,6 +493,7 @@
   "compare_no_data_range": "Nu există date pentru canalele selectate în acest interval de timp.",
   "restore_title": "Restaurați copierea de rezervă",
   "restore_desc": "Încărcați un fișier de rezervă DOCSight pentru a vă restaura datele",
+  "restore_replace_warning": "Restaurarea înlocuiește datele și setările actuale cu copia de rezervă. Descarcă mai întâi o copie de rezervă dacă vrei să le păstrezi. După aceea se aplică parola de administrator din copia de rezervă.",
   "restore_select_file": "Selectați fișierul de rezervă (.tar.gz)",
   "restore_validating": "Se validează...",
   "restore_confirm": "Restaurare",
