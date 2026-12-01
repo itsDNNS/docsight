@@ -481,18 +481,12 @@
     outline-offset: 3px;
 }
 
-/* Live hops: a quiet table, hop and host stay in view while the rest scrolls sideways. */
+/* Live hops: a quiet table; on phones the shared data table turns each hop into a labelled card. */
 .cm-hops { margin-bottom: var(--space-lg); }
 .cm-hops-head { margin: 0 0 var(--space-sm); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .cm-hops-title { color: var(--text); font-weight: 600; }
 .cm-hops-status, .cm-hops-note { color: var(--muted); font-size: 0.82rem; }
 .cm-hops-note { margin: 0; }
-.cm-hops-wrap { overflow-x: auto; }
-.cm-hops-table { min-width: 560px; }
-.cm-hops-table th:nth-child(-n+2),
-.cm-hops-table td:nth-child(-n+2) { position: sticky; background: var(--bg); z-index: 1; }
-.cm-hops-table :is(th, td):first-child { left: 0; width: 3rem; }
-.cm-hops-table :is(th, td):nth-child(2) { left: 3rem; }
 .cm-hop-host span { display: block; }
 .cm-hop-loss { color: var(--crit); }
 .cm-hop-range { width: 34%; min-width: 140px; }

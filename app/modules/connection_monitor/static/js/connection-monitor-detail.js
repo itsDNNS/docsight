@@ -898,9 +898,11 @@
                 .replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds);
         table.hidden = !data || !data.hops.length;
         if (!data) return;
-        var peak = data.hops.reduce(function(m, h) { return Math.max(m, h.max_ms || 0); }, 10);
-        // Positions on a logarithmic scale from 0.1 ms to the slowest answer, as in the chart.
-        var pos = function(ms) { return (Math.log(Math.max(ms, 0.1) / 0.1) / Math.log(peak / 0.1) * 100) + '%'; };
+        // Positions on a logarithmic scale from the decade below the fastest to the slowest answer.
+        var fastest = data.hops.reduce(function(m, h) { return h.min_ms > 0 ? Math.min(m, h.min_ms) : m; }, Infinity);
+        var low = Math.pow(10, Math.floor(Math.log10(Math.min(Math.max(fastest, 0.1), 1000))));
+        var peak = data.hops.reduce(function(m, h) { return Math.max(m, h.max_ms || 0); }, low * 10);
+        var pos = function(ms) { return (Math.log(Math.max(ms, low) / low) / Math.log(peak / low) * 100) + '%'; };
         tbody.textContent = '';
         data.hops.forEach(function(h) {
             var tr = document.createElement('tr');
@@ -935,6 +937,7 @@
             tr.appendChild(range);
             tbody.appendChild(tr);
         });
+        labelDataTable(table);
     }
 
     var traceSeq = 0;
