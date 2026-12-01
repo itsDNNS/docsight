@@ -169,6 +169,7 @@ def test_the_helper_check_runs_outside_the_lock_and_both_answers_are_remembered(
     assert available.call_count == 2
 
 
+@pytest.mark.linux_only  # the stand-in helpers are shell scripts
 @pytest.mark.parametrize("script,mode,usable", [
     ("#!/bin/sh\nexit 0\n", 0o755, True),
     ("#!/bin/sh\nexit 1\n", 0o755, False),

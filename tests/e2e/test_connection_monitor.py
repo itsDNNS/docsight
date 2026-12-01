@@ -550,9 +550,10 @@ def test_connection_monitor_outage_band_opens_the_outage_with_its_traceroute(dem
     row = page.locator("#cm-outage-list .cm-outage-row")
     expect(row).to_have_count(1)
     expect(row.locator(".cm-outage-targets")).to_have_text("Probe, Second")
-    x = page.evaluate(f"(() => {{ const u = charts['cm-combined-chart']; return u.over.getBoundingClientRect().left + u.valToPos({now - 1850}, 'x'); }})()")
+    # Place the click from the scale and the current box, not from valToPos: the plot can still be resizing.
+    share = page.evaluate(f"(() => {{ const s = charts['cm-combined-chart'].scales.x; return ({now - 1850} - s.min) / (s.max - s.min); }})()")
     box = page.locator("#cm-combined-chart .u-over").bounding_box()
-    page.mouse.click(x, box["y"] + box["height"] / 2)
+    page.mouse.click(box["x"] + box["width"] * share, box["y"] + box["height"] / 2)
     expect(row).to_have_attribute("aria-expanded", "true")
     expect(row).to_be_focused()
     detail = page.locator("#cm-outage-detail-0")
