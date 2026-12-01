@@ -875,21 +875,23 @@
         if (hopsTarget && hopsTarget !== id) stopHops();
         hopsTarget = id;
         var seq = ++hopSeq;
-        docsightJson('/api/connection-monitor/hops/' + id, {method: 'POST'})
+        // The body is always read, so a refusal does not keep the request open.
+        fetch(docsightUrl('/api/connection-monitor/hops/' + id), {method: 'POST'})
+            .then(function(r) { return r.json().then(function(data) { return r.ok ? data : Promise.reject(r.status); }); })
             .then(function(data) { if (seq === hopSeq) renderHops(data); })
-            .catch(function(error) { if (seq === hopSeq) renderHops(null, error); })
+            .catch(function(status) { if (seq === hopSeq) renderHops(null, status); })
             .then(function() { if (seq === hopSeq) hopTimer = setTimeout(syncHops, HOPS_POLL_MS); });
     }
 
-    /* data null: the request failed; a 409 means this installation cannot trace hops. */
-    function renderHops(data, error) {
+    /* data null: the request failed; status 409 means this installation cannot trace hops. */
+    function renderHops(data, status) {
         var box = document.getElementById('cm-hops');
         var table = document.getElementById('cm-hops-table');
         var tbody = document.getElementById('cm-hops-tbody');
         var note = document.getElementById('cm-hops-note');
         var target = targets.find(function(t) { return t.id === trSelectedTargetId; });
         document.getElementById('cm-hops-title').textContent = (box.dataset.lTitle || 'Hops to {target}').replace('{target}', target ? target.label : '');
-        var unavailable = !data && error && error.message === 'HTTP 409';
+        var unavailable = !data && status === 409;
         note.hidden = !unavailable;
         document.getElementById('cm-hops-status').textContent = !data ? (unavailable ? '' : failureText())
             : (box.dataset.lStatus || 'Live since {time} \u00b7 {rounds} rounds')

@@ -144,3 +144,24 @@ def test_api_refuses_unknown_targets_and_a_missing_helper(api, helper, target, s
     available.return_value = helper
     resp = client.post(f"/api/connection-monitor/hops/{target or tid}")
     assert resp.status_code == status
+
+
+def test_the_session_comes_from_the_runtime_cache_without_blocking_it(tmp_path):
+    """Building the session must not ask the (non-reentrant) runtime cache for the traceroute probe again."""
+    import threading
+    from app.app_factory import create_app
+    from app.config import ConfigManager
+    from app.modules.connection_monitor import routes
+    from tests.conftest import OPEN_INSTANCE_ENVIRON
+
+    app = create_app(config_manager=ConfigManager(str(tmp_path / "config")), environ=dict(OPEN_INSTANCE_ENVIRON), testing=True)
+    found = []
+
+    def build():
+        with app.app_context():
+            found.append(routes._get_hop_session() is routes._get_hop_session())
+
+    worker = threading.Thread(target=build, daemon=True)
+    worker.start()
+    worker.join(timeout=5)
+    assert found == [True]

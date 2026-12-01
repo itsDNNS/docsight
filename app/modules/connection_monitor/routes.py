@@ -60,9 +60,11 @@ def _get_traceroute_probe():
 
 
 def _get_hop_session():
+    # The cache lock is not reentrant: resolve the probe before asking for the session.
+    probe = _get_traceroute_probe()
     return current_runtime().derived_storage.get(
         "connection_monitor_hop_session",
-        lambda: HopSession(_get_traceroute_probe(), lambda: helper_usable(HELPER_PATH)),
+        lambda: HopSession(probe, lambda: helper_usable(HELPER_PATH)),
     )
 
 
