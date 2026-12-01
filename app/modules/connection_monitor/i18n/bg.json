@@ -72,7 +72,7 @@
   "traceroute.loss": "Загуба",
   "traceroute.avg_ms": "Ср. ms",
   "traceroute.jitter_ms": "Джитер ms",
-  "traceroute.min_max": "Мин. до макс.",
+  "traceroute.min_max": "Мин. до макс. ms",
   "traceroute.sent": "Изпратени",
   "traceroute.no_answer": "Няма отговор",
   "traceroute.live_failed": "Цикли без резултат: {count}",

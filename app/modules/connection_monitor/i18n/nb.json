@@ -72,7 +72,7 @@
   "traceroute.loss": "Tap",
   "traceroute.avg_ms": "Snitt ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min til maks",
+  "traceroute.min_max": "Min til maks ms",
   "traceroute.sent": "Sendt",
   "traceroute.no_answer": "Ikke svar",
   "traceroute.live_failed": "{count} runder uten resultat",

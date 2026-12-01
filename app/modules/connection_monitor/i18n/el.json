@@ -72,7 +72,7 @@
   "traceroute.loss": "Απώλεια",
   "traceroute.avg_ms": "Μ.Ο. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Ελάχ. έως μέγ.",
+  "traceroute.min_max": "Ελάχ. έως μέγ. ms",
   "traceroute.sent": "Εστάλησαν",
   "traceroute.no_answer": "Καμία απάντηση",
   "traceroute.live_failed": "Κύκλοι χωρίς αποτέλεσμα: {count}",

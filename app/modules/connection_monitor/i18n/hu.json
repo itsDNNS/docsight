@@ -72,7 +72,7 @@
   "traceroute.loss": "Vesztés",
   "traceroute.avg_ms": "Átl. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min.–max.",
+  "traceroute.min_max": "Min.–max. ms",
   "traceroute.sent": "Elküldve",
   "traceroute.no_answer": "Nincs válasz",
   "traceroute.live_failed": "{count} kör eredmény nélkül",

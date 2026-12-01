@@ -288,7 +288,13 @@
             setExpert(stored);
             window.addEventListener('pagehide', stopHops);
             document.addEventListener('visibilitychange', function() { syncHops(); });
-            new MutationObserver(function() { syncHops(); }).observe(document.getElementById('cm-detail-view').closest('.view'), {attributes: true, attributeFilter: ['class']});
+            var view = document.getElementById('cm-detail-view').closest('.view');
+            var shown = view.classList.contains('active');
+            new MutationObserver(function() {
+                if (view.classList.contains('active') === shown) return;
+                shown = !shown;
+                syncHops();
+            }).observe(view, {attributes: true, attributeFilter: ['class']});
             document.getElementById('cm-hops-continue').addEventListener('click', function() { syncHops(true); });
             expert.addEventListener('click', function() {
                 var on = expert.getAttribute('aria-checked') !== 'true';
@@ -871,8 +877,14 @@
 
     function syncHops(restart) {
         var panel = document.getElementById('cm-traceroute-panel');
-        if (!trSelectedTargetId || !panel || panel.hidden || !panel.closest('.view.active') || document.hidden) {
+        if (!trSelectedTargetId || !panel || panel.hidden || !panel.closest('.view.active')) {
             stopHops();
+            return;
+        }
+        if (document.hidden) {
+            // A hidden tab only pauses; the server ends the measurement if nobody asks for a minute.
+            ++hopSeq;
+            clearTimeout(hopTimer);
             return;
         }
         clearTimeout(hopTimer);
@@ -902,11 +914,11 @@
         document.getElementById('cm-hops-note').hidden = data.failure !== 409;
         document.getElementById('cm-hops-ended').hidden = !data.expired;
         var status = [];
-        if (ok) {
+        if (ok && !data.expired) {
             status.push(box.dataset.lStatus.replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds));
             if (data.failed) status.push(box.dataset.lFailed.replace('{count}', data.failed));
             if (data.rounds && !data.reached_target) status.push(box.dataset.lUnreached);
-        } else if (data.failure !== 409) {
+        } else if (!ok && data.failure !== 409) {
             status.push(failureText());
         }
         document.getElementById('cm-hops-status').textContent = status.join(' \u00b7 ');

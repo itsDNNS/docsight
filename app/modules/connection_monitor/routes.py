@@ -19,7 +19,7 @@ from app.web_auth import require_auth
 from app.runtime import current_runtime
 
 from .collector import configured_probe_interval_ms
-from .hop_session import HopSession, HopsUnavailable
+from .hop_session import RUNTIME_KEY as HOP_SESSION_KEY, HopSession, HopsUnavailable
 from .probe import ProbeEngine, helper_usable
 from .storage import (
     AGG_300S_MAX_AGE, AGG_60S_MAX_AGE, RAW_MAX_AGE, ConnectionMonitorStorage, p95_index, pinned_day_range,
@@ -63,7 +63,7 @@ def _get_hop_session():
     # The cache lock is not reentrant: resolve the probe before asking for the session.
     probe = _get_traceroute_probe()
     return current_runtime().derived_storage.get(
-        "connection_monitor_hop_session",
+        HOP_SESSION_KEY,
         lambda: HopSession(probe, lambda: helper_usable(HELPER_PATH)),
     )
 
@@ -675,7 +675,7 @@ def api_hops(target_id):
     target = _get_cm_storage().get_target(target_id)
     if not target:
         return jsonify({"error": "Target not found"}), 404
-    if not target["host"]:
+    if not target["host"].strip():
         return jsonify({"error": "Target has no host"}), 400
     try:
         summary = _get_hop_session().poll(target_id, target["host"], restart=request.args.get("restart") == "1")

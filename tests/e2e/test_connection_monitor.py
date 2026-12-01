@@ -641,6 +641,26 @@ def test_connection_monitor_hop_measurement_follows_target_view_and_switch(demo_
         page.locator("#cm-expert-switch").click()
 
 
+def test_connection_monitor_hop_measurement_pauses_in_a_hidden_tab_and_stops_without_data(demo_page):
+    """A hidden tab only pauses the questions; a failed load hides expert mode and ends the measurement."""
+    page = demo_page
+    page.clock.install()
+    calls = _route_hops(page)
+    _open_cm(page, expert=True)
+    expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    hide = "hidden => { Object.defineProperty(document, 'hidden', {value: hidden, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }"
+    page.evaluate(hide, True)
+    asked = len(calls)
+    page.clock.run_for(20000)
+    assert len(calls) == asked
+    with page.expect_request(_hop_request("POST")):
+        page.evaluate(hide, False)
+    page.route(re.compile(r".*/api/connection-monitor/samples/.*"), _fail)
+    with page.expect_request(_hop_request("DELETE")):
+        page.locator('#cm-range-tabs [data-cm-range="86400"]').click()
+    expect(page.locator("#cm-traceroute-panel")).to_be_hidden()
+
+
 @pytest.mark.parametrize("answer,shown", [
     (lambda request: {"status": 409, "json": {"error": "unavailable"}}, "#cm-hops-note"),
     (lambda request: {"json": {**HOPS, "expired": True}}, "#cm-hops-ended"),

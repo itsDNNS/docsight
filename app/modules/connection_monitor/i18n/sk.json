@@ -72,7 +72,7 @@
   "traceroute.loss": "Strata",
   "traceroute.avg_ms": "Priem. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min až max",
+  "traceroute.min_max": "Min až max ms",
   "traceroute.sent": "Odoslané",
   "traceroute.no_answer": "Bez odpovede",
   "traceroute.live_failed": "Kolá bez výsledku: {count}",

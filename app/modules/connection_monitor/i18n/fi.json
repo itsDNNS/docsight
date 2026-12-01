@@ -72,7 +72,7 @@
   "traceroute.loss": "Häviö",
   "traceroute.avg_ms": "Ka. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min–max",
+  "traceroute.min_max": "Min–max ms",
   "traceroute.sent": "Lähetetty",
   "traceroute.no_answer": "Ei vastausta",
   "traceroute.live_failed": "Kierroksia ilman tulosta: {count}",

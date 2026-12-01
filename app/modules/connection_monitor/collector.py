@@ -10,6 +10,7 @@ from app.modules.connection_monitor.event_rules import ConnectionEventRules
 from app.modules.connection_monitor.probe import ProbeEngine, timeout_result
 from app.modules.connection_monitor.storage import ConnectionMonitorStorage
 from app.modules.connection_monitor.traceroute_probe import TracerouteProbe
+from app.modules.connection_monitor.hop_session import RUNTIME_KEY as HOP_SESSION_KEY
 from app.modules.connection_monitor.traceroute_trigger import TracerouteTrigger
 from app.tz import get_tz_name
 
@@ -228,3 +229,6 @@ class ConnectionMonitorCollector(Collector):
     def stop(self):
         """Shutdown background resources."""
         self._traceroute_trigger.shutdown()
+        hops = self._web.derived_storage.value(HOP_SESSION_KEY, None)
+        if hops:
+            hops.stop()

@@ -72,7 +72,7 @@
   "traceroute.loss": "Cailliúint",
   "traceroute.avg_ms": "Meán ms",
   "traceroute.jitter_ms": "Giodam ms",
-  "traceroute.min_max": "Íos go huas",
+  "traceroute.min_max": "Íos go huas ms",
   "traceroute.sent": "Seolta",
   "traceroute.no_answer": "Gan freagra",
   "traceroute.live_failed": "Babhtaí gan toradh: {count}",

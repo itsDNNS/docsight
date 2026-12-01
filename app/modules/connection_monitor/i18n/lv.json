@@ -72,7 +72,7 @@
   "traceroute.loss": "Zudums",
   "traceroute.avg_ms": "Vid. ms",
   "traceroute.jitter_ms": "Džiters ms",
-  "traceroute.min_max": "No min. līdz maks.",
+  "traceroute.min_max": "No min. līdz maks. ms",
   "traceroute.sent": "Nosūtīti",
   "traceroute.no_answer": "Nav atbildes",
   "traceroute.live_failed": "Cikli bez rezultāta: {count}",

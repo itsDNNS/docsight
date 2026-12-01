@@ -72,7 +72,7 @@
   "traceroute.loss": "Kadu",
   "traceroute.avg_ms": "Keskm. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min kuni max",
+  "traceroute.min_max": "Min kuni max ms",
   "traceroute.sent": "Saadetud",
   "traceroute.no_answer": "Vastust pole",
   "traceroute.live_failed": "Ringe ilma tulemuseta: {count}",

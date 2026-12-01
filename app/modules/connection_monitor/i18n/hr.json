@@ -72,7 +72,7 @@
   "traceroute.loss": "Gubitak",
   "traceroute.avg_ms": "Prosj. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Od min do maks.",
+  "traceroute.min_max": "Od min do maks. ms",
   "traceroute.sent": "Poslano",
   "traceroute.no_answer": "Nema odgovora",
   "traceroute.live_failed": "Krugovi bez rezultata: {count}",

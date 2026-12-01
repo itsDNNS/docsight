@@ -72,7 +72,7 @@
   "traceroute.loss": "Pierdere",
   "traceroute.avg_ms": "Medie ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min. până la max.",
+  "traceroute.min_max": "Min. până la max. ms",
   "traceroute.sent": "Trimise",
   "traceroute.no_answer": "Niciun răspuns",
   "traceroute.live_failed": "Runde fără rezultat: {count}",

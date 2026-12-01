@@ -72,7 +72,7 @@
   "traceroute.loss": "Utrata",
   "traceroute.avg_ms": "Śr. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Od min do maks.",
+  "traceroute.min_max": "Od min do maks. ms",
   "traceroute.sent": "Wysłane",
   "traceroute.no_answer": "Brak odpowiedzi",
   "traceroute.live_failed": "Rundy bez wyniku: {count}",

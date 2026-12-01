@@ -72,7 +72,7 @@
   "traceroute.loss": "Praradimas",
   "traceroute.avg_ms": "Vid. ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Nuo min. iki maks.",
+  "traceroute.min_max": "Nuo min. iki maks. ms",
   "traceroute.sent": "Išsiųsta",
   "traceroute.no_answer": "Nėra atsakymo",
   "traceroute.live_failed": "Ratai be rezultato: {count}",

@@ -46,7 +46,8 @@ def session():
 def _tick(hop, result):
     """One runner step: trace the due session with this result (an exception for a failed run)."""
     hop._probe.run.side_effect = [result]
-    due = hop._due()
+    with hop._lock:
+        due = hop._due()
     if due:
         hop._trace(due)
     return due
@@ -120,6 +121,30 @@ def test_after_its_runtime_a_measurement_stays_readable_until_restarted(session)
     assert not restarted["expired"] and restarted["rounds"] == 0
 
 
+def test_an_ended_measurement_nobody_asks_for_starts_over(session):
+    hop, _, clock, _ = session
+    hop.poll(1, "1.1.1.1")
+    hop._session.expired = True
+    ended = hop._session
+    clock.now += hs.IDLE_S - 1
+    assert hop.poll(1, "1.1.1.1")["expired"] and hop._session is ended
+    clock.now += hs.IDLE_S
+    assert not hop.poll(1, "1.1.1.1")["expired"] and hop._session is not ended
+
+
+@pytest.mark.parametrize("meanwhile", [lambda hop: hop.stop(), lambda hop: setattr(hop, "_session", hs._Session(2, "8.8.8.8", 0))])
+def test_a_change_during_the_helper_check_cannot_mix_up_targets(session, meanwhile):
+    hop, _, _, available = session
+
+    def check():
+        meanwhile(hop)
+        return True
+
+    available.side_effect = check
+    summary = hop.poll(1, "1.1.1.1")
+    assert summary["target_id"] == 1 and (hop._session.target_id, hop._session.host) == (1, "1.1.1.1")
+
+
 def test_stop_only_ends_the_named_target(session):
     hop, _, _, _ = session
     hop.poll(1, "1.1.1.1")
@@ -129,7 +154,7 @@ def test_stop_only_ends_the_named_target(session):
     assert hop._session is None
 
 
-def test_the_helper_check_runs_outside_the_lock_and_is_remembered(session):
+def test_the_helper_check_runs_outside_the_lock_and_both_answers_are_remembered(session):
     hop, _, clock, available = session
     available.side_effect = lambda: not hop._lock.locked()
     hop.poll(1, "1.1.1.1")
@@ -138,8 +163,10 @@ def test_the_helper_check_runs_outside_the_lock_and_is_remembered(session):
     clock.now += hs.AVAILABLE_CACHE_S
     available.side_effect = None
     available.return_value = False
-    with pytest.raises(hs.HopsUnavailable):
-        hop.poll(1, "1.1.1.1")
+    for target in (1, 2):
+        with pytest.raises(hs.HopsUnavailable):
+            hop.poll(target, "1.1.1.1")
+    assert available.call_count == 2
 
 
 @pytest.mark.parametrize("script,mode,usable", [
@@ -184,9 +211,39 @@ def test_one_runner_traces_one_target_at_a_time():
     hop.poll(1, "1.1.1.1")
     release.set()
     assert started.wait(5)
+    runner = hop._runner
     assert [t.name for t in threading.enumerate()].count("connection-monitor-hops") == 1
-    assert hop._runner.is_alive() and peak[0] == 1 and hosts == ["1.1.1.1", "1.1.1.1"]
+    assert runner.is_alive() and peak[0] == 1 and hosts == ["1.1.1.1", "1.1.1.1"]
     hop.stop()
+    runner.join(5)
+    assert not runner.is_alive() and hop._runner is None
+
+
+def test_the_runner_waits_between_traces_and_ends_with_the_measurement():
+    traced = threading.Semaphore(0)
+    probe = MagicMock()
+    probe.run.side_effect = lambda host, **_: traced.release() or _round(("1.1.1.1", 9.0))
+    hop = hs.HopSession(probe, lambda: True)
+    hop.poll(1, "1.1.1.1")
+    runner = hop._runner
+    assert traced.acquire(timeout=5)
+    # The first trace does not run twice: the next one waits for the interval.
+    assert not traced.acquire(timeout=0.3)
+    hop.stop()
+    runner.join(5)
+    assert not runner.is_alive() and probe.run.call_count == 1
+
+
+def test_stopping_the_module_ends_the_measurement():
+    from app.modules.connection_monitor.collector import ConnectionMonitorCollector
+
+    hop, web = MagicMock(), MagicMock()
+    web.derived_storage.value.side_effect = lambda key, default: hop if key == hs.RUNTIME_KEY else default
+    with patch("app.modules.connection_monitor.collector.ProbeEngine"), \
+         patch("app.modules.connection_monitor.collector.ConnectionMonitorStorage"):
+        collector = ConnectionMonitorCollector(config_mgr=MagicMock(data_dir="/tmp"), storage=MagicMock(), web=web)
+    collector.stop()
+    hop.stop.assert_called_once_with()
 
 
 @pytest.fixture
@@ -224,7 +281,7 @@ def test_deleting_a_target_ends_its_measurement(api):
 def test_api_refuses_what_it_cannot_measure(api, case, status):
     client, storage, tid, _, available = api
     available.return_value = case != "no_helper"
-    target = {"unknown": 9999, "no_host": storage.create_target("Empty", "")}.get(case, tid)
+    target = {"unknown": 9999, "no_host": storage.create_target("Empty", "  ")}.get(case, tid)
     assert client.post(f"/api/connection-monitor/hops/{target}").status_code == status
 
 

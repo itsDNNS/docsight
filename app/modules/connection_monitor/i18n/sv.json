@@ -72,7 +72,7 @@
   "traceroute.loss": "Förlust",
   "traceroute.avg_ms": "Snitt ms",
   "traceroute.jitter_ms": "Jitter ms",
-  "traceroute.min_max": "Min till max",
+  "traceroute.min_max": "Min till max ms",
   "traceroute.sent": "Skickade",
   "traceroute.no_answer": "Inget svar",
   "traceroute.live_failed": "{count} varv utan resultat",
