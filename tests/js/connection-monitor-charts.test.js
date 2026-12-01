@@ -56,11 +56,13 @@ function plotArea(series) {
     };
 }
 
-test('the latency axis spans the decades around the measured values', () => {
+test('the latency axis runs between the 1-2-5 steps just outside the values', () => {
     const {api} = charts();
-    assert.deepEqual(Array.from(api.latencyAxisRange([0.8, 2.9, 180])), [0.1, 1000]);
+    assert.deepEqual(Array.from(api.latencyAxisRange([0.8, 2.9, 180])), [0.5, 500]);
+    assert.deepEqual(Array.from(api.latencyAxisRange([1.9, 16, 170])), [1, 200]);
+    assert.deepEqual(Array.from(api.latencyAxisRange([12, 99])), [10, 200]);
     assert.deepEqual(Array.from(api.latencyAxisRange([12, 40])), [10, 100]);
-    assert.deepEqual(Array.from(api.latencyAxisRange([100])), [100, 1000]);
+    assert.deepEqual(Array.from(api.latencyAxisRange([100])), [50, 500]);
     assert.deepEqual(Array.from(api.latencyAxisRange([])), [1, 100]);
 });
 
@@ -74,10 +76,10 @@ test('one thin line per target on a logarithmic axis, colored from the theme', (
     assert.deepEqual(Array.from(datasets, d => d.lineWidth), [1.5, 1.5]);
     assert.deepEqual(Array.from(datasets[1].data), [12, null]);
     assert.equal(opts.scales.y.distr, 3);
-    assert.deepEqual(Array.from(opts.scales.y.range()), [1, 100]);
+    assert.deepEqual(Array.from(opts.scales.y.range()), [1, 20]);
     const ticks = [];
     opts.yAfterBuildTicks({ticks});
-    assert.deepEqual(ticks.map(t => t.value), [1, 10, 100]);
+    assert.deepEqual(ticks.map(t => t.value), [1, 10, 20]);
     assert.equal(opts.yTickCallback(10), '10 ms');
     assert.deepEqual(Array.from(opts.times), [1000, 1005]);
     assert.equal(view.api.seriesToken(7), '--info');

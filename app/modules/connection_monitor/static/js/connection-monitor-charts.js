@@ -17,14 +17,20 @@ var CMCharts = (function() {
         return SERIES_TOKENS[index % SERIES_TOKENS.length];
     }
 
-    /* Decades around the measured latencies: from the one below the lowest to the one above the highest. */
+    /* 1-2-5 steps just outside the measured latencies, at least one decade apart. */
+    function niceStep(value, up) {
+        var decade = Math.pow(10, Math.floor(Math.log10(value)));
+        var steps = up ? [1, 2, 5, 10] : [10, 5, 2, 1];
+        return decade * steps.find(function(f) { return up ? f * decade >= value : f * decade <= value; });
+    }
+
     function latencyAxisRange(values) {
         var min = Infinity;
         var max = 0;
         values.forEach(function(v) { min = Math.min(min, v); max = Math.max(max, v); });
         if (!max) return [1, 100];
-        var lo = Math.pow(10, Math.floor(Math.log10(Math.max(min, 0.1))));
-        return [lo, Math.pow(10, Math.ceil(Math.log10(Math.max(max, lo * 10))))];
+        var lo = niceStep(Math.max(min / 1.15, 0.1), false);
+        return [lo, niceStep(Math.max(max * 1.15, lo * 10), true)];
     }
 
     function lossPctOf(sample) {
@@ -166,7 +172,7 @@ var CMCharts = (function() {
             times: timestamps,
             scales: { y: { distr: 3, log: 10, range: function() { return yRange; } } },
             yAfterBuildTicks: function(axis) {
-                LOG_TICKS.forEach(function(v) { if (v >= yRange[0] && v <= yRange[1]) axis.ticks.push({ value: v }); });
+                LOG_TICKS.concat(yRange).forEach(function(v) { if (v >= yRange[0] && v <= yRange[1] && !axis.ticks.some(function(t) { return t.value === v; })) axis.ticks.push({ value: v }); });
             },
             yTickCallback: function(v) { return v + ' ms'; },
             zoomable: true,
