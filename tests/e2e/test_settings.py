@@ -1428,3 +1428,27 @@ def test_settings_deletes_history_before_a_day_only_after_asking(settings_page):
 
     expect(page.locator("#history-delete-result")).to_contain_text("42 entries deleted.")
     assert posts == [{"date": "2026-10-01"}]
+
+
+@pytest.mark.parametrize(("report", "summary", "state", "rows"), [
+    ({"summary": {"pass": 2, "warn": 1, "fail": 1, "skipped": 3},
+      "checks": [{"id": "runtime.version", "status": "pass", "message": "ok", "details": {}},
+                 {"id": "modules.inline_scripts", "status": "warn", "message": "update them",
+                  "details": {"modules": ["community.old"]}},
+                 {"id": "storage.database", "status": "fail", "message": "unreadable", "details": {}}]},
+     "OK: 2 \u00b7 Warning: 1 \u00b7 Error: 1 \u00b7 Skipped: 3", "test-fail",
+     ["Error storage.database: unreadable", 'Warning modules.inline_scripts: update them modules: ["community.old"]']),
+    ({"summary": {"pass": 5, "warn": 0, "fail": 0, "skipped": 1}, "checks": []},
+     "OK: 5 \u00b7 Warning: 0 \u00b7 Error: 0 \u00b7 Skipped: 1 \u2013 nothing needs attention", "test-ok", []),
+    (None, "Network error", "test-fail", []),
+], ids=["errors-first", "clean", "unreachable"])
+def test_settings_runs_the_doctor_and_lists_what_needs_attention(settings_page, report, summary, state, rows):
+    page = settings_page
+    page.route("**/api/doctor", lambda route: route.fulfill(json=report) if report else route.abort())
+    page.locator('button[data-section="about"]').click()
+    page.locator('[data-action="runDoctorCheck"]').click()
+
+    expect(page.locator("#doctor-summary")).to_contain_text(summary)
+    expect(page.locator("#doctor-summary")).to_have_class(re.compile(state))
+    expect(page.locator("#doctor-results li")).to_have_text(rows, use_inner_text=True)
+    expect(page.locator('[data-action="runDoctorCheck"]')).to_be_enabled()

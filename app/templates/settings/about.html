@@ -96,7 +96,13 @@
             <i data-lucide="download"></i>
             {{ t.doctor_report_download }}
         </a>
+        <button type="button" class="btn btn-secondary" data-action="runDoctorCheck" data-action-pass="element">
+            <i data-lucide="activity"></i>
+            {{ t.doctor_report_run }}
+        </button>
     </div>
+    <div class="test-result" id="doctor-summary" role="status" aria-live="polite"></div>
+    <ul class="doctor-results" id="doctor-results"></ul>
 </div>
 
 <!-- Release Update Checks Card -->
