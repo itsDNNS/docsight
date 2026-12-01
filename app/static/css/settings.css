@@ -1073,6 +1073,10 @@ button.notification-collapse-button {
   flex-shrink: 0;
   display: flex;
   align-items: center;
+  gap: var(--space-sm);
+}
+@media (max-width: 640px) {
+  .module-registry-card { flex-direction: column; }  /* update and uninstall need the full width */
 }
 .registry-status-warn { color: var(--warn); }
 .registry-status-good { color: var(--good); }

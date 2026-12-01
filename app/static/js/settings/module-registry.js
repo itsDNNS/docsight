@@ -67,7 +67,8 @@ function _renderRegistryCards(gallery, modules) {
 
         var meta = document.createElement('div');
         meta.className = 'registry-card-meta';
-        meta.textContent = (mod.author || '') + ' \u00B7 v' + (mod.version || '') + ' \u00B7 ';
+        var version = mod.update_available ? _v(mod.installed_version) + ' \u2192 ' + _v(mod.version) : _v(mod.version);
+        meta.textContent = (mod.author || '') + ' \u00B7 ' + version + ' \u00B7 ';
         var statusSpan = document.createElement('span');
         if (status === 'not_installed') {
             statusSpan.textContent = T.extensions_not_installed;
@@ -87,17 +88,15 @@ function _renderRegistryCards(gallery, modules) {
         var action = document.createElement('div');
         action.className = 'registry-card-action';
 
-        var btn = document.createElement('button');
-        if (status === 'not_installed') {
-            btn.className = 'btn btn-sm btn-install';
-            btn.textContent = T.extensions_install;
-            btn.addEventListener('click', function(e) { _runModuleAction(e, mod.id, 'install', mod.download_url); });
-        } else {
-            btn.className = 'btn btn-sm btn-uninstall';
-            btn.textContent = T.extensions_uninstall;
-            btn.addEventListener('click', function(e) { _runModuleAction(e, mod.id, 'uninstall'); });
-        }
-        action.appendChild(btn);
+        var actions = status === 'not_installed' ? ['install'] : mod.update_available ? ['update', 'uninstall'] : ['uninstall'];
+        actions.forEach(function(name) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-sm ' + _ACTIONS[name].idle;
+            btn.textContent = T[_ACTIONS[name].text];
+            btn.addEventListener('click', function(e) { _runModuleAction(e, mod, name); });
+            action.appendChild(btn);
+        });
 
         card.appendChild(info);
         card.appendChild(action);
@@ -105,16 +104,21 @@ function _renderRegistryCards(gallery, modules) {
     });
 }
 
-function _runModuleAction(e, id, action, downloadUrl) {
+var _ACTIONS = {
+    install: {idle: 'btn-install', text: 'extensions_install', failed: 'extensions_install_failed', done: 'extensions_install_success'},
+    update: {idle: 'btn-install', text: 'extensions_update', failed: 'extensions_update_failed', done: 'extensions_update_success'},
+    uninstall: {idle: 'btn-uninstall', text: 'extensions_uninstall', failed: 'extensions_uninstall_failed', done: 'extensions_uninstall_success'},
+};
+
+function _v(version) {
+    return 'v' + String(version || '').replace(/^v/, '');
+}
+
+function _runModuleAction(e, mod, action) {
     var btn = e.currentTarget;
-    var installing = action === 'install';
-    var idleClass = installing ? 'btn-install' : 'btn-uninstall';
-    var idleText = installing
-        ? T.extensions_install
-        : T.extensions_uninstall;
-    var failedText = installing
-        ? T.extensions_install_failed
-        : T.extensions_uninstall_failed;
+    var idleClass = _ACTIONS[action].idle;
+    var idleText = T[_ACTIONS[action].text];
+    var failedText = T[_ACTIONS[action].failed];
     if (btn.dataset.confirmPending !== 'true') {
         btn.dataset.confirmPending = 'true';
         btn.className = 'btn btn-sm btn-confirm';
@@ -128,11 +132,18 @@ function _runModuleAction(e, id, action, downloadUrl) {
     }
     clearTimeout(btn._resetTimer);
     btn.dataset.confirmPending = 'false';
-    btn.disabled = true;
+    var buttons = Array.from(btn.parentNode.children);  // the card's other action waits too
+    buttons.forEach(function(b) { b.disabled = true; });
     btn.textContent = '...';
+    function fail(message) {
+        showToast(message, false);
+        buttons.forEach(function(b) { b.disabled = false; });
+        btn.className = 'btn btn-sm ' + idleClass;
+        btn.textContent = idleText;
+    }
 
-    var payload = {id: id};
-    if (installing) payload.download_url = downloadUrl;
+    var payload = {id: mod.id};
+    if (action === 'install') payload.download_url = mod.download_url;
     fetch(docsightUrl('/api/modules/' + action), {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -141,28 +152,15 @@ function _runModuleAction(e, id, action, downloadUrl) {
     .then(function(r) { return r.json(); })
     .then(function(data) {
         if (data.success) {
-            showToast(
-                installing
-                    ? T.extensions_install_success
-                    : T.extensions_uninstall_success,
-                true
-            );
+            showToast(T[_ACTIONS[action].done], true);
             var banner = document.getElementById('module-restart-banner');
             if (banner) { banner.hidden = false; if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [banner]}); }
             refreshModuleRegistry();
         } else {
-            showToast(data.error || failedText, false);
-            btn.disabled = false;
-            btn.className = 'btn btn-sm ' + idleClass;
-            btn.textContent = idleText;
+            fail(data.error || failedText);
         }
     })
-    .catch(function(err) {
-        showToast(failedText + ': ' + err.message, false);
-        btn.disabled = false;
-        btn.className = 'btn btn-sm ' + idleClass;
-        btn.textContent = idleText;
-    });
+    .catch(function(err) { fail(failedText + ': ' + err.message); });
 }
 return {refreshModuleRegistry};
 };

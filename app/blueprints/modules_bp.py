@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import shutil
+import tempfile
+import threading
 
 from flask import Blueprint, jsonify, request
 
@@ -292,50 +294,96 @@ def _get_modules_dir():
 
 
 def _scan_installed_community_ids():
-    """Scan MODULES_DIR for installed community modules by reading manifest IDs."""
+    """Scan MODULES_DIR for installed community modules: {id: (folder, version)}."""
     modules_dir = _get_modules_dir()
     installed = {}
     if not os.path.isdir(modules_dir):
         return installed
-    for entry in os.listdir(modules_dir):
+    for entry in sorted(os.listdir(modules_dir)):  # first folder wins, as when modules load
         manifest_path = os.path.join(modules_dir, entry, "manifest.json")
         if os.path.isfile(manifest_path):
             try:
-                with open(manifest_path) as f:
+                with open(manifest_path, encoding="utf-8") as f:
                     data = json.load(f)
                 mod_id = data.get("id", "")
-                if mod_id:
-                    installed[mod_id] = entry
+                if mod_id and mod_id not in installed:
+                    installed[mod_id] = (entry, str(data.get("version") or ""))
             except Exception as e:
                 log.warning("Failed to read manifest in %s: %s", entry, e)
     return installed
+
+
+def _version_key(version):
+    parts = str(version).removeprefix("v").split(".")
+    return tuple(int(part) for part in parts) if all(part.isascii() and part.isdigit() for part in parts) else None
+
+
+def _is_newer(candidate, current):
+    """True only for plain dotted versions where candidate is higher; 1.1 and 1.1.0 are equal."""
+    new, old = _version_key(candidate), _version_key(current)
+    if new is None or old is None:
+        return False
+    width = max(len(new), len(old))
+    return new + (0,) * (width - len(new)) > old + (0,) * (width - len(old))
+
+
+def _fetch_community_registry():
+    registry_url = current_runtime().config_manager.get(
+        "module_registry_url",
+        "https://raw.githubusercontent.com/itsDNNS/docsight-modules/main/registry.json",
+    )
+    return fetch_module_registry(registry_url, key="modules")
 
 
 @modules_bp.route("/api/modules/registry")
 @require_auth
 def api_modules_registry():
     """Fetch available community modules from the registry."""
-    config_mgr = current_runtime().config_manager
-
-    registry_url = config_mgr.get(
-        "module_registry_url",
-        "https://raw.githubusercontent.com/itsDNNS/docsight-modules/main/registry.json",
-    )
-
-    modules = fetch_module_registry(registry_url, key="modules")
+    modules = _fetch_community_registry()
 
     # Determine install status via disk detection
     installed_ids = _scan_installed_community_ids()
-    disabled_set = config_mgr.get_disabled_modules()
+    disabled_set = current_runtime().config_manager.get_disabled_modules()
 
     for mod in modules:
         mod_id = mod.get("id", "")
         if mod_id in installed_ids:
             mod["status"] = "installed_disabled" if mod_id in disabled_set else "installed_enabled"
+            mod["installed_version"] = installed_ids[mod_id][1]
+            mod["update_available"] = _is_newer(mod.get("version", ""), mod["installed_version"])
         else:
             mod["status"] = "not_installed"
 
     return jsonify(modules)
+
+
+def _validate_download(modules_dir, module_dir, mod_id):
+    """Check a downloaded module before it goes live; return (error response or None, module info)."""
+    # Build the manifest path from the validated directory and verify containment
+    # inline so the taint checker sees the barrier directly before the filesystem sinks.
+    manifest_path = os.path.realpath(os.path.join(module_dir, "manifest.json"))
+    if not manifest_path.startswith(os.path.realpath(modules_dir) + os.sep):
+        return (jsonify({"success": False, "error": "Invalid path"}), 400), None
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            manifest = json.load(f)
+        candidate = validate_manifest(manifest, module_dir, builtin=False)
+        if candidate.id != mod_id:
+            raise ManifestError("Manifest ID does not match requested ID")
+        loader = current_runtime().module_loader
+        builtin_modules = [module for module in loader.get_modules() if module.builtin] if loader else []
+        # The download is judged with every other module; an installed older copy of it does not count.
+        others = [module for module in discover_modules([modules_dir], known_ids={m.id for m in builtin_modules})
+                  if module.id != mod_id]
+        _, _, ownership_errors = evaluate_module_secret_ownership([*builtin_modules, *others, candidate])
+        if mod_id in ownership_errors:
+            raise ManifestError("Module secret ownership conflict")
+    except (ValueError, OSError, ManifestError):  # ValueError covers broken JSON and broken UTF-8
+        return (jsonify({"success": False, "error": "Invalid module manifest"}), 422), None
+    except Exception:
+        log.exception("Unexpected module manifest validation failure")
+        return (jsonify({"success": False, "error": "Module validation failed"}), 500), None
+    return None, candidate
 
 
 @modules_bp.route("/api/modules/install", methods=["POST"])
@@ -374,52 +422,96 @@ def api_modules_install():
     if not download_github_directory(data["download_url"], target_dir):
         return jsonify({"success": False, "error": "Download failed"}), 500
 
-    # Post-download validation: build manifest_path from the validated
-    # target_dir and verify containment inline so the taint checker sees
-    # the barrier directly before the filesystem sinks.
-    manifest_path = os.path.join(target_dir, "manifest.json")
-    _real_base = os.path.realpath(modules_dir)
-    _real_manifest = os.path.realpath(manifest_path)
-    if not _real_manifest.startswith(_real_base + os.sep):
-        return jsonify({"success": False, "error": "Invalid path"}), 400
-    manifest_path = _real_manifest
-    if not os.path.isfile(manifest_path):
+    error, _ = _validate_download(modules_dir, target_dir, mod_id)
+    if error:
         _remove_downloaded_module(modules_dir, target_dir)
-        return jsonify({"success": False, "error": "Invalid module manifest"}), 422
-
-    try:
-        with open(manifest_path) as f:
-            manifest = json.load(f)
-        validate_manifest(manifest, target_dir, builtin=False)
-        if manifest.get("id") != mod_id:
-            raise ManifestError("Manifest ID does not match requested ID")
-
-        builtin_modules = []
-        if loader:
-            builtin_modules = [module for module in loader.get_modules() if module.builtin]
-        builtin_ids = {module.id for module in builtin_modules}
-        community_modules = discover_modules(
-            [modules_dir],
-            known_ids=builtin_ids,
-        )
-        _, _, ownership_errors = evaluate_module_secret_ownership(
-            [*builtin_modules, *community_modules]
-        )
-        if mod_id in ownership_errors:
-            raise ManifestError("Module secret ownership conflict")
-    except (json.JSONDecodeError, OSError, ManifestError):
-        _remove_downloaded_module(modules_dir, target_dir)
-        return jsonify({"success": False, "error": "Invalid module manifest"}), 422
-    except Exception:
-        _remove_downloaded_module(modules_dir, target_dir)
-        log.exception("Unexpected module manifest validation failure")
-        return jsonify({"success": False, "error": "Module validation failed"}), 500
+        return error
 
     # Persist as disabled-by-default
     config_mgr = current_runtime().config_manager
     config_mgr.save_disabled_modules(config_mgr.get_disabled_modules() | {mod_id})
 
     log.info("Module '%s' installed to %s (disabled, restart required)", mod_id, target_dir)
+    return jsonify({"success": True, "restart_required": True})
+
+
+def _installed_community_module(mod_id):
+    """Return the folder and version of an installed community module, or an error response."""
+    installed = _scan_installed_community_ids()
+    if not isinstance(mod_id, str) or mod_id not in installed:
+        return None, None, (jsonify({"success": False, "error": "Module not installed"}), 404)
+    folder, version = installed[mod_id]
+    modules_dir = _get_modules_dir()
+    target_dir = os.path.join(modules_dir, folder)
+
+    # Path traversal protection
+    real_modules = os.path.realpath(modules_dir)
+    real_target = os.path.realpath(target_dir)
+    if not real_target.startswith(real_modules + os.sep):
+        return None, None, (jsonify({"success": False, "error": "Invalid module path"}), 400)
+
+    # Only community modules can be changed
+    loader = current_runtime().module_loader
+    if loader:
+        mod = next((m for m in loader.get_modules() if m.id == mod_id), None)
+        if mod and mod.builtin:
+            return None, None, (jsonify({"success": False, "error": "Cannot change a built-in module"}), 403)
+    return target_dir, version, None
+
+
+# Update and uninstall change installed folders; one at a time.
+_MODULES_LOCK = threading.Lock()
+
+
+@modules_bp.route("/api/modules/update", methods=["POST"])
+@require_auth(session_only=True)
+def api_modules_update():
+    """Replace an installed community module with the newer version the registry lists."""
+    data = request.get_json(silent=True)
+    mod_id = data.get("id") if isinstance(data, dict) else None
+    with _MODULES_LOCK:
+        target_dir, installed_version, error = _installed_community_module(mod_id)
+        if error:
+            return error
+        if os.path.islink(target_dir):
+            return jsonify({"success": False, "error": "A linked module folder is updated where it lives"}), 409
+        # The download address comes from the registry, never from the browser.
+        entry = next((mod for mod in _fetch_community_registry() if mod.get("id") == mod_id), None)
+        if entry is None:
+            return jsonify({"success": False, "error": "Module is not in the registry"}), 404
+        if not _is_newer(entry["version"], installed_version):
+            return jsonify({"success": False, "error": "Module is up to date"}), 409
+        staging, swapped_out = None, False
+        try:
+            # Two levels below the module root, so no module scan mistakes the download or the old copy for a module.
+            staging = tempfile.mkdtemp(prefix=".update-", dir=_get_modules_dir())
+            new_dir, previous = os.path.join(staging, "module"), os.path.join(staging, "previous")
+            if not download_github_directory(entry["download_url"], new_dir):
+                return jsonify({"success": False, "error": "Download failed"}), 500
+            error, candidate = _validate_download(_get_modules_dir(), new_dir, mod_id)
+            if error:
+                return error
+            if not _is_newer(candidate.version, installed_version):
+                return jsonify({"success": False, "error": "The download is not newer than the installed version"}), 422
+            os.rename(target_dir, previous)
+            swapped_out = True
+            try:
+                os.rename(new_dir, target_dir)
+            except OSError:
+                os.rename(previous, target_dir)
+                raise
+        except OSError:
+            if swapped_out and not os.path.isdir(target_dir):
+                log.critical("Updating module '%s' failed and the old copy could not be put back; it is kept at %s",
+                             mod_id, previous)
+            else:
+                log.exception("Updating module '%s' failed", mod_id)
+            return jsonify({"success": False, "error": "Update failed"}), 500
+        finally:
+            if staging and (not swapped_out or os.path.isdir(target_dir)):  # else staging holds the only copy
+                shutil.rmtree(staging, ignore_errors=True)
+
+    log.info("Module '%s' updated from %s to %s (restart required)", mod_id, installed_version, candidate.version)
     return jsonify({"success": True, "restart_required": True})
 
 
@@ -433,27 +525,11 @@ def api_modules_uninstall():
 
     mod_id = data["id"]
     modules_dir = _get_modules_dir()
-
-    installed = _scan_installed_community_ids()
-    if mod_id not in installed:
-        return jsonify({"success": False, "error": "Module not installed"}), 404
-
-    target_dir = os.path.join(modules_dir, installed[mod_id])
-
-    # Path traversal protection
-    real_modules = os.path.realpath(modules_dir)
-    real_target = os.path.realpath(target_dir)
-    if not real_target.startswith(real_modules + os.sep):
-        return jsonify({"success": False, "error": "Invalid module path"}), 400
-
-    # Only allow uninstalling non-builtin modules
-    loader = current_runtime().module_loader
-    if loader:
-        mod = next((m for m in loader.get_modules() if m.id == mod_id), None)
-        if mod and mod.builtin:
-            return jsonify({"success": False, "error": "Cannot uninstall built-in module"}), 403
-
-    _remove_downloaded_module(modules_dir, target_dir)
+    with _MODULES_LOCK:
+        target_dir, _, error = _installed_community_module(mod_id)
+        if error:
+            return error
+        _remove_downloaded_module(modules_dir, target_dir)
 
     # Remove from disabled_modules if present
     config_mgr = current_runtime().config_manager
