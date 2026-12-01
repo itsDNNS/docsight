@@ -99,12 +99,56 @@ pub fn format_ms(rtt: Duration) -> String {
     format!("{:.2}", rtt.as_secs_f64() * 1000.0)
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reply {
     /// Echo Reply from the target.
     Reached,
     /// Time Exceeded from a router on the path.
     Hop,
+}
+
+/// Send one Echo Request to `dest`.
+pub fn send_echo(sock: &Socket, dest: &SocketAddr, ident: u16, seq: u16) -> io::Result<()> {
+    sock.send_to(
+        &echo_request(dest.is_ipv6(), ident, seq),
+        &SockAddr::from(*dest),
+    )
+    .map(drop)
+}
+
+/// Wait until `deadline` for the next reply to any of our requests to `dest`:
+/// its kind, sequence number and sender. `None` once the deadline passed.
+pub fn next_reply(
+    sock: &Socket,
+    dest: &SocketAddr,
+    ident: u16,
+    deadline: Instant,
+) -> Option<(Reply, u16, IpAddr)> {
+    let mut buf = [MaybeUninit::<u8>::uninit(); 2048];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        // socket2 turns a timeout below 1 µs into 0, which SO_RCVTIMEO reads as "wait forever".
+        if remaining < Duration::from_micros(1) || sock.set_read_timeout(Some(remaining)).is_err() {
+            return None;
+        }
+        let (len, from) = match sock.recv_from(&mut buf) {
+            Ok(received) => received,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        // SAFETY: recv_from initialized the first `len` bytes.
+        let data = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), len) };
+        // A packet without a sender address cannot be checked: drop it.
+        let Some(from) = from.as_socket().map(|addr| addr.ip()) else {
+            continue;
+        };
+        match classify(data, dest.ip(), ident) {
+            // An Echo Reply counts only from the destination itself.
+            Some((Reply::Reached, _)) if from != dest.ip() => {}
+            Some((reply, seq)) => return Some((reply, seq, from)),
+            None => {}
+        }
+    }
 }
 
 /// Send one Echo Request and wait for the matching reply until `deadline`.
@@ -117,29 +161,13 @@ pub fn probe(
     deadline: Instant,
 ) -> io::Result<Option<(Reply, IpAddr, Duration)>> {
     let start = Instant::now();
-    sock.send_to(
-        &echo_request(dest.is_ipv6(), ident, seq),
-        &SockAddr::from(*dest),
-    )?;
-    let mut buf = [MaybeUninit::<u8>::uninit(); 2048];
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        // socket2 turns a timeout below 1 µs into 0, which SO_RCVTIMEO reads as "wait forever".
-        if remaining < Duration::from_micros(1) || sock.set_read_timeout(Some(remaining)).is_err() {
-            return Ok(None);
-        }
-        let (len, from) = match sock.recv_from(&mut buf) {
-            Ok(received) => received,
-            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return Ok(None),
-        };
-        // SAFETY: recv_from initialized the first `len` bytes.
-        let data = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), len) };
-        if let Some(reply) = classify(data, dest.is_ipv6(), ident, seq) {
-            let responder = from.as_socket().map_or(dest.ip(), |addr| addr.ip());
-            return Ok(Some((reply, responder, start.elapsed())));
+    send_echo(sock, dest, ident, seq)?;
+    while let Some((reply, got, from)) = next_reply(sock, dest, ident, deadline) {
+        if got == seq {
+            return Ok(Some((reply, from, start.elapsed())));
         }
     }
+    Ok(None)
 }
 
 fn echo_request(v6: bool, ident: u16, seq: u16) -> [u8; 8 + PAYLOAD_SIZE] {
@@ -171,28 +199,43 @@ fn icmp_types(v6: bool) -> (u8, u8, u8) {
     if v6 { (128, 129, 3) } else { (8, 0, 11) }
 }
 
-/// Match a received message against our request. Raw ICMPv4 sockets deliver
-/// the IPv4 header, raw ICMPv6 sockets only the ICMPv6 message. A Time
-/// Exceeded message (code 0: hop limit) quotes our request after its own
+/// Match a received message against our requests (`ident`) to `dest` and
+/// return its kind and sequence number. Raw ICMPv4 sockets deliver the IPv4
+/// header, raw ICMPv6 sockets only the ICMPv6 message. A Time Exceeded message
+/// (code 0: hop limit) quotes our request, IP header included, after its own
 /// 8-byte header.
-fn classify(buf: &[u8], v6: bool, ident: u16, seq: u16) -> Option<Reply> {
+fn classify(buf: &[u8], dest: IpAddr, ident: u16) -> Option<(Reply, u16)> {
+    let v6 = dest.is_ipv6();
     let (echo_request, echo_reply, time_exceeded) = icmp_types(v6);
-    let ([i0, i1], [s0, s1]) = (ident.to_be_bytes(), seq.to_be_bytes());
-    let ours = |message: &[u8], kind: u8| matches!(message, [k, 0, _, _, a, b, c, d, ..] if *k == kind && [*a, *b, *c, *d] == [i0, i1, s0, s1]);
+    let [i0, i1] = ident.to_be_bytes();
+    let ours = |message: &[u8], kind: u8| match message {
+        [k, 0, _, _, a, b, s0, s1, ..] if *k == kind && [*a, *b] == [i0, i1] => {
+            Some(u16::from_be_bytes([*s0, *s1]))
+        }
+        _ => None,
+    };
     let icmp = if v6 { buf } else { skip_ipv4_header(buf)? };
-    if ours(icmp, echo_reply) {
-        return Some(Reply::Reached);
+    if let Some(seq) = ours(icmp, echo_reply) {
+        return Some((Reply::Reached, seq));
     }
     let quoted = match icmp {
         [kind, 0, _, _, _, _, _, _, quoted @ ..] if *kind == time_exceeded => quoted,
         _ => return None,
     };
-    let request = if v6 {
-        quoted.get(40..)?
-    } else {
-        skip_ipv4_header(quoted)?
+    // The quoted request must be an ICMP message to our destination.
+    let (request, icmp_to_dest) = match dest {
+        IpAddr::V4(addr) => (
+            skip_ipv4_header(quoted)?,
+            *quoted.get(9)? == 1 && quoted.get(16..20)? == addr.octets(),
+        ),
+        IpAddr::V6(addr) => (
+            quoted.get(40..)?,
+            *quoted.get(6)? == 58 && quoted.get(24..40)? == addr.octets(),
+        ),
     };
-    ours(request, echo_request).then_some(Reply::Hop)
+    ours(request, echo_request)
+        .filter(|_| icmp_to_dest)
+        .map(|seq| (Reply::Hop, seq))
 }
 
 fn skip_ipv4_header(packet: &[u8]) -> Option<&[u8]> {
@@ -209,10 +252,27 @@ mod tests {
 
     const ID: u16 = 0x1234;
     const SEQ: u16 = 7;
+    const DEST4: [u8; 4] = [203, 0, 113, 5];
+    const DEST6: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
 
-    fn ipv4(header_len: usize, icmp: &[u8]) -> Vec<u8> {
+    /// IPv4 packet carrying `icmp`; `proto` and `dst` matter in quoted headers.
+    fn ipv4_to(header_len: usize, proto: u8, dst: [u8; 4], icmp: &[u8]) -> Vec<u8> {
         let mut packet = vec![0u8; header_len];
         packet[0] = 0x40 | (header_len / 4) as u8;
+        packet[9] = proto;
+        packet[16..20].copy_from_slice(&dst);
+        packet.extend_from_slice(icmp);
+        packet
+    }
+
+    fn ipv4(header_len: usize, icmp: &[u8]) -> Vec<u8> {
+        ipv4_to(header_len, 1, DEST4, icmp)
+    }
+
+    fn ipv6_to(next_header: u8, dst: [u8; 16], icmp: &[u8]) -> Vec<u8> {
+        let mut packet = vec![0x60; 40];
+        packet[6] = next_header;
+        packet[24..40].copy_from_slice(&dst);
         packet.extend_from_slice(icmp);
         packet
     }
@@ -245,14 +305,35 @@ mod tests {
     fn classifies_ipv4_replies() {
         let own = echo_request(false, ID, SEQ);
         let cases = [
-            (ipv4(20, &reply(false, ID, SEQ)), Some(Reply::Reached)),
-            (ipv4(24, &reply(false, ID, SEQ)), Some(Reply::Reached)),
-            (ipv4(20, &reply(false, ID, SEQ + 1)), None),
+            (
+                ipv4(20, &reply(false, ID, SEQ)),
+                Some((Reply::Reached, SEQ)),
+            ),
+            (
+                ipv4(24, &reply(false, ID, SEQ)),
+                Some((Reply::Reached, SEQ)),
+            ),
+            (
+                ipv4(20, &reply(false, ID, SEQ + 1)),
+                Some((Reply::Reached, SEQ + 1)),
+            ),
             (ipv4(20, &reply(false, ID + 1, SEQ)), None),
-            (ipv4(20, &icmp(11, 0, &ipv4(20, &own))), Some(Reply::Hop)),
-            (ipv4(20, &icmp(11, 0, &ipv4(28, &own))), Some(Reply::Hop)),
+            (
+                ipv4(20, &icmp(11, 0, &ipv4(20, &own))),
+                Some((Reply::Hop, SEQ)),
+            ),
+            (
+                ipv4(20, &icmp(11, 0, &ipv4(28, &own))),
+                Some((Reply::Hop, SEQ)),
+            ),
             (ipv4(20, &icmp(11, 1, &ipv4(20, &own))), None),
             (ipv4(20, &icmp(11, 0, &ipv4(20, &own[..6]))), None),
+            // A quoted request that is not ICMP or went elsewhere is not ours.
+            (ipv4(20, &icmp(11, 0, &ipv4_to(20, 17, DEST4, &own))), None),
+            (
+                ipv4(20, &icmp(11, 0, &ipv4_to(20, 1, [198, 51, 100, 1], &own))),
+                None,
+            ),
             (ipv4(20, &own), None),
             (
                 ipv4(20, &{
@@ -270,24 +351,36 @@ mod tests {
             (vec![], None),
         ];
         for (packet, expected) in cases {
-            assert_eq!(classify(&packet, false, ID, SEQ), expected, "{packet:?}");
+            assert_eq!(
+                classify(&packet, IpAddr::from(DEST4), ID),
+                expected,
+                "{packet:?}"
+            );
         }
     }
 
     #[test]
     fn classifies_ipv6_replies() {
-        let mut quoted = vec![0x60; 40];
-        quoted.extend_from_slice(&echo_request(true, ID, SEQ));
+        let own = echo_request(true, ID, SEQ);
+        let quoted = ipv6_to(58, DEST6, &own);
+        let mut elsewhere = DEST6;
+        elsewhere[15] = 9;
         let cases = [
-            (reply(true, ID, SEQ), Some(Reply::Reached)),
-            (reply(true, ID, SEQ + 1), None),
-            (icmp(3, 0, &quoted), Some(Reply::Hop)),
+            (reply(true, ID, SEQ), Some((Reply::Reached, SEQ))),
+            (reply(true, ID + 1, SEQ), None),
+            (icmp(3, 0, &quoted), Some((Reply::Hop, SEQ))),
             (icmp(3, 1, &quoted), None),
             (icmp(3, 0, &quoted[..44]), None),
+            (icmp(3, 0, &ipv6_to(17, DEST6, &own)), None),
+            (icmp(3, 0, &ipv6_to(58, elsewhere, &own)), None),
             (echo_request(true, ID, SEQ).to_vec(), None),
         ];
         for (packet, expected) in cases {
-            assert_eq!(classify(&packet, true, ID, SEQ), expected, "{packet:?}");
+            assert_eq!(
+                classify(&packet, IpAddr::from(DEST6), ID),
+                expected,
+                "{packet:?}"
+            );
         }
     }
 
