@@ -79,6 +79,26 @@
     </div>
 </div>
 
+<div class="card">
+    <div class="card-header">
+        <div class="card-title-group">
+            <div class="card-icon">
+                <i data-lucide="clipboard-check"></i>
+            </div>
+            <div>
+                <div class="card-title">{{ t.doctor_report_title }}</div>
+                <div class="card-subtitle">{{ t.doctor_report_desc }} <a class="card-help" href="https://github.com/itsDNNS/docsight/wiki/Doctor-Diagnostics" target="_blank" rel="noopener noreferrer">{{ t.settings_learn_more }}</a></div>
+            </div>
+        </div>
+    </div>
+    <div class="btn-row">
+        <a class="btn btn-secondary" href="{{ url_for('config_bp.api_doctor') }}" download>
+            <i data-lucide="download"></i>
+            {{ t.doctor_report_download }}
+        </a>
+    </div>
+</div>
+
 <!-- Release Update Checks Card -->
 <div class="card">
     <div class="card-header">

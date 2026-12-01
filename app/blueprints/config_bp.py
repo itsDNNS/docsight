@@ -19,6 +19,7 @@ from app.config import (
     POLL_MIN,
     parse_config_int,
 )
+from app.doctor import build_report
 from app.modules.bqm.auth import is_share_url
 
 audit_log = logging.getLogger("docsis.audit")
@@ -107,6 +108,17 @@ def api_config():
     except Exception:
         log.exception("Config save failed")
         return jsonify({"success": False, "error": "Saving failed. See the DOCSight log for details."}), 500
+
+
+@config_bp.route("/api/doctor")
+@require_auth(session_only=True)
+def api_doctor():
+    """Download the redacted doctor report, the same one `python -m app.doctor --json` prints."""
+    report = build_report(data_dir=current_runtime().config_manager.data_dir)
+    response = jsonify(report)
+    response.headers["Content-Disposition"] = f"attachment; filename=docsight-doctor-{report['generated_at'][:10]}.json"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # ── API Token Management ──

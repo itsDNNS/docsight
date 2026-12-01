@@ -87,6 +87,7 @@ def test_token_is_refused_on_every_other_write(secured):
     ("/api/backup/list", 403),
     ("/api/browse", 403),
     ("/api/tokens", 403),
+    ("/api/doctor", 403),
     ("/api/de-tkg/context", 403),
     ("/api/de-tkg/claims/1/letter", 403),
     ("/", 302),
@@ -107,6 +108,22 @@ def test_session_wins_over_a_token(secured):
     client = app.test_client()
     _login(client)
     assert client.get("/api/tokens", headers=bearer).status_code == 200
+
+
+def test_signed_in_admin_downloads_the_doctor_report(secured):
+    app, _ = secured
+    client = app.test_client()
+    assert client.get("/api/doctor").status_code == 401
+    _login(client)
+    assert 'href="/api/doctor" download' in client.get("/settings").get_data(as_text=True)
+    response = client.get("/api/doctor")
+    assert response.status_code == 200
+    assert response.headers["Content-Disposition"].startswith("attachment; filename=docsight-doctor-")
+    assert response.headers["Cache-Control"] == "no-store"
+    report = response.get_json()
+    assert report["data_dir"].endswith("data")
+    assert "secret123" not in response.get_data(as_text=True)
+    assert {check["id"] for check in report["checks"]} >= {"config.file", "storage.database"}
 
 
 @pytest.mark.parametrize("auth_state", ["v1", None, "not-a-fingerprint"])
