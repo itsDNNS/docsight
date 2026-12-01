@@ -253,3 +253,15 @@ def test_doctor_report_survives_an_unknown_home(monkeypatch):
         raise RuntimeError("Could not determine home directory.")
     monkeypatch.setattr(doctor.Path, "home", no_home)
     assert doctor.redact_value("/data/config.json", "error") == "/data/config.json"
+
+
+@pytest.mark.parametrize(("enabled", "folder", "status"), [(False, "missing", "skipped"), (True, "missing", "warn"), (True, "", "warn")])
+def test_doctor_judges_the_backup_folder_only_when_automatic_backups_are_on(tmp_path, enabled, folder, status):
+    """The backup module stores its default folder; with backups off it must not warn about it."""
+    from app.doctor import build_report
+
+    _write_config(tmp_path, {"backup_enabled": enabled, "backup_path": str(tmp_path / folder) if folder else ""})
+
+    checks = {check["id"]: check for check in build_report(data_dir=str(tmp_path), environ={})["checks"]}
+
+    assert checks["storage.backup_path"]["status"] == status
