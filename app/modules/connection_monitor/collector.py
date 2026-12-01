@@ -61,9 +61,7 @@ class ConnectionMonitorCollector(Collector):
             loss_warning_pct=float(config_mgr.get("connection_monitor_loss_warning_pct", 2.0)),
         )
 
-        data_dir = os.environ.get("DATA_DIR", "/data")
-        db_path = os.path.join(data_dir, "connection_monitor.db")
-        self._cm_storage = ConnectionMonitorStorage(db_path)
+        self._cm_storage = ConnectionMonitorStorage(os.path.join(config_mgr.data_dir, "connection_monitor.db"))
         self._traceroute_trigger = TracerouteTrigger(
             probe=self._traceroute_probe,
             storage=self._cm_storage,
