@@ -1062,6 +1062,8 @@
   "event_empty_action": "Nustatyti pranešimus",
   "gaming_speedtest_title": "Trūksta speedtest duomenų",
   "gaming_speedtest_action": "Nustatyti Speedtest Tracker",
+  "gaming_incomplete_title": "Paskutinis speedtest nepilnas",
+  "gaming_incomplete_detail": "Trūkstamos reikšmės paskutiniame speedtest rezultate: {metrics}. Įvertinimui reikia visų trijų matavimų iš to paties rezultato, o kai kurie serveriai nepateikia visų reikšmių.",
   "bnetz_empty_text": "Įkelkite breitbandmessung.de matavimo PDF arba CSV ataskaitą, kad palygintumėte ją su sutartiniu greičiu.",
   "seg_empty_action": "Atidaryti plėtinių nustatymus",
   "setup_connection_question": "Kokį interneto ryšį turite?",

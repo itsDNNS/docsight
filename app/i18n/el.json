@@ -1062,6 +1062,8 @@
   "event_empty_action": "Ρύθμιση ειδοποιήσεων",
   "gaming_speedtest_title": "Λείπουν δεδομένα speedtest",
   "gaming_speedtest_action": "Ρύθμιση Speedtest Tracker",
+  "gaming_incomplete_title": "Το τελευταίο speedtest είναι ελλιπές",
+  "gaming_incomplete_detail": "Τιμές που λείπουν από το τελευταίο αποτέλεσμα speedtest: {metrics}. Η αξιολόγηση χρειάζεται και τις τρεις μετρήσεις από το ίδιο αποτέλεσμα, και ορισμένοι διακομιστές δεν αναφέρουν όλες τις τιμές.",
   "bnetz_empty_text": "Ανεβάστε την αναφορά PDF ή CSV μιας μέτρησης από το breitbandmessung.de για να τη συγκρίνετε με τη συμβατική σας ταχύτητα.",
   "seg_empty_action": "Άνοιγμα ρυθμίσεων επεκτάσεων",
   "setup_connection_question": "Τι είδους σύνδεση στο διαδίκτυο έχετε;",

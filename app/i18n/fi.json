@@ -1062,6 +1062,8 @@
   "event_empty_action": "Määritä ilmoitukset",
   "gaming_speedtest_title": "Speedtest-tiedot puuttuvat",
   "gaming_speedtest_action": "Määritä Speedtest Tracker",
+  "gaming_incomplete_title": "Viimeisin speedtest on puutteellinen",
+  "gaming_incomplete_detail": "Viimeisimmästä speedtest-tuloksesta puuttuvat arvot: {metrics}. Arvio tarvitsee kaikki kolme mittausta samasta tuloksesta, eivätkä kaikki palvelimet ilmoita jokaista arvoa.",
   "bnetz_empty_text": "Lataa breitbandmessung.de-mittauksen PDF- tai CSV-raportti verrataksesi sitä sopimuksen mukaiseen nopeuteen.",
   "seg_empty_action": "Avaa laajennusasetukset",
   "setup_connection_question": "Millainen internetyhteys sinulla on?",

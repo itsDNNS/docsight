@@ -1780,3 +1780,18 @@ class TestLowUpstreamPowerDashboard:
         assert t["issue_us_power_critical_low_desc"] in html
         assert t["insight_action_us_power_critical_low"] in html
         assert f'<span class="badge badge-crit" title="{t["ch_power_critical_low"]}">' in html
+
+
+def test_report_dialog_lists_only_what_the_letter_and_pdf_contain(client, sample_analysis):
+    from bs4 import BeautifulSoup
+
+    current_runtime().update_state(analysis=sample_analysis)
+    soup = BeautifulSoup(client.get("/?lang=en").get_data(as_text=True), "html.parser")
+
+    items = [li.get_text(" ", strip=True) for li in soup.select(".report-builder-list li")]
+
+    assert items == [
+        "Signal summary",
+        "BNetzA measurement (letter) and before/after comparison (letter and PDF), if included",
+        "Editable complaint letter text plus a PDF package",
+    ]

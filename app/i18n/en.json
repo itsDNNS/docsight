@@ -1062,6 +1062,8 @@
   "event_empty_action": "Set up notifications",
   "gaming_speedtest_title": "Speedtest data missing",
   "gaming_speedtest_action": "Set up Speedtest Tracker",
+  "gaming_incomplete_title": "Latest Speedtest is incomplete",
+  "gaming_incomplete_detail": "Missing values in the latest Speedtest result: {metrics}. The rating needs all three measurements from the same result, and some Speedtest servers do not report every value.",
   "bnetz_empty_text": "Upload the PDF or CSV report of a measurement from breitbandmessung.de to compare it with your contracted speed.",
   "seg_empty_action": "Open extension settings",
   "setup_connection_question": "What kind of internet connection do you have?",

@@ -1062,6 +1062,8 @@
   "event_empty_action": "Értesítések beállítása",
   "gaming_speedtest_title": "Hiányoznak a sebességmérési adatok",
   "gaming_speedtest_action": "Speedtest Tracker beállítása",
+  "gaming_incomplete_title": "A legutóbbi sebességmérés hiányos",
+  "gaming_incomplete_detail": "Hiányzó értékek a legutóbbi sebességmérési eredményben: {metrics}. Az értékeléshez mindhárom mérés kell ugyanabból az eredményből, és egyes szerverek nem adnak meg minden értéket.",
   "bnetz_empty_text": "Töltse fel egy breitbandmessung.de mérés PDF vagy CSV jelentését, hogy összevesse a szerződéses sebességgel.",
   "seg_empty_action": "Bővítménybeállítások megnyitása",
   "setup_connection_question": "Milyen internetkapcsolatod van?",

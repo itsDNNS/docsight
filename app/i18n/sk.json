@@ -1062,6 +1062,8 @@
   "event_empty_action": "Nastaviť upozornenia",
   "gaming_speedtest_title": "Chýbajú údaje zo speedtestu",
   "gaming_speedtest_action": "Nastaviť Speedtest Tracker",
+  "gaming_incomplete_title": "Posledný speedtest je neúplný",
+  "gaming_incomplete_detail": "Chýbajúce hodnoty v poslednom výsledku speedtestu: {metrics}. Hodnotenie potrebuje všetky tri merania z toho istého výsledku a niektoré servery nehlásia všetky hodnoty.",
   "bnetz_empty_text": "Nahrajte PDF alebo CSV protokol merania z breitbandmessung.de a porovnajte ho so zmluvnou rýchlosťou.",
   "seg_empty_action": "Otvoriť nastavenia rozšírení",
   "setup_connection_question": "Aký typ internetového pripojenia máte?",

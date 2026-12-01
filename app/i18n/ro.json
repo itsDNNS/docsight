@@ -1062,6 +1062,8 @@
   "event_empty_action": "Configurează notificările",
   "gaming_speedtest_title": "Lipsesc datele speedtest",
   "gaming_speedtest_action": "Configurează Speedtest Tracker",
+  "gaming_incomplete_title": "Ultimul speedtest este incomplet",
+  "gaming_incomplete_detail": "Valori lipsă în ultimul rezultat speedtest: {metrics}. Evaluarea are nevoie de toate cele trei măsurători din același rezultat, iar unele servere nu raportează toate valorile.",
   "bnetz_empty_text": "Încărcați raportul PDF sau CSV al unei măsurători de pe breitbandmessung.de pentru a o compara cu viteza contractată.",
   "seg_empty_action": "Deschide setările extensiilor",
   "setup_connection_question": "Ce tip de conexiune la internet ai?",

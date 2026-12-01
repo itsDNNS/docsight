@@ -1062,6 +1062,8 @@
   "event_empty_action": "Meldingen instellen",
   "gaming_speedtest_title": "Speedtestgegevens ontbreken",
   "gaming_speedtest_action": "Speedtest Tracker instellen",
+  "gaming_incomplete_title": "Laatste speedtest onvolledig",
+  "gaming_incomplete_detail": "Ontbrekende waarden in het laatste speedtestresultaat: {metrics}. De beoordeling heeft alle drie de metingen uit hetzelfde resultaat nodig, en sommige servers geven niet elke waarde door.",
   "bnetz_empty_text": "Upload het PDF- of CSV-rapport van een meting van breitbandmessung.de om die met je contractsnelheid te vergelijken.",
   "seg_empty_action": "Extensie-instellingen openen",
   "setup_connection_question": "Wat voor internetverbinding heb je?",

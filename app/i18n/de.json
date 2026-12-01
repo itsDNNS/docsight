@@ -1062,6 +1062,8 @@
   "event_empty_action": "Benachrichtigungen einrichten",
   "gaming_speedtest_title": "Speedtest-Daten fehlen",
   "gaming_speedtest_action": "Speedtest Tracker einrichten",
+  "gaming_incomplete_title": "Letzter Speedtest unvollständig",
+  "gaming_incomplete_detail": "Fehlende Werte im letzten Speedtest-Ergebnis: {metrics}. Die Bewertung braucht alle drei Messwerte aus demselben Ergebnis, und manche Speedtest-Server liefern nicht jeden Wert.",
   "bnetz_empty_text": "Lade den PDF- oder CSV-Bericht einer Messung von breitbandmessung.de hoch, um sie mit deiner vertraglichen Geschwindigkeit zu vergleichen.",
   "seg_empty_action": "Erweiterungs-Einstellungen öffnen",
   "setup_connection_question": "Welche Art von Internetanschluss hast du?",

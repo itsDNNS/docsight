@@ -1576,6 +1576,11 @@
         </div>
     </div>
 
+    {% elif gaming_missing %}
+    {% set _missing = namespace(names=[]) %}
+    {% for key in gaming_missing %}{% set _missing.names = _missing.names + [t['gaming_comp_' ~ key]] %}{% endfor %}
+    {{ empty_state('gaming-incomplete-speedtest', 'gamepad-2', t.gaming_incomplete_title,
+                   t.gaming_incomplete_detail.replace('{metrics}', _missing.names|join(', ')), glossary='gaming_index') }}
     {% else %}
     {{ empty_state('gaming-no-speedtest', 'gamepad-2', t.gaming_speedtest_title, t.gaming_no_speedtest_detail,
                    action_label=t.gaming_speedtest_action, action_href=url_for('settings', _anchor='mod-docsight_speedtest'),
@@ -1711,10 +1716,12 @@
                         <h3 id="report-builder-preview-title">{{ t.get('report_builder_preview_title', 'What DOCSight will include') }}</h3>
                         <ul class="report-builder-list">
                             <li>{{ t.get('report_builder_section_signal', 'Signal summary') }}</li>
-                            <li>{{ t.get('report_builder_section_incidents', 'Incident timeline and journal notes') }}</li>
-                            <li>{{ t.get('report_builder_section_measurements', 'BQM, SmokePing, and Speedtest evidence when available') }}</li>
+                            <li>{{ t.get('report_builder_section_optional', 'BNetzA measurement (letter) and before/after comparison (letter and PDF), if included') }}</li>
                             <li>{{ t.get('report_builder_section_letter', 'Editable complaint letter text plus a PDF package') }}</li>
                         </ul>
+                        {% if modules|selectattr('id', 'equalto', 'docsight.journal')|list %}
+                        <p class="form-hint">{{ t.get('report_builder_case_pdf_hint', "A case's journal notes are in its own PDF: Download PDF Report in the Incident Journal.") }}</p>
+                        {% endif %}
                     </div>
                     <div class="report-builder-privacy">
                         <strong>{{ t.get('report_builder_privacy_title', 'Generated locally') }}</strong>

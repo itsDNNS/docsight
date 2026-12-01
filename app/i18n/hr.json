@@ -1062,6 +1062,8 @@
   "event_empty_action": "Postavi obavijesti",
   "gaming_speedtest_title": "Nedostaju podaci speedtesta",
   "gaming_speedtest_action": "Postavi Speedtest Tracker",
+  "gaming_incomplete_title": "Posljednji speedtest je nepotpun",
+  "gaming_incomplete_detail": "Vrijednosti koje nedostaju u posljednjem rezultatu speedtesta: {metrics}. Ocjena treba sva tri mjerenja iz istog rezultata, a neki poslužitelji ne javljaju sve vrijednosti.",
   "bnetz_empty_text": "Učitajte PDF ili CSV izvještaj mjerenja s breitbandmessung.de kako biste ga usporedili s ugovorenom brzinom.",
   "seg_empty_action": "Otvori postavke proširenja",
   "setup_connection_question": "Koju vrstu internetske veze imate?",
