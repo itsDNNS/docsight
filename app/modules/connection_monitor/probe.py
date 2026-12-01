@@ -57,6 +57,19 @@ def _resolve_all(
     ]
 
 
+def helper_usable(path: str) -> bool:
+    """Whether a network helper is installed and can open its raw sockets (`--check`)."""
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        return False
+    try:
+        proc = subprocess.run(
+            [path, "--check"], capture_output=True, text=True, timeout=PROBE_TIMEOUT_S + 1, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
 class ProbeEngine:
     """Probes targets via ICMP or TCP with auto-detection."""
 
@@ -190,19 +203,7 @@ class ProbeEngine:
 
     def _helper_check(self) -> bool:
         """Return whether the configured helper is usable."""
-        if not self._helper_available:
-            return False
-        try:
-            proc = subprocess.run(
-                [self._helper_path, "--check"],
-                capture_output=True,
-                text=True,
-                timeout=PROBE_TIMEOUT_S + 1,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return proc.returncode == 0
+        return self._helper_available and helper_usable(self._helper_path)
 
     def _icmp_probe_with_helper(self, host: str) -> ProbeResult | None:
         """Run a single ICMP probe via the dedicated helper when present."""

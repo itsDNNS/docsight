@@ -286,6 +286,16 @@
             var stored = false;
             try { stored = window.localStorage.getItem(EXPERT_STORAGE_KEY) === '1'; } catch (e) { /* optional */ }
             setExpert(stored);
+            window.addEventListener('pagehide', stopHops);
+            document.addEventListener('visibilitychange', function() { syncHops(); });
+            var view = document.getElementById('cm-detail-view').closest('.view');
+            var shown = view.classList.contains('active');
+            new MutationObserver(function() {
+                if (view.classList.contains('active') === shown) return;
+                shown = !shown;
+                syncHops();
+            }).observe(view, {attributes: true, attributeFilter: ['class']});
+            document.getElementById('cm-hops-continue').addEventListener('click', function() { syncHops(true); });
             expert.addEventListener('click', function() {
                 var on = expert.getAttribute('aria-checked') !== 'true';
                 setExpert(on);
@@ -549,6 +559,7 @@
         var panel = document.getElementById('cm-traceroute-panel');
         if (expert) expert.setAttribute('aria-checked', String(on));
         if (panel) panel.hidden = !on;
+        syncHops();
     }
 
     function renderExportLinks() {
@@ -794,6 +805,7 @@
         if (chartsEl) chartsEl.hidden = true;
         if (outagePanel) outagePanel.hidden = true;
         document.getElementById('cm-traceroute-panel').hidden = true;
+        stopHops();
         if (more) { more.open = false; more.hidden = true; }
         ['cm-target-numbers', 'cm-outage-list', 'cm-export-links', 'cm-raw-log-links', 'cm-resolution-indicator'].forEach(function(id) {
             var el = document.getElementById(id);
@@ -838,12 +850,121 @@
                 btn.classList.add('active');
                 trSelectedTargetId = t.id;
                 loadTraceHistory();
+                syncHops();
             };
             container.appendChild(btn);
         });
 
         trSelectedTargetId = targets[0].id;
         loadTraceHistory();
+        syncHops();
+    }
+
+    /* Expert mode measures every hop to the selected target live. The server keeps measuring while
+       this page asks every few seconds; turning expert mode off, leaving the view or hiding the tab
+       stops it. After 15 minutes a measurement ends and goes on only when asked to. */
+    var HOPS_POLL_MS = 5000;
+    var hopTimer = null;
+    var hopsTarget = null; // the target the server measures for this page, null while nothing runs
+    var hopSeq = 0;
+
+    function stopHops() {
+        ++hopSeq; // a request still on its way may neither draw nor plan the next one
+        clearTimeout(hopTimer);
+        if (hopsTarget) fetch(docsightUrl('/api/connection-monitor/hops/' + hopsTarget), {method: 'DELETE', keepalive: true}).catch(function() {});
+        hopsTarget = null;
+    }
+
+    function syncHops(restart) {
+        var panel = document.getElementById('cm-traceroute-panel');
+        if (!trSelectedTargetId || !panel || panel.hidden || !panel.closest('.view.active')) {
+            stopHops();
+            return;
+        }
+        if (document.hidden) {
+            // A hidden tab only pauses; the server ends the measurement if nobody asks for a minute.
+            ++hopSeq;
+            clearTimeout(hopTimer);
+            return;
+        }
+        clearTimeout(hopTimer);
+        // A new target takes over on the server; no stop request for the previous one.
+        hopsTarget = trSelectedTargetId;
+        var seq = ++hopSeq;
+        // The body is always read, so a refusal does not keep the request open.
+        fetch(docsightUrl('/api/connection-monitor/hops/' + hopsTarget + (restart === true ? '?restart=1' : '')), {method: 'POST'})
+            .then(function(r) { return r.json().then(function(data) { return r.ok ? data : Promise.reject(r.status); }); })
+            .then(function(data) { return data; }, function(status) { return {failure: status}; })
+            .then(function(data) {
+                if (seq !== hopSeq) return;
+                renderHops(data);
+                // Nothing measures any more once the measurement ended or cannot run here.
+                if (data.expired || data.failure === 409) hopsTarget = null;
+                else hopTimer = setTimeout(syncHops, HOPS_POLL_MS);
+            });
+    }
+
+    function renderHops(data) {
+        var box = document.getElementById('cm-hops');
+        var table = document.getElementById('cm-hops-table');
+        var tbody = document.getElementById('cm-hops-tbody');
+        var target = targets.find(function(t) { return t.id === trSelectedTargetId; });
+        var ok = !data.failure;
+        document.getElementById('cm-hops-title').textContent = box.dataset.lTitle.replace('{target}', target ? target.label : '');
+        document.getElementById('cm-hops-note').hidden = data.failure !== 409;
+        document.getElementById('cm-hops-ended').hidden = !data.expired;
+        var status = [];
+        if (ok && !data.expired) {
+            status.push(box.dataset.lStatus.replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds));
+            if (data.failed) status.push(box.dataset.lFailed.replace('{count}', data.failed));
+            if (data.rounds && !data.reached_target) status.push(box.dataset.lUnreached);
+        } else if (!ok && data.failure !== 409) {
+            status.push(failureText());
+        }
+        document.getElementById('cm-hops-status').textContent = status.join(' \u00b7 ');
+        table.hidden = !ok || !data.hops.length;
+        if (!ok) return;
+        // Positions on a logarithmic scale from the decade below the fastest to the slowest answer.
+        var fastest = data.hops.reduce(function(m, h) { return h.min_ms > 0 ? Math.min(m, h.min_ms) : m; }, Infinity);
+        var low = Math.pow(10, Math.floor(Math.log10(isFinite(fastest) ? Math.max(fastest, 0.1) : 1)));
+        var peak = data.hops.reduce(function(m, h) { return Math.max(m, h.max_ms || 0); }, low * 10);
+        var pos = function(ms) { return (Math.log(Math.max(ms, low) / low) / Math.log(peak / low) * 100) + '%'; };
+        tbody.textContent = '';
+        data.hops.forEach(function(h) {
+            var silent = h.avg_ms == null;
+            var tr = document.createElement('tr');
+            tr.appendChild(textEl('td', 'dt-num', String(h.hop_index)));
+            var host = textEl('td', 'cm-hop-host');
+            if (silent) {
+                host.appendChild(textEl('span', 'cm-muted', '*')).setAttribute('aria-hidden', 'true');
+                host.appendChild(textEl('span', 'sr-only', box.dataset.lNoAnswer));
+            }
+            h.addresses.forEach(function(a) {
+                host.appendChild(textEl('span', 'cm-hop-name', a.host || a.ip));
+                if (a.host) host.append(' ', textEl('span', 'cm-hop-ip', a.ip));
+                host.append(' ');
+            });
+            tr.appendChild(host);
+            tr.appendChild(textEl('td', 'dt-num', String(h.sent)));
+            // A hop that never answers is shown as such, not as a loss: many routers do not answer probes.
+            tr.appendChild(silent ? textEl('td', 'dt-num cm-muted', box.dataset.lNoAnswer)
+                : textEl('td', 'dt-num' + (h.loss_pct > 0 ? ' cm-hop-loss' : ''), h.loss_pct.toFixed(2) + ' %'));
+            tr.appendChild(textEl('td', 'dt-num', formatMs(h.avg_ms)));
+            tr.appendChild(textEl('td', 'dt-num', formatMs(h.jitter_ms)));
+            var range = textEl('td', 'cm-hop-range', silent ? '\u2013' : null);
+            if (!silent) {
+                var bar = textEl('span', 'cm-hop-bar');
+                bar.setAttribute('aria-hidden', 'true');
+                var span = bar.appendChild(document.createElement('i'));
+                span.style.left = pos(h.min_ms);
+                span.style.width = 'calc(' + pos(h.max_ms) + ' - ' + pos(h.min_ms) + ')';
+                bar.appendChild(document.createElement('b')).style.left = pos(h.avg_ms);
+                range.append(bar, textEl('span', 'cm-hop-range-text', formatMs(h.min_ms) + '\u2013' + formatMs(h.max_ms)));
+            }
+            tr.appendChild(range);
+            tbody.appendChild(tr);
+        });
+        labelDataTable(table);
     }
 
     var traceSeq = 0;
