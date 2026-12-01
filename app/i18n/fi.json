@@ -493,6 +493,7 @@
   "compare_no_data_range": "Ei tietoja valituista kanavista tällä aikavälillä.",
   "restore_title": "Palauta varmuuskopio",
   "restore_desc": "Lataa DOCSight-varmuuskopiotiedosto tietojen palauttamiseksi",
+  "restore_replace_warning": "Palautus korvaa nykyiset tiedot ja asetukset varmuuskopiolla. Lataa ensin varmuuskopio, jos haluat säilyttää ne. Sen jälkeen käytössä on varmuuskopion ylläpitäjän salasana.",
   "restore_select_file": "Valitse varmuuskopiotiedosto (.tar.gz)",
   "restore_validating": "Vahvistetaan...",
   "restore_confirm": "Palauta",

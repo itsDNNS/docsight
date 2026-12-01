@@ -493,6 +493,7 @@
   "compare_no_data_range": "Níl aon sonraí maidir leis na cainéil roghnaithe sa raon ama seo.",
   "restore_title": "Athchóirigh Cúltaca",
   "restore_desc": "Uaslódáil comhad cúltaca DOCSight chun do shonraí a chur ar ais",
+  "restore_replace_warning": "Cuirfidh an t-athchóiriú an cúltaca in ionad na sonraí agus na socruithe reatha. Íoslódáil cúltaca ar dtús más mian leat iad a choinneáil. Ina dhiaidh sin, bíonn feidhm ag pasfhocal an riarthóra ón gcúltaca.",
   "restore_select_file": "Roghnaigh comhad cúltaca (.tar.gz)",
   "restore_validating": "Ag bailíochtú...",
   "restore_confirm": "Athchóirigh",

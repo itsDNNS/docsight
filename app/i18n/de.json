@@ -493,6 +493,7 @@
   "compare_no_data_range": "Keine Daten für die ausgewählten Kanäle in diesem Zeitraum.",
   "restore_title": "Sicherung wiederherstellen",
   "restore_desc": "Lade eine DOCSight-Sicherungsdatei hoch, um deine Daten wiederherzustellen",
+  "restore_replace_warning": "Die Wiederherstellung ersetzt die aktuellen Daten und Einstellungen durch die Sicherung. Lade vorher eine Sicherung herunter, wenn du sie behalten möchtest. Danach gilt das Admin-Passwort aus der Sicherung.",
   "restore_select_file": "Sicherungsdatei wählen (.tar.gz)",
   "restore_validating": "Wird validiert...",
   "restore_confirm": "Wiederherstellen",

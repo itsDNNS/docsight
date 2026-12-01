@@ -493,6 +493,7 @@
   "compare_no_data_range": "Ingen data for de valgte kanaler i dette tidsinterval.",
   "restore_title": "Gendan sikkerhedskopiering",
   "restore_desc": "Upload en DOCSight sikkerhedskopifil for at gendanne dine data",
+  "restore_replace_warning": "Gendannelsen erstatter de aktuelle data og indstillinger med sikkerhedskopien. Download først en sikkerhedskopi, hvis du vil beholde dem. Derefter gælder administratoradgangskoden fra sikkerhedskopien.",
   "restore_select_file": "Vælg backupfil (.tar.gz)",
   "restore_validating": "Validerer...",
   "restore_confirm": "Gendan",

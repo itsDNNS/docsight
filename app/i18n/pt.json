@@ -493,6 +493,7 @@
   "compare_no_data_range": "Não há dados para os canais selecionados neste intervalo de tempo.",
   "restore_title": "Restaurar backup",
   "restore_desc": "Carregue um arquivo de backup DOCSight para restaurar seus dados",
+  "restore_replace_warning": "O restauro substitui os dados e as definições atuais pela cópia de segurança. Transfira primeiro uma cópia de segurança se os quiser manter. Depois, passa a valer a palavra-passe de administrador da cópia de segurança.",
   "restore_select_file": "Selecione o arquivo de backup (.tar.gz)",
   "restore_validating": "Validando...",
   "restore_confirm": "Restaurar",
