@@ -252,7 +252,7 @@ def test_the_import_preview_rejects_other_files_without_reading_them_in_full(cli
         read.append(len(data))
         return data
 
-    upload = EnvironBuilder("/api/journal/import/preview", method="POST",
+    upload = EnvironBuilder("/api/journal/import/preview", method="POST", headers={"X-DOCSight-Request": "1"},
                             data={"file": (io.BytesIO(b"x" * size), name)}).get_environ()
     with patch.object(FileStorage, "read", counted_read, create=True):
         resp = client.open(upload)

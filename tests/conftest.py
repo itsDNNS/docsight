@@ -10,6 +10,9 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
+from flask import Flask
+from flask.testing import FlaskClient
+from werkzeug.datastructures import Headers
 
 from app import version as _version
 from app.app_factory import create_app, default_module_loader_factory
@@ -101,6 +104,18 @@ def running_app_version(request, monkeypatch, clear_version_cache):
 
 # Route tests run without an admin password; DOCSight is only open then when the operator opts out.
 OPEN_INSTANCE_ENVIRON = {"AUTH_DISABLED": "true"}
+
+
+class DocsightPageClient(FlaskClient):
+    """Sends the header DOCSight's own pages put on every request, as the browser does for them."""
+
+    def open(self, *args, **kwargs):
+        headers = Headers(kwargs.pop("headers", None) or {})
+        headers.setdefault("X-DOCSight-Request", "1")
+        return super().open(*args, headers=headers, **kwargs)
+
+
+Flask.test_client_class = DocsightPageClient
 
 
 @pytest.fixture(scope="module")
