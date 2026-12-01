@@ -2,9 +2,10 @@
 //!
 //! Usage: docsight-traceroute-helper [--check] <host> [max_hops] [timeout_ms] [probes]
 //!
-//! Sends `probes` (1-3, default 3) Echo Requests for every hop limit at once
-//! and waits one `timeout_ms` for all replies, so a trace takes about one
-//! timeout however many hops stay silent.
+//! Sends `probes` (1-3, default 3) Echo Requests per hop limit, hop by hop
+//! with a short gap, and reads replies in between, so silent hops cost no
+//! extra time: a trace takes about hops x gap plus one `timeout_ms`.
+//! No request goes beyond a hop the target already answered from.
 //!
 //! Output: one line per request, grouped by hop (tab-separated):
 //! hop_index, replying address, latency_ms. A request without reply prints
@@ -18,13 +19,17 @@ use docsight_network_helpers::{
     Reply, fail, format_ms, next_reply, parse_arg, parse_timeout, resolve, send_echo, start,
 };
 use socket2::Socket;
-use std::io;
+use std::hash::{BuildHasher, RandomState};
 use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 /// Reply to one request: kind, replying address, round-trip time.
 type Answer = Option<(Reply, IpAddr, Duration)>;
+
+/// Gap between two requests: routers answer a slow stream promptly, and
+/// replies are read, and timed, while later requests are still due.
+const PACING: Duration = Duration::from_millis(10);
 
 fn main() -> ExitCode {
     run().unwrap_or_else(|code| code)
@@ -47,7 +52,7 @@ fn run() -> Result<ExitCode, ExitCode> {
                 lines.iter().for_each(|line| println!("{line}"));
                 return Ok(ExitCode::from(if reached { 0 } else { 1 }));
             }
-            Err(err) => eprintln!("sendto {}: {err}", dest.ip()),
+            Err(err) => eprintln!("{}: {err}", dest.ip()),
         }
     }
     Err(fail("no usable address"))
@@ -58,40 +63,89 @@ fn hop_of(i: usize, max_hops: usize) -> usize {
     i % max_hops + 1
 }
 
-/// Send every request, then collect replies until all hops up to the target
-/// answered or the timeout after the last request passed.
+/// Send the requests hop by hop, then wait for the rest of the replies until
+/// all hops up to the target answered or `timeout` after the last request.
 fn trace(
     sock: &Socket,
     dest: &SocketAddr,
     max_hops: usize,
     probes: usize,
     timeout: Duration,
-) -> io::Result<Vec<Answer>> {
-    let ident = std::process::id() as u16;
-    let mut sent = Vec::with_capacity(max_hops * probes);
-    for i in 0..max_hops * probes {
-        let hop = hop_of(i, max_hops) as u32;
-        match dest {
-            SocketAddr::V4(_) => sock.set_ttl_v4(hop)?,
-            SocketAddr::V6(_) => sock.set_unicast_hops_v6(hop)?,
-        }
-        sent.push(Instant::now());
-        send_echo(sock, dest, ident, i as u16)?;
-    }
+) -> Result<Vec<Answer>, String> {
+    // A fresh identifier per attempt keeps replies to earlier runs or other
+    // addresses out of this one.
+    let ident = RandomState::new().hash_one(Instant::now()) as u16;
+    let mut sent = vec![None; max_hops * probes];
     let mut answers: Vec<Answer> = vec![None; sent.len()];
-    let deadline = Instant::now() + timeout;
-    while let Some((reply, seq, from)) = next_reply(sock, dest, ident, deadline) {
-        if let Some(slot @ None) = answers.get_mut(usize::from(seq)) {
-            *slot = Some((reply, from, sent[usize::from(seq)].elapsed()));
+    let mut last_sent = Instant::now();
+    for hop in 1..=max_hops {
+        let (target, reached) = last_hop(&answers, max_hops);
+        if reached && hop > target {
+            break;
         }
-        let (last, reached) = last_hop(&answers, max_hops);
-        let complete =
-            (0..answers.len()).all(|i| hop_of(i, max_hops) > last || answers[i].is_some());
-        if reached && complete {
+        for i in (0..probes).map(|p| p * max_hops + hop - 1) {
+            match dest {
+                SocketAddr::V4(_) => sock.set_ttl_v4(hop as u32),
+                SocketAddr::V6(_) => sock.set_unicast_hops_v6(hop as u32),
+            }
+            .map_err(|err| format!("set hop limit: {err}"))?;
+            sent[i] = Some(Instant::now());
+            send_echo(sock, dest, ident, i as u16).map_err(|err| format!("sendto: {err}"))?;
+            last_sent = Instant::now();
+            collect(
+                sock,
+                dest,
+                ident,
+                (&sent, &mut answers),
+                max_hops,
+                last_sent + PACING,
+            );
+        }
+    }
+    if !complete(&sent, &answers, max_hops) {
+        collect(
+            sock,
+            dest,
+            ident,
+            (&sent, &mut answers),
+            max_hops,
+            last_sent + timeout,
+        );
+    }
+    Ok(answers)
+}
+
+/// Record replies until `deadline` or until the trace is complete.
+fn collect(
+    sock: &Socket,
+    dest: &SocketAddr,
+    ident: u16,
+    (sent, answers): (&[Option<Instant>], &mut [Answer]),
+    max_hops: usize,
+    deadline: Instant,
+) {
+    while let Some((reply, seq, from)) = next_reply(sock, dest, ident, deadline) {
+        record(answers, sent, seq, reply, from);
+        if complete(sent, answers, max_hops) {
             break;
         }
     }
-    Ok(answers)
+}
+
+/// Store the first reply to a request that was sent; others are dropped.
+fn record(answers: &mut [Answer], sent: &[Option<Instant>], seq: u16, reply: Reply, from: IpAddr) {
+    let i = usize::from(seq);
+    if let (Some(slot @ None), Some(Some(at))) = (answers.get_mut(i), sent.get(i)) {
+        *slot = Some((reply, from, at.elapsed()));
+    }
+}
+
+/// The target answered and so did every request sent up to its hop.
+fn complete(sent: &[Option<Instant>], answers: &[Answer], max_hops: usize) -> bool {
+    let (last, reached) = last_hop(answers, max_hops);
+    reached
+        && (0..sent.len())
+            .all(|i| hop_of(i, max_hops) > last || sent[i].is_none() || answers[i].is_some())
 }
 
 /// The last hop to report and whether it is the target: the first hop the
@@ -157,6 +211,32 @@ mod tests {
         let (lines, reached) = report(&answers, 3);
         assert!(!reached);
         assert_eq!(lines, ["1\t2001:db8::1\t1.00", "2\t*\t-1", "3\t*\t-1"]);
+    }
+
+    #[test]
+    fn records_only_the_first_reply_to_a_sent_request() {
+        let sent = [Some(Instant::now()), None];
+        let mut answers = vec![None; 2];
+        let ip = "192.0.2.1".parse().unwrap();
+        record(&mut answers, &sent, 0, Reply::Hop, ip);
+        let first = answers[0];
+        // A duplicate, a request never sent and an unknown sequence number change nothing.
+        record(&mut answers, &sent, 0, Reply::Reached, ip);
+        record(&mut answers, &sent, 1, Reply::Hop, ip);
+        record(&mut answers, &sent, 7, Reply::Hop, ip);
+        assert_eq!(answers, [first, None]);
+        assert!(matches!(first, Some((Reply::Hop, _, _))));
+    }
+
+    #[test]
+    fn requests_per_hop_are_bounded() {
+        for (value, ok) in [("1", true), ("3", true), ("0", false), ("4", false)] {
+            assert_eq!(
+                parse_arg(Some(&value.into()), 3, 3, "bad").is_ok(),
+                ok,
+                "{value}"
+            );
+        }
     }
 
     #[test]

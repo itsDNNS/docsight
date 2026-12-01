@@ -3,6 +3,7 @@
 import hashlib
 import subprocess
 import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -128,14 +129,40 @@ def test_reverse_dns_failure_leaves_host_empty(error):
 
 def test_slow_reverse_dns_does_not_hold_the_trace(monkeypatch):
     monkeypatch.setattr(TracerouteProbe, "DNS_TIMEOUT_S", 0.05)
-    release = threading.Event()
+    started, release = threading.Event(), threading.Event()
 
     def slow(ip):
+        started.set()
         release.wait(5)
         return "late.example", [], [ip]
 
+    # Stays in place after _run's own patch, for the lookup still running.
+    monkeypatch.setattr(traceroute_probe.socket, "gethostbyaddr", slow)
     try:
         result, _ = _run("1\t192.0.2.1\t1.00\n", dns=slow)
+        assert started.wait(1)
         assert result.hops[0].hop_host is None
     finally:
         release.set()
+    # The late answer still lands in the cache for the next trace.
+    deadline = time.monotonic() + 5
+    while traceroute_probe._PTR_CACHE["192.0.2.1"][1] is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert traceroute_probe._PTR_CACHE["192.0.2.1"][1] == "late.example"
+
+
+def test_reverse_dns_cache_is_bounded(monkeypatch):
+    monkeypatch.setattr(traceroute_probe, "PTR_CACHE_MAX", 2)
+    for ip in ("192.0.2.1", "192.0.2.2", "192.0.2.3"):
+        _run(f"1\t{ip}\t1.00\n")
+    assert list(traceroute_probe._PTR_CACHE) == ["192.0.2.2", "192.0.2.3"]
+
+
+@pytest.mark.parametrize("line", [
+    "x\t192.0.2.1\t1.00", "0\t192.0.2.1\t1.00", "2\t\t1.00", "2\t192.0.2.1\tnan",
+    "2\t192.0.2.1\t-3", "2\t192.0.2.1\tinf", "2\t192.0.2.1", "2\t192.0.2.1\t1.00\textra",
+])
+def test_skips_malformed_helper_lines(line, caplog):
+    result, _ = _run(f"1\t192.0.2.9\t1.00\n{line}\n\n")
+    assert [(h.hop_index, h.hop_ip) for h in result.hops] == [(1, "192.0.2.9")]
+    assert "Ignored 1 malformed traceroute helper line(s)" in caplog.text

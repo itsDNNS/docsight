@@ -1,8 +1,10 @@
 from dataclasses import dataclass, field
 import hashlib
 import logging
+import math
 import socket
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -10,10 +12,14 @@ log = logging.getLogger("docsis.traceroute")
 
 HELPER_PATH = "/usr/local/bin/docsight-traceroute-helper"
 
-# Reverse lookups share a few threads and remember answers for an hour, so
-# repeated traces cannot pile up threads or queued lookups behind a slow resolver.
+# Reverse lookups share a few threads and remember names for an hour (misses
+# for five minutes), so repeated traces cannot pile up threads or queued
+# lookups behind a slow resolver.
 PTR_CACHE_S = 3600
+PTR_MISS_CACHE_S = 300
+PTR_CACHE_MAX = 1024
 _PTR_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="traceroute-ptr")
+_PTR_LOCK = threading.Lock()
 _PTR_CACHE: dict[str, tuple[float, str | None]] = {}
 
 @dataclass
@@ -65,12 +71,15 @@ class TracerouteProbe:
     def _parse_output(self, stdout: str) -> list[TracerouteHop]:
         """One helper line per request: hop_index, address or *, latency_ms or -1."""
         replies: dict[int, list[tuple[str | None, float | None]]] = {}
-        for line in stdout.strip().splitlines():
-            parts = line.split("\t")
-            if len(parts) != 3:
+        malformed = 0
+        for line in filter(str.strip, stdout.splitlines()):
+            reply = _parse_line(line)
+            if reply is None:
+                malformed += 1
                 continue
-            ip = None if parts[1] == "*" else parts[1]
-            replies.setdefault(int(parts[0]), []).append((ip, None if ip is None else float(parts[2])))
+            replies.setdefault(reply[0], []).append(reply[1:])
+        if malformed:
+            log.warning("Ignored %d malformed traceroute helper line(s)", malformed)
         hops = []
         for hop_index, answers in replies.items():
             answered = [(ip, ms) for ip, ms in answers if ip]
@@ -83,14 +92,18 @@ class TracerouteProbe:
 
     def _resolve_dns(self, hops: list[TracerouteHop]) -> list[TracerouteHop]:
         now = time.monotonic()
-        stale = {h.hop_ip for h in hops if h.hop_ip and _PTR_CACHE.get(h.hop_ip, (0.0, None))[0] <= now}
-        for ip in stale:
-            # Holds the address while its lookup runs, so no second lookup queues up.
-            _PTR_CACHE[ip] = (now + PTR_CACHE_S, None)
-        wait([_PTR_POOL.submit(_lookup, ip) for ip in stale], timeout=self.DNS_TIMEOUT_S)
-        for h in hops:
-            if h.hop_ip:
-                h.hop_host = _PTR_CACHE[h.hop_ip][1]
+        with _PTR_LOCK:
+            stale = {h.hop_ip for h in hops if h.hop_ip and _PTR_CACHE.get(h.hop_ip, (0.0, None))[0] <= now}
+            for ip in stale:
+                # Holds the address while its lookup runs, so no second lookup queues up.
+                _ptr_put(ip, None, PTR_MISS_CACHE_S)
+        _, pending = wait([_PTR_POOL.submit(_lookup, ip) for ip in stale], timeout=self.DNS_TIMEOUT_S)
+        for future in pending:
+            future.cancel()
+        with _PTR_LOCK:
+            for h in hops:
+                if h.hop_ip:
+                    h.hop_host = _PTR_CACHE.get(h.hop_ip, (0.0, None))[1]
         return hops
 
     @staticmethod
@@ -99,9 +112,33 @@ class TracerouteProbe:
         return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
+
+def _parse_line(line: str) -> tuple[int, str | None, float | None] | None:
+    """(hop, address, latency_ms) of one helper line, None for a malformed one."""
+    parts = line.split("\t")
+    try:
+        hop = int(parts[0])
+        if len(parts) != 3 or hop < 1 or not parts[1]:
+            return None
+        if parts[1] == "*":
+            return hop, None, None
+        latency = float(parts[2])
+    except ValueError:
+        return None
+    return (hop, parts[1], latency) if math.isfinite(latency) and latency >= 0 else None
+
+
+def _ptr_put(ip: str, host: str | None, ttl: float) -> None:
+    """Cache a reverse lookup; the caller holds _PTR_LOCK. Full: drop the oldest entry."""
+    if ip not in _PTR_CACHE and len(_PTR_CACHE) >= PTR_CACHE_MAX:
+        del _PTR_CACHE[next(iter(_PTR_CACHE))]
+    _PTR_CACHE[ip] = (time.monotonic() + ttl, host)
+
+
 def _lookup(ip: str) -> None:
     try:
         host = socket.gethostbyaddr(ip)[0]
     except Exception:  # also ValueError/TypeError for a malformed hop address
         host = None
-    _PTR_CACHE[ip] = (time.monotonic() + PTR_CACHE_S, host)
+    with _PTR_LOCK:
+        _ptr_put(ip, host, PTR_CACHE_S if host else PTR_MISS_CACHE_S)
