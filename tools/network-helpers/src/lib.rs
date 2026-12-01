@@ -21,16 +21,16 @@ pub struct RawSockets {
 impl RawSockets {
     /// Open both families while privileged, then permanently drop root.
     /// Fails only when neither family can be opened or the drop fails.
-    pub fn open_and_drop_privileges() -> io::Result<Self> {
+    pub fn open_and_drop_privileges() -> Result<Self, String> {
         let v4 = Socket::new(Domain::IPV4, Type::RAW, Some(Protocol::ICMPV4));
         let v6 = Socket::new(Domain::IPV6, Type::RAW, Some(Protocol::ICMPV6));
         // Setting real, effective and saved uid leaves no way back to root.
         let uid = unsafe { libc::getuid() };
         if unsafe { libc::setresuid(uid, uid, uid) } != 0 {
-            return Err(io::Error::last_os_error());
+            return Err(format!("setresuid: {}", io::Error::last_os_error()));
         }
         match (v4, v6) {
-            (Err(err), Err(_)) => Err(err),
+            (Err(err), Err(_)) => Err(format!("socket: {err}")),
             (v4, v6) => Ok(Self {
                 v4: v4.ok(),
                 v6: v6.ok(),
@@ -49,8 +49,7 @@ impl RawSockets {
 /// Common start of both helpers: open the sockets, drop root, answer
 /// `--check`, then split `<host> [extra...]`. `Err` carries the exit code.
 pub fn start(usage: &str, max_extra: usize) -> Result<(RawSockets, String, Vec<String>), ExitCode> {
-    let sockets = RawSockets::open_and_drop_privileges()
-        .map_err(|err| fail(format_args!("socket: {err}")))?;
+    let sockets = RawSockets::open_and_drop_privileges().map_err(fail)?;
     let mut args = std::env::args().skip(1);
     let host = args.next().ok_or_else(|| fail(usage))?;
     if host == "--check" {
