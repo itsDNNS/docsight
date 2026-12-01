@@ -40,6 +40,10 @@
                     <div id="cm-export-links" class="cm-more-items" role="group" aria-labelledby="cm-export-heading"></div>
                 </div>
             </details>
+            <button type="button" id="cm-expert-switch" class="cm-expert-switch" role="switch" aria-checked="false">
+                <span class="cm-switch-track" aria-hidden="true"></span>
+                <span>{{ t['docsight.connection_monitor.cm_expert_mode'] }}</span>
+            </button>
         </div>
     </div>
 
@@ -62,107 +66,66 @@
          data-empty-href="{{ url_for('settings', _anchor='mod-docsight_connection_monitor') }}"
          data-range-text="{{ t['docsight.connection_monitor.cm_empty_range_text'] }}"></div>
 
-    <div id="cm-target-chips" class="cm-target-chips" role="group"
-         aria-label="{{ t['docsight.connection_monitor.cm_targets_label'] }}"
-         data-l-loss="{{ t['docsight.connection_monitor.cm_chip_loss'] }}" hidden></div>
+    <div id="cm-charts-section" class="cm-calm">
+        <div id="cm-target-numbers" class="cm-numbers" role="group"
+             aria-label="{{ t['docsight.connection_monitor.cm_targets_label'] }}"
+             data-l-loss="{{ t['docsight.connection_monitor.cm_chip_loss'] }}"
+             data-l-avg="{{ t['docsight.connection_monitor.cm_avg_unit'] }}"></div>
+        <div class="cm-chart">
+            <div id="cm-combined-chart" class="cm-chart-mount" role="img"
+                 aria-label="{{ t['docsight.connection_monitor.cm_latency_chart'] }}"></div>
+            <div class="cm-chart-foot">
+                <span id="cm-view-line" class="cm-view-line"
+                      data-l-hint="{{ t['docsight.connection_monitor.cm_zoom_hint'] }}"
+                      data-l-selection="{{ t['docsight.connection_monitor.cm_selection'] }}"
+                      data-l-clear="{{ t['docsight.connection_monitor.cm_selection_clear'] }}"></span>
+                <span id="cm-resolution-indicator" class="cm-resolution"
+                      data-label-raw="{{ t['docsight.connection_monitor.cm_resolution_raw'] }}"
+                      data-label-1min="{{ t['docsight.connection_monitor.cm_resolution_1min'] }}"
+                      data-label-5min="{{ t['docsight.connection_monitor.cm_resolution_5min'] }}"
+                      data-label-1hr="{{ t['docsight.connection_monitor.cm_resolution_1hr'] }}"></span>
+            </div>
+        </div>
+    </div>
 
-    <div id="cm-charts-section" class="cm-workspace">
-        <section class="glass cm-panel cm-chart-panel">
-            <div class="cm-panel-header">
-                <div class="cm-panel-title">
-                    <i data-lucide="line-chart"></i>
-                    <h3>{{ t['docsight.connection_monitor.cm_latency_chart'] }}</h3>
-                </div>
-                <div id="cm-resolution-indicator" class="cm-resolution"
-                     data-label-raw="{{ t['docsight.connection_monitor.cm_resolution_raw'] }}"
-                     data-label-1min="{{ t['docsight.connection_monitor.cm_resolution_1min'] }}"
-                     data-label-5min="{{ t['docsight.connection_monitor.cm_resolution_5min'] }}"
-                     data-label-1hr="{{ t['docsight.connection_monitor.cm_resolution_1hr'] }}"
-                ></div>
-                <button type="button" id="cm-spikes-toggle" class="cm-chip-btn" aria-pressed="false" hidden
-                        title="{{ t['docsight.connection_monitor.cm_show_spikes_hint'] }}">
-                    {{ t['docsight.connection_monitor.cm_show_spikes'] }}
+    <section id="cm-outage-panel" class="cm-section" aria-labelledby="cm-outage-heading"
+             data-l-no-trace="{{ t['docsight.connection_monitor.cm_outage_no_trace'] }}">
+        <h3 class="cm-section-title" id="cm-outage-heading">{{ t['docsight.connection_monitor.cm_outage_log'] }}</h3>
+        <ul id="cm-outage-list" class="cm-outage-list"></ul>
+    </section>
+
+    <section id="cm-traceroute-panel" class="cm-section" aria-labelledby="cm-traceroute-heading" hidden>
+        <div class="cm-section-head">
+            <h3 class="cm-section-title" id="cm-traceroute-heading">{{ t['docsight.connection_monitor.traceroute.history'] }}</h3>
+            <div class="cm-traceroute-actions">
+                <div id="cm-traceroute-target-select" class="cm-traceroute-targets"></div>
+                <button id="cm-traceroute-btn" class="btn btn-secondary cm-traceroute-btn" data-action="cmRunTraceroute"
+                        data-running="{{ t['docsight.connection_monitor.traceroute.running'] }}">
+                    <i data-lucide="play"></i>
+                    <span>{{ t['docsight.connection_monitor.traceroute.run_button'] }}</span>
                 </button>
             </div>
-            <div id="cm-combined-chart" class="cm-chart-mount"></div>
-        </section>
-
-        <section class="glass cm-panel">
-            <div class="cm-panel-header">
-                <div class="cm-panel-title">
-                    <i data-lucide="list-tree"></i>
-                    <h3>{{ t['docsight.connection_monitor.cm_per_target_title'] }}</h3>
-                </div>
-            </div>
-            <div id="cm-per-target-stats"
-                 data-l-target="{{ t['docsight.connection_monitor.cm_outage_target'] }}"
-                 data-l-avg="{{ t['docsight.connection_monitor.cm_avg_latency'] }}"
-                 data-l-p95="P95"
-                 data-l-loss="{{ t['docsight.connection_monitor.cm_packet_loss'] }}"
-                 data-l-samples="{{ t['docsight.connection_monitor.cm_per_target_samples'] }}"
-            ></div>
-        </section>
-    </div>
-
-    <div class="cm-log-grid">
-        <section id="cm-outage-panel" class="glass cm-panel">
-            <div class="cm-panel-header">
-                <div class="cm-panel-title">
-                    <i data-lucide="history"></i>
-                    <h3>{{ t['docsight.connection_monitor.cm_outage_log'] }}</h3>
-                </div>
-            </div>
-            <div class="cm-table-wrap">
-                <table class="data-table" id="cm-outage-table">
-                    <thead>
-                        <tr>
-                            <th>{{ t['docsight.connection_monitor.cm_outage_target'] }}</th>
-                            <th>{{ t['docsight.connection_monitor.cm_outage_start'] }}</th>
-                            <th>{{ t['docsight.connection_monitor.cm_outage_end'] }}</th>
-                            <th class="dt-num">{{ t['docsight.connection_monitor.cm_outage_duration'] }}</th>
-                        </tr>
-                    </thead>
-                    <tbody id="cm-outage-tbody"></tbody>
-                </table>
-            </div>
-        </section>
-
-        <section class="glass cm-panel">
-            <div class="cm-panel-header">
-                <div class="cm-panel-title">
-                    <i data-lucide="route"></i>
-                    <h3>{{ t['docsight.connection_monitor.traceroute.history'] }}</h3>
-                </div>
-                <div class="cm-traceroute-actions">
-                    <div id="cm-traceroute-target-select" class="cm-traceroute-targets"></div>
-                    <button id="cm-traceroute-btn" class="btn btn-secondary cm-traceroute-btn" data-action="cmRunTraceroute"
-                            data-running="{{ t['docsight.connection_monitor.traceroute.running'] }}">
-                        <i data-lucide="play"></i>
-                        <span>{{ t['docsight.connection_monitor.traceroute.run_button'] }}</span>
-                    </button>
-                </div>
-            </div>
-            <div id="cm-traceroute-result" class="cm-traceroute-result"></div>
-            <div id="cm-traceroute-no-traces" class="cm-traceroute-empty">
-                {{ t['docsight.connection_monitor.traceroute.no_traces'] }}
-            </div>
-            <div id="cm-traceroute-history" class="cm-table-wrap">
-                <table class="data-table" id="cm-traceroute-table" hidden>
-                    <thead>
-                        <tr>
-                            <th>{{ t['docsight.connection_monitor.cm_outage_target'] }}</th>
-                            <th>{{ t['docsight.connection_monitor.cm_outage_start'] }}</th>
-                            <th class="dt-num">{{ t['docsight.connection_monitor.traceroute.hops'] }}</th>
-                            <th>{{ t['docsight.connection_monitor.traceroute.fingerprint'] }}</th>
-                            <th>{{ t['docsight.connection_monitor.traceroute.reached'] }}</th>
-                            <th>{{ t['docsight.connection_monitor.traceroute.trigger'] }}</th>
-                        </tr>
-                    </thead>
-                    <tbody id="cm-traceroute-tbody"></tbody>
-                </table>
-            </div>
-        </section>
-    </div>
+        </div>
+        <div id="cm-traceroute-result" class="cm-traceroute-result"></div>
+        <div id="cm-traceroute-no-traces" class="cm-traceroute-empty">
+            {{ t['docsight.connection_monitor.traceroute.no_traces'] }}
+        </div>
+        <div id="cm-traceroute-history" class="cm-table-wrap">
+            <table class="data-table" id="cm-traceroute-table" hidden>
+                <thead>
+                    <tr>
+                        <th>{{ t['docsight.connection_monitor.cm_outage_target'] }}</th>
+                        <th>{{ t['docsight.connection_monitor.cm_outage_start'] }}</th>
+                        <th class="dt-num">{{ t['docsight.connection_monitor.traceroute.hops'] }}</th>
+                        <th>{{ t['docsight.connection_monitor.traceroute.fingerprint'] }}</th>
+                        <th>{{ t['docsight.connection_monitor.traceroute.reached'] }}</th>
+                        <th>{{ t['docsight.connection_monitor.traceroute.trigger'] }}</th>
+                    </tr>
+                </thead>
+                <tbody id="cm-traceroute-tbody"></tbody>
+            </table>
+        </div>
+    </section>
 </div>
 
 <script defer src="{{ module_static_url('docsight.connection_monitor', 'js/connection-monitor-charts.js', v=version) }}"></script>
