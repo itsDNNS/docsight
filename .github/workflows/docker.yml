@@ -13,6 +13,7 @@ on:
       - 'Dockerfile'
       - '.dockerignore'
       - 'entrypoint.sh'
+      - 'scripts/docker_start_test.sh'
       - '.github/workflows/docker.yml'
   workflow_dispatch:
 
@@ -83,6 +84,21 @@ jobs:
           else
             echo "tag=v$(date -u +%Y-%m-%d).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
+
+      # Start the image once before publishing it: an image that cannot boot must not reach users.
+      - name: Build the image for the start test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          tags: docsight:start-test
+          build-args: VERSION=${{ steps.version.outputs.tag }}
+          cache-from: type=gha,scope=docker-image
+
+      - name: Start the image and wait for its health check
+        timeout-minutes: 5
+        run: scripts/docker_start_test.sh docsight:start-test
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
