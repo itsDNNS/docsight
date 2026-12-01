@@ -260,6 +260,46 @@ class ConnectionMonitorStorage(DatabaseAccess):
         end = time.time() if end is None else end
         return self.get_range_stats(target_id, start=end - window_seconds, end=end)
 
+    def get_window_summaries(self, start: float, end: float) -> list[dict]:
+        """Samples, packet loss and mean latency per target over a window of any length.
+
+        Buckets starting inside [start, end) count with all their samples; a raw sample counts unless
+        such a bucket already holds it, as on pinned days, whose raw samples stay next to their buckets.
+        """
+        unbucketed = " AND ".join(
+            "NOT EXISTS (SELECT 1 FROM connection_samples_aggregated b WHERE b.target_id = s.target_id"
+            f" AND b.bucket_seconds = {size} AND b.bucket_start = CAST(s.timestamp / {size} AS INTEGER) * {size}"
+            " AND b.bucket_start >= :start AND b.bucket_start < :end)"
+            for size in (60, 300, 3600)
+        )
+        summaries = []
+        with self._read() as conn:
+            for target in conn.execute("SELECT id, label, host FROM connection_targets ORDER BY id").fetchall():
+                raw = conn.execute(
+                    f"""SELECT COUNT(*), COALESCE(SUM(timeout), 0),
+                               COALESCE(SUM(CASE WHEN timeout = 0 THEN latency_ms END), 0),
+                               COUNT(CASE WHEN timeout = 0 AND latency_ms IS NOT NULL THEN 1 END)
+                        FROM connection_samples s
+                        WHERE s.target_id = :id AND s.timestamp >= :start AND s.timestamp <= :end AND {unbucketed}""",
+                    {"id": target["id"], "start": start, "end": end},
+                ).fetchone()
+                buckets = conn.execute(
+                    """SELECT COALESCE(SUM(sample_count), 0), COALESCE(SUM(sample_count * packet_loss_pct / 100.0), 0),
+                              COALESCE(SUM(avg_latency_ms * sample_count * (100 - packet_loss_pct) / 100.0), 0),
+                              COALESCE(SUM(CASE WHEN avg_latency_ms IS NOT NULL
+                                           THEN sample_count * (100 - packet_loss_pct) / 100.0 END), 0)
+                       FROM connection_samples_aggregated WHERE target_id = ? AND bucket_start >= ? AND bucket_start < ?""",
+                    (target["id"], start, end),
+                ).fetchone()
+                count, lost, latency_sum, answered = (a + b for a, b in zip(raw, buckets))
+                if count:
+                    summaries.append({
+                        "label": target["label"], "host": target["host"], "sample_count": count,
+                        "packet_loss_pct": round(100 * lost / count, 2),
+                        "avg_latency_ms": round(latency_sum / answered, 1) if answered else None,
+                    })
+        return summaries
+
     def get_latest_sample_time(self, target_id: int) -> float | None:
         with self._read() as conn:
             row = conn.execute(

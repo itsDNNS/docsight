@@ -7,6 +7,8 @@ import pytest
 from pypdf import PdfReader
 from unittest.mock import Mock, patch
 from app.analyzer import analyze
+from app.config import ConfigManager
+from app.tz import parse_utc
 from app.threshold_profiles import BUILTIN_THRESHOLD_PROFILES
 
 
@@ -329,6 +331,7 @@ class TestComplaintRoutes:
             with patch.object(routes.current_runtime(), "storage", storage), \
                  patch.object(routes.current_runtime(), "config_manager", config_manager), \
                  patch.object(routes.current_runtime(), "get_state", return_value={"analysis": analysis, "connection_info": {}}), \
+                 patch.object(routes, "_report_evidence", return_value={}), \
                  patch.object(routes, "generate_report", return_value=pdf_bytes) as generate_report:
                 response = getattr(routes.api_report, "__wrapped__")()
 
@@ -416,3 +419,39 @@ class TestComplaintRoutes:
                 result = _get_comparison_data(object())
 
         assert result == comparison_data
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_report_evidence_comes_from_the_enabled_modules_inside_the_window(app, tmp_path, enabled, sample_bnetz_parsed):
+    from app.modules.bnetz.storage import BnetzStorage
+    from app.modules.connection_monitor.storage import ConnectionMonitorStorage
+    from app.modules.journal.storage import JournalStorage
+    from app.modules.reports import routes
+    from app.modules.speedtest.storage import SpeedtestStorage
+    from app.storage import SnapshotStorage
+
+    runtime = routes.current_runtime()
+    runtime.config_manager = ConfigManager(str(tmp_path))
+    runtime.config_manager.save({"timezone": "Europe/Berlin", "bnetz_enabled": enabled})
+    runtime.storage = SnapshotStorage(str(tmp_path / "docsis_history.db"))
+    journal = JournalStorage(runtime.storage.db_path)
+    for day in ("2026-04-30", "2026-05-01"):  # the window starts at local midnight of May 1
+        journal.save_entry(day, f"Note {day}", "")
+    SpeedtestStorage(runtime.storage.db_path).save_speedtest_results([
+        {"id": 1, "timestamp": "2026-05-01T08:00:00Z", "download_mbps": 90.0, "upload_mbps": 9.0,
+         "download_human": "90 Mbps", "upload_human": "9 Mbps", "ping_ms": 10.0, "jitter_ms": 1.0, "packet_loss_pct": 0.0}])
+    monitor = ConnectionMonitorStorage(str(tmp_path / "connection_monitor.db"))
+    target = monitor.create_target("Gateway", "192.0.2.1")
+    monitor.save_samples([{"target_id": target, "timestamp": parse_utc("2026-05-01T08:00:00Z").timestamp(),
+                           "latency_ms": 12.0, "timeout": False, "probe_method": "tcp"}])
+    chosen = BnetzStorage(runtime.storage.db_path).save_bnetz_measurement(sample_bnetz_parsed)
+    modules = {"docsight.speedtest", "docsight.connection_monitor", "docsight.journal"} if enabled else set()
+
+    with app.test_request_context(f"/api/report?bnetz_id={chosen}"), \
+            patch.object(routes, "_enabled_module_ids", return_value=modules):
+        evidence = routes._report_evidence("2026-04-30T22:00:00Z", "2026-05-01T21:59:59Z")
+
+    assert [entry["title"] for entry in evidence["entries"]] == (["Note 2026-05-01"] if enabled else [])
+    assert [test["download_mbps"] for test in evidence["speedtests"]] == ([90.0] if enabled else [])
+    assert [(t["label"], t["sample_count"]) for t in evidence["cm_targets"]] == ([("Gateway", 1)] if enabled else [])
+    assert [m["id"] for m in evidence["bnetz_list"]] == ([chosen] if enabled else [])

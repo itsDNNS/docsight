@@ -649,7 +649,7 @@ def api_incident_timeline(incident_id):
 def api_incident_report(incident_id):
     """Generate PDF complaint report for a specific incident."""
     from app.modules.reports.report import generate_incident_report
-    from app.modules.reports.routes import _report_request_context
+    from app.modules.reports.routes import _report_request_context, connection_monitor_summaries
 
     _storage = _get_journal_storage()
 
@@ -671,11 +671,13 @@ def api_incident_report(incident_id):
     snapshots = []
     speedtests = []
     bnetz = []
+    cm_targets = []
     if incident.get("start_date"):
         start_ts, end_ts = _incident_window(incident, get_tz_name(current_runtime().config_manager))
         snapshots = current_runtime().storage.get_range_data(start_ts, end_ts)
         speedtests = core_derived_storage(SpeedtestStorage).get_speedtest_in_range(start_ts, end_ts)
         bnetz = core_derived_storage(BnetzStorage).get_bnetz_in_range(start_ts, end_ts)
+        cm_targets = connection_monitor_summaries(start_ts, end_ts)
 
     conn_info = current_runtime().get_state().get("connection_info") or {}
 
@@ -684,6 +686,7 @@ def api_incident_report(incident_id):
         connection_info=conn_info,
         lang=get_lang(),
         attachment_loader=_storage.get_attachment,
+        cm_targets=cm_targets,
         **_report_request_context(),
     )
 
