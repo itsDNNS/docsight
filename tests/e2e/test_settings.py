@@ -1378,3 +1378,38 @@ class TestBackupModule:
         backup_list = settings_page.locator("#backup-list")
         assert backup_list.locator("code").first.text_content() == "docsight_backup_2026-03-14_120000.tar.gz"
         assert backup_list.get_by_text("3.0 MB").count() > 0
+
+
+
+_BACKUP_FILE = {"name": "docsight_backup.tar.gz", "mimeType": "application/gzip", "buffer": b"backup"}
+
+
+def _open_settings_restore(page, validation, status=200):
+    page.route("**/api/restore/validate", lambda route: route.fulfill(status=status, json=validation))
+    page.locator('button[data-section="data"]').click()
+    page.locator("#settings-restore-file").set_input_files(_BACKUP_FILE)
+
+
+def test_settings_restore_asks_first_then_restores_and_opens_the_dashboard(settings_page):
+    """A backup can be restored from Settings; picking the file is no unsaved setting."""
+    page = settings_page
+    restores = []
+    page.route("**/api/restore", lambda route: (restores.append(route.request.method),
+                                                route.fulfill(json={"success": True, "configured": True})))
+    _open_settings_restore(page, {"valid": True, "meta": {"app_version": "v2026-11-29.1", "tables": {}}})
+    expect(page.locator("#settings-restore-meta-info")).to_have_text(re.compile(r"v2026-11-29\.1.*\?$"))
+    expect(page.locator("#save-footer")).to_have_attribute("aria-hidden", "true")
+
+    page.locator("#settings-restore-btn").click()
+    page.locator("#docsight-confirm-cancel").click()
+    assert restores == []
+    page.locator("#settings-restore-btn").click()
+    with page.expect_navigation(url=re.compile(r"/$"), timeout=8000):
+        page.locator("#docsight-confirm-ok").click()
+    assert restores == ["POST"]
+
+
+def test_settings_restore_rejects_an_invalid_backup(settings_page):
+    _open_settings_restore(settings_page, {"valid": False, "error": "Invalid backup file"}, status=400)
+    expect(settings_page.locator("#settings-restore-result")).to_contain_text("Invalid backup file")
+    expect(settings_page.locator("#settings-restore-meta")).to_be_hidden()

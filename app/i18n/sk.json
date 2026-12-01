@@ -493,6 +493,7 @@
   "compare_no_data_range": "Žiadne údaje pre vybrané kanály v tomto časovom rozsahu.",
   "restore_title": "Obnoviť zálohu",
   "restore_desc": "Odovzdajte záložný súbor DOCSight a obnovte svoje údaje",
+  "restore_replace_warning": "Obnovenie nahradí aktuálne údaje a nastavenia zálohou. Ak si ich chcete ponechať, najprv si stiahnite zálohu. Potom platí heslo správcu zo zálohy.",
   "restore_select_file": "Vyberte záložný súbor (.tar.gz)",
   "restore_validating": "Overuje sa...",
   "restore_confirm": "Obnoviť",

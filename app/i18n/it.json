@@ -493,6 +493,7 @@
   "compare_no_data_range": "Nessun dato per i canali selezionati in questo intervallo di tempo.",
   "restore_title": "Ripristina backup",
   "restore_desc": "Carica un file di backup DOCSight per ripristinare i tuoi dati",
+  "restore_replace_warning": "Il ripristino sostituisce i dati e le impostazioni attuali con il backup. Scarica prima un backup se vuoi conservarli. In seguito vale la password amministratore del backup.",
   "restore_select_file": "Seleziona il file di backup (.tar.gz)",
   "restore_validating": "Convalida in corso...",
   "restore_confirm": "Ripristina",

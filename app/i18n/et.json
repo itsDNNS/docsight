@@ -493,6 +493,7 @@
   "compare_no_data_range": "Valitud kanalite kohta pole antud ajavahemikus andmeid.",
   "restore_title": "Taasta varukoopia",
   "restore_desc": "Andmete taastamiseks laadige üles DOCSight varukoopiafail",
+  "restore_replace_warning": "Taastamine asendab praegused andmed ja seaded varukoopiaga. Kui soovid neid säilitada, laadi enne alla varukoopia. Seejärel kehtib varukoopias olev administraatori parool.",
   "restore_select_file": "Valige varufail (.tar.gz)",
   "restore_validating": "Valideerimine...",
   "restore_confirm": "Taasta",

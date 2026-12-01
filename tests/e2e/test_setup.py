@@ -117,6 +117,15 @@ class TestSetupRestore:
         file_input = setup_page.locator("#restore-file")
         expect(file_input).to_be_visible()
 
+    def test_restore_file_is_checked_before_it_can_be_restored(self, setup_page):
+        setup_page.route("**/api/restore/validate", lambda route: route.fulfill(json={"valid": True, "meta": {
+            "app_version": "v2026-11-29.1", "timestamp": "2026-11-30T10:00:00Z", "tables": {"snapshots": 12}}}))
+        setup_page.locator("#restore-action").click()
+        setup_page.locator("#restore-file").set_input_files(
+            {"name": "docsight_backup.tar.gz", "mimeType": "application/gzip", "buffer": b"backup"})
+        expect(setup_page.locator("#restore-meta-info")).to_contain_text("snapshots: 12")
+        expect(setup_page.locator("#restore-confirm-btn")).to_be_visible()
+
     def test_restore_back_to_start(self, setup_page):
         setup_page.locator("#restore-action").click()
         expect(setup_page.locator("#restore-section")).to_be_visible()

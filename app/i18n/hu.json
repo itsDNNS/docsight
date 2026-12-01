@@ -493,6 +493,7 @@
   "compare_no_data_range": "Ebben az időtartományban nincs adat a kiválasztott csatornákhoz.",
   "restore_title": "Biztonsági másolat visszaállítása",
   "restore_desc": "Az adatok visszaállításához töltsön fel egy DOCSight biztonsági mentési fájlt",
+  "restore_replace_warning": "A visszaállítás a biztonsági mentéssel lecseréli a jelenlegi adatokat és beállításokat. Ha meg szeretnéd tartani őket, előbb tölts le egy biztonsági mentést. Ezután a biztonsági mentésben szereplő rendszergazdai jelszó érvényes.",
   "restore_select_file": "Válassza ki a biztonsági mentési fájlt (.tar.gz)",
   "restore_validating": "Érvényesítés...",
   "restore_confirm": "Visszaállítás",
