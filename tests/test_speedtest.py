@@ -716,6 +716,7 @@ class TestSpeedtestAPI:
                     "summary": {
                         "errors_supported": errors_supported,
                         "health": "good",
+                        "health_issues": ["ds_power_tolerated"],
                         "ds_correctable_errors": 0,
                         "ds_uncorrectable_errors": 0,
                     },
@@ -732,6 +733,7 @@ class TestSpeedtestAPI:
         assert data["found"] is True
         assert data["ds_correctable_errors"] == counters
         assert data["ds_uncorrectable_errors"] == counters
+        assert data["health_issues"] == ["ds_power_tolerated"]  # the reasons the detail row names
 
     @pytest.mark.parametrize("config", [{}, {"demo_mode": True, "speedtest_tracker_url": None}],
                              ids=["not-configured", "demo-mode-without-storage"])

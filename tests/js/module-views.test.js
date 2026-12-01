@@ -82,36 +82,64 @@ test('Speedtest rows distinguish missing measurements from measured zero', () =>
     assert.match(rows[1], /0%/);
 });
 
-test('Speedtest signal detail leaves out power and SNR no channel reported', () => {
-    const {context} = browser();
-    context.document.createElement = () => ({...element(), children: [], appendChild(child) { this.children.push(child); }});
-    run(context, 'app/modules/speedtest/static/main.js');
-    const container = context.document.createElement('div');
-    context._renderSignalDetail({
-        found: true, health: 'good', ds_total: 0, us_total: 0, snapshot_timestamp: '2026-11-18T10:00:00Z',
-        ds_power_min: null, ds_power_avg: null, ds_power_max: null, ds_snr_min: null, ds_snr_avg: null,
-        us_power_min: null, us_power_avg: null, us_power_max: null,
-    }, container);
-    const text = container.children.map(item => item.children.map(part => part.textContent).join(': '));
-    assert.deepEqual(text, ['Health: Good', 'DS Channels / US Channels: 0 / 0', 'Snapshot: 2026-11-18T10:00:00Z']);
-});
-
-test('Speedtest detail items render as plain values, health badges and links', () => {
+function speedtestDetail(signal, data) {
     const {context} = browser();
     context.document.createElement = tag => ({...element(), tag, children: [], appendChild(child) { this.children.push(child); }});
+    context.formatDocsightTime = (value, style) => `${style} ${value}`;
+    context.document.documentElement.lang = 'en';
     run(context, 'app/modules/speedtest/static/main.js');
-    const container = context.document.createElement('div');
-    context._renderEnrichedDetail({isp: 'Cable ISP', is_vpn: true, result_url: 'https://www.speedtest.net/result/1'}, container);
-    const items = [];
-    const walk = node => node.className === 'st-sig-item'
-        ? items.push(node.children.map(c => [c.tag, c.className, c.textContent, c.href, c.target, c.rel].join('|')))
-        : (node.children || []).forEach(walk);
-    walk(container);
-    assert.deepEqual(items, [
-        ['span|st-sig-label|ISP|||', 'span|st-sig-value|Cable ISP|||'],
-        ['span|st-sig-label|VPN|||', 'span|st-health-badge health-tolerated|Yes|||'],
-        ['span|st-sig-label||||', 'a|st-sig-value st-ookla-link|\u2197 View on Speedtest.net|https://www.speedtest.net/result/1|_blank|noopener'],
+    const card = context.document.createElement('div');
+    context._renderSpeedtestDetail(signal, data, card);
+    const text = node => node.children.length ? node.children.map(text).join(' | ') : node.textContent;
+    return Object.fromEntries(card.children.map(part => [part.className || part.tag, part.children.map(child => [child.className, text(child)])]));
+}
+
+test('Speedtest detail leads with what the test measured, then the line at that time, then folded details', () => {
+    const parts = speedtestDetail({
+        found: true, health: 'critical', health_issues: ['ds_power_tolerated', 'uncorr_errors_critical'], snapshot_timestamp: '2026-12-01T07:08:00Z',
+        ds_power_avg: 4.5, ds_snr_avg: 38.5, us_power_avg: null, ds_uncorrectable_errors: 18200,
+        ds_total: 33, us_total: 4, us_channels: [{channel_id: 0, modulation: '16QAM'}],
+    }, {isp: 'Cable ISP', is_vpn: true, ping_ms: 16, ping_low: 13.6, ping_high: 16.9, dl_latency_iqm: 86.2, dl_latency_jitter: 16, ul_latency_iqm: 15.5,
+        server_location: 'Frankfurt', server_country: 'Germany', server_host: 'speedtest.example.net', dl_bytes: 1267000000, dl_elapsed_ms: 9400,
+        result_url: 'https://www.speedtest.net/result/1'});
+
+    assert.deepEqual(parts['snapshot-kpis st-detail-kpis'], [
+        ['snapshot-kpi is-warn', 'Latency under load | ↓ +70 ms · ↑ +0 ms | Idle ping 16 ms'],
+        ['snapshot-kpi', 'Ping Range | 13.6–16.9 ms | Jitter under load ↓ 16 ms'],
+        ['snapshot-kpi', 'Server | Frankfurt | Germany · speedtest.example.net'],
     ]);
+    assert.deepEqual(parts['st-detail-line'], [
+        ['st-sig-label', 'Line at test time'], ['badge badge-crit', 'Critical'],
+        ['st-detail-why', 'Uncorrectable error share critical · Downstream power slightly out of spec'],
+        ['st-detail-figures', 'DS 4.5 dBmV | SNR 38.5 dB | 18,200 uncorr.'],
+    ]);
+    const [details, vpn, link] = parts['st-detail-foot'];
+    assert.equal(details[1].split(' | ')[0], 'Details · Cable ISP');
+    assert.ok(details[1].includes('Data transferred | ↓ 1.18 GB / 9.4 s'));  // an amount, not a speed
+    assert.ok(details[1].endsWith('US Modulation | Ch0 16QAM'));
+    assert.deepEqual([vpn, link], [['badge badge-tolerated', 'VPN'], ['st-ookla-link', '↗ View on Speedtest.net']]);
+});
+
+test('Speedtest detail without a snapshot or measurements shows the reason and no empty sections', () => {
+    assert.deepEqual(speedtestDetail({found: false, message: 'No snapshot near this test'}, {}),
+        {'st-detail-line': [['st-sig-label', 'Line at test time'], ['st-detail-why', 'No snapshot near this test']]});
+});
+
+test('Latency under load is graded like Waveform: above 60 ms C, above 200 ms D', () => {
+    const tone = iqm => speedtestDetail({found: false}, {ping_ms: 10, dl_latency_iqm: iqm})['snapshot-kpis st-detail-kpis'][0][0];
+    assert.deepEqual([50, 75, 260].map(tone), ['snapshot-kpi', 'snapshot-kpi is-warn', 'snapshot-kpi is-bad']);
+});
+
+test('A failed detail request is not kept, so opening the row again asks again', async () => {
+    const {context} = browser();
+    let calls = 0;
+    context.docsightUrl = url => url;
+    context.fetch = () => { calls++; return Promise.resolve({ok: false, status: 500, json: () => Promise.resolve({error: 'x'})}); };
+    run(context, 'app/modules/speedtest/static/main.js');
+    const cache = {};
+    await assert.rejects(context._speedtestCached(cache, 7, '/api/speedtest/7'));
+    await assert.rejects(context._speedtestCached(cache, 7, '/api/speedtest/7'));
+    assert.deepEqual([calls, Object.keys(cache)], [2, []]);
 });
 
 test('Speedtest signal detail requests the page language', () => {

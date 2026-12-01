@@ -1164,6 +1164,7 @@ textarea.form-input { min-height: 88px; padding: 10px 12px; line-height: 1.45; r
 .snapshot-kpi-label { color: var(--text-secondary); font-size: var(--fs-min); }
 .snapshot-kpi-value { color: var(--text); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .snapshot-kpi.is-warn .snapshot-kpi-value { color: var(--warn); }
+.snapshot-kpi.is-bad .snapshot-kpi-value { color: var(--crit); }
 .snapshot-kpi-detail { color: var(--text-secondary); font-size: var(--fs-min); font-variant-numeric: tabular-nums; }
 .snapshot-section-title {
   margin: 0 0 6px;
