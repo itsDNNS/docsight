@@ -138,7 +138,10 @@ pub fn next_reply(
         };
         // SAFETY: recv_from initialized the first `len` bytes.
         let data = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), len) };
-        let from = from.as_socket().map_or(dest.ip(), |addr| addr.ip());
+        // A packet without a sender address cannot be checked: drop it.
+        let Some(from) = from.as_socket().map(|addr| addr.ip()) else {
+            continue;
+        };
         match classify(data, dest.ip(), ident) {
             // An Echo Reply counts only from the destination itself.
             Some((Reply::Reached, _)) if from != dest.ip() => {}

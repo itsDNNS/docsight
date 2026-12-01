@@ -78,31 +78,31 @@ fn trace(
     let mut sent = vec![None; max_hops * probes];
     let mut answers: Vec<Answer> = vec![None; sent.len()];
     let mut last_sent = Instant::now();
-    for hop in 1..=max_hops {
+    let requests =
+        (1..=max_hops).flat_map(|hop| (0..probes).map(move |p| (hop, p * max_hops + hop - 1)));
+    for (hop, i) in requests {
         let (target, reached) = last_hop(&answers, max_hops);
         if reached && hop > target {
             break;
         }
-        for i in (0..probes).map(|p| p * max_hops + hop - 1) {
-            match dest {
-                SocketAddr::V4(_) => sock.set_ttl_v4(hop as u32),
-                SocketAddr::V6(_) => sock.set_unicast_hops_v6(hop as u32),
-            }
-            .map_err(|err| format!("set hop limit: {err}"))?;
-            sent[i] = Some(Instant::now());
-            send_echo(sock, dest, ident, i as u16).map_err(|err| format!("sendto: {err}"))?;
-            last_sent = Instant::now();
-            collect(
-                sock,
-                dest,
-                ident,
-                (&sent, &mut answers),
-                max_hops,
-                last_sent + PACING,
-            );
+        match dest {
+            SocketAddr::V4(_) => sock.set_ttl_v4(hop as u32),
+            SocketAddr::V6(_) => sock.set_unicast_hops_v6(hop as u32),
         }
+        .map_err(|err| format!("set hop limit: {err}"))?;
+        sent[i] = Some(Instant::now());
+        send_echo(sock, dest, ident, i as u16).map_err(|err| format!("sendto: {err}"))?;
+        last_sent = Instant::now();
+        collect(
+            sock,
+            dest,
+            ident,
+            (&sent, &mut answers),
+            max_hops,
+            last_sent + PACING,
+        );
     }
-    if !complete(&sent, &answers, max_hops) {
+    if !complete(&answers, max_hops) {
         collect(
             sock,
             dest,
@@ -126,7 +126,7 @@ fn collect(
 ) {
     while let Some((reply, seq, from)) = next_reply(sock, dest, ident, deadline) {
         record(answers, sent, seq, reply, from);
-        if complete(sent, answers, max_hops) {
+        if complete(answers, max_hops) {
             break;
         }
     }
@@ -140,12 +140,11 @@ fn record(answers: &mut [Answer], sent: &[Option<Instant>], seq: u16, reply: Rep
     }
 }
 
-/// The target answered and so did every request sent up to its hop.
-fn complete(sent: &[Option<Instant>], answers: &[Answer], max_hops: usize) -> bool {
+/// Every request up to the target's hop has its reply; without the target,
+/// every request has one. Requests not sent yet count as open.
+fn complete(answers: &[Answer], max_hops: usize) -> bool {
     let (last, reached) = last_hop(answers, max_hops);
-    reached
-        && (0..sent.len())
-            .all(|i| hop_of(i, max_hops) > last || sent[i].is_none() || answers[i].is_some())
+    (0..answers.len()).all(|i| answers[i].is_some() || (reached && hop_of(i, max_hops) > last))
 }
 
 /// The last hop to report and whether it is the target: the first hop the
@@ -226,6 +225,25 @@ mod tests {
         record(&mut answers, &sent, 7, Reply::Hop, ip);
         assert_eq!(answers, [first, None]);
         assert!(matches!(first, Some((Reply::Hop, _, _))));
+    }
+
+    #[test]
+    fn completes_only_when_every_request_up_to_the_target_answered() {
+        // Two requests per hop, max 3 hops: index = probe * 3 + hop - 1.
+        let mut answers = vec![None; 6];
+        answers[0] = answer(Reply::Hop, "192.0.2.1", 1);
+        answers[3] = answer(Reply::Hop, "192.0.2.1", 1);
+        answers[1] = answer(Reply::Reached, "203.0.113.5", 9);
+        // The second request to the target's hop is still open (or not even sent).
+        assert!(!complete(&answers, 3));
+        answers[4] = answer(Reply::Reached, "203.0.113.5", 9);
+        assert!(complete(&answers, 3));
+        // Without the target, every request needs a reply.
+        let mut silent = vec![answer(Reply::Hop, "192.0.2.1", 1); 6];
+        silent[5] = None;
+        assert!(!complete(&silent, 3));
+        silent[5] = answer(Reply::Hop, "192.0.2.3", 3);
+        assert!(complete(&silent, 3));
     }
 
     #[test]

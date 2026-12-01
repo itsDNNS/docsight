@@ -97,10 +97,13 @@ class TracerouteProbe:
             for ip in stale:
                 # Holds the address while its lookup runs, so no second lookup queues up.
                 _ptr_put(ip, None, PTR_MISS_CACHE_S)
-        _, pending = wait([_PTR_POOL.submit(_lookup, ip) for ip in stale], timeout=self.DNS_TIMEOUT_S)
-        for future in pending:
-            future.cancel()
+        lookups = {_PTR_POOL.submit(_lookup, ip): ip for ip in stale}
+        _, pending = wait(lookups, timeout=self.DNS_TIMEOUT_S)
         with _PTR_LOCK:
+            # A lookup that never started must not keep its address unresolved.
+            for future in pending:
+                if future.cancel():
+                    _PTR_CACHE.pop(lookups[future], None)
             for h in hops:
                 if h.hop_ip:
                     h.hop_host = _PTR_CACHE.get(h.hop_ip, (0.0, None))[1]
@@ -130,7 +133,8 @@ def _parse_line(line: str) -> tuple[int, str | None, float | None] | None:
 
 def _ptr_put(ip: str, host: str | None, ttl: float) -> None:
     """Cache a reverse lookup; the caller holds _PTR_LOCK. Full: drop the oldest entry."""
-    if ip not in _PTR_CACHE and len(_PTR_CACHE) >= PTR_CACHE_MAX:
+    _PTR_CACHE.pop(ip, None)  # a renewed entry moves to the end
+    if len(_PTR_CACHE) >= PTR_CACHE_MAX:
         del _PTR_CACHE[next(iter(_PTR_CACHE))]
     _PTR_CACHE[ip] = (time.monotonic() + ttl, host)
 

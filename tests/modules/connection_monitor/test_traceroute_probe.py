@@ -4,6 +4,7 @@ import hashlib
 import subprocess
 import threading
 import time
+from concurrent.futures import Future
 from unittest.mock import patch
 
 import pytest
@@ -149,6 +150,19 @@ def test_slow_reverse_dns_does_not_hold_the_trace(monkeypatch):
     while traceroute_probe._PTR_CACHE["192.0.2.1"][1] is None and time.monotonic() < deadline:
         time.sleep(0.01)
     assert traceroute_probe._PTR_CACHE["192.0.2.1"][1] == "late.example"
+
+
+def test_reverse_dns_that_never_started_leaves_no_placeholder(monkeypatch):
+    class QueuedPool:
+        """Every lookup stays queued, as behind a busy pool."""
+        def submit(self, *args):
+            return Future()
+
+    monkeypatch.setattr(traceroute_probe, "_PTR_POOL", QueuedPool())
+    monkeypatch.setattr(TracerouteProbe, "DNS_TIMEOUT_S", 0.01)
+    result, _ = _run("1\t192.0.2.1\t1.00\n")
+    assert result.hops[0].hop_host is None
+    assert "192.0.2.1" not in traceroute_probe._PTR_CACHE
 
 
 def test_reverse_dns_cache_is_bounded(monkeypatch):
