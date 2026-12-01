@@ -2,8 +2,6 @@
 
 import hashlib
 import subprocess
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -311,28 +309,3 @@ class TestIPv6Support:
         invoked = mock_run.call_args.args[0]
         assert invoked[0] == HELPER_PATH
         assert invoked[1] == "2606:4700:4700::1111"
-
-
-class TestHelperSource:
-    """Strict compiler coverage for the native traceroute helper."""
-
-    HELPER_SRC = (
-        Path(__file__).resolve().parents[3] / "tools" / "traceroute_helper.c"
-    )
-
-    @pytest.mark.linux_only
-    @pytest.mark.skipif(
-        sys.platform == "win32",
-        reason="Traceroute helper compile probe requires Linux C networking headers and gcc.",
-    )
-    def test_helper_compiles_with_strict_warnings(self, tmp_path):
-        """Helper builds cleanly with -O2 -Wall -Werror."""
-        binary = tmp_path / "docsight-traceroute-helper"
-        compile_result = subprocess.run(
-            ["gcc", "-O2", "-Wall", "-Werror",
-             "-o", str(binary), str(self.HELPER_SRC)],
-            capture_output=True,
-            text=True,
-        )
-        assert compile_result.returncode == 0, compile_result.stderr
-        assert binary.exists()

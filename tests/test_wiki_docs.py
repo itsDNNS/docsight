@@ -57,8 +57,8 @@ MIGRATED_CONTENT = {
     ],
     "Running-without-Docker": [
         "libjpeg62-turbo-dev",
-        "tools/icmp_probe_helper.c",
-        "chmod 4755",
+        "tools/network-helpers/Cargo.toml",
+        "-m 4755",
     ],
     "Windows-Quick-Start": [
         "docker run -d --name docsight --restart unless-stopped -p 8765:8765 "

@@ -5,9 +5,7 @@ import os
 import socket
 import struct
 import subprocess
-import sys
 from contextlib import contextmanager
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -697,57 +695,3 @@ class TestDualStackFallback:
         assert result.timeout is True
         assert result.latency_ms is None
         assert result.method == "icmp"
-
-    @pytest.mark.linux_only
-    @pytest.mark.skipif(
-        sys.platform == "win32",
-        reason="ICMP helper compile probe requires Linux C networking headers and gcc.",
-    )
-    def test_icmp_helper_c_source_reserves_bounded_per_address_budget(self, tmp_path):
-        """Helper must bound each address's wait so a silent first address does
-        not starve later addresses of time.
-
-        Compiles the helper and invokes a ``--plan <total_ms> <count>``
-        diagnostic mode that simulates the main loop's budget allocation
-        without needing raw-socket privileges. With N addresses and total T,
-        every address must receive a non-zero budget strictly less than T,
-        and the sum must not exceed T — otherwise a first address that sends
-        but never replies can consume the whole window and the second address
-        is never attempted.
-        """
-        helper_src = (
-            Path(__file__).resolve().parents[3] / "tools" / "icmp_probe_helper.c"
-        )
-        binary = tmp_path / "icmp_probe_helper"
-        compile_result = subprocess.run(
-            ["gcc", "-O2", "-Wall", "-Werror", "-o", str(binary), str(helper_src)],
-            capture_output=True,
-            text=True,
-        )
-        assert compile_result.returncode == 0, compile_result.stderr
-
-        for total_ms, count in [(2000, 2), (3000, 3), (2000, 4)]:
-            plan = subprocess.run(
-                [str(binary), "--plan", str(total_ms), str(count)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            assert plan.returncode == 0, plan.stderr
-            budgets = [int(x) for x in plan.stdout.split()]
-            assert len(budgets) == count, (
-                f"--plan {total_ms} {count} must emit {count} budgets; got {budgets}"
-            )
-            for i, budget in enumerate(budgets):
-                assert budget > 0, (
-                    f"address {i} of {count} got zero budget with total={total_ms}; "
-                    f"a silent first address would starve later ones. budgets={budgets}"
-                )
-                assert budget < total_ms, (
-                    f"address {i} budget must be strictly bounded below total; "
-                    f"got {budget} with total={total_ms}. budgets={budgets}"
-                )
-            assert sum(budgets) <= total_ms, (
-                f"sum of per-address budgets must not exceed total={total_ms}; "
-                f"got sum={sum(budgets)} budgets={budgets}"
-            )

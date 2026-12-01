@@ -39,3 +39,6 @@ test-results/
 
 # Node
 node_modules/
+
+# Rust helper build output
+tools/network-helpers/target/
