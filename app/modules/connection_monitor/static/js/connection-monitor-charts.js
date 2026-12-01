@@ -1,163 +1,119 @@
 /**
- * Connection Monitor Charts - PingPlotter-style combined latency view
- * All targets overlaid in one chart with threshold zones and packet loss markers.
- * Uses renderChart() from chart-engine.js with custom loss markers plugin.
+ * Connection Monitor chart: one thin line per target on a logarithmic latency axis,
+ * outages as bands and packet loss as a short strip along the bottom edge.
+ * Uses renderChart() from chart-engine.js; dragging zooms and reports the visible period.
  */
-/* global renderChart, charts, bandPlugin, zoomPlugin */
+/* global renderChart, charts, zoomPlugin, chartXRange, docsightThemeColor, docsightFormatXAxisLabels */
 var CMCharts = (function() {
     'use strict';
 
-    var TARGET_COLORS = [
-        'rgba(156,163,175,0.9)',  // gray
-        'rgba(96,165,250,0.9)',   // blue
-        'rgba(251,146,60,0.9)',   // orange
-        'rgba(168,85,247,0.9)',   // purple
-        'rgba(52,211,153,0.9)',   // teal
-        'rgba(251,113,133,0.9)'   // pink
-    ];
-
-    // Typical latency (this percentile of the plotted lines) sets the Y axis, so a
-    // few spikes cannot flatten the chart. "Show spikes" scales to the highest value.
-    var TYPICAL_LATENCY_PERCENTILE = 0.99;
-    var SHOW_SPIKES_STORAGE_KEY = 'docsight.connectionMonitor.showSpikes';
-    var showSpikes = readShowSpikes();
+    // Line colors come from the theme; the first target is drawn in a neutral tone. Accent and info
+    // look alike in some themes, so the third line takes the warm tone the earlier palette had there.
+    var SERIES_TOKENS = ['--text-secondary', '--info', '--warn', '--accent', '--good', '--crit'];
+    var LOG_TICKS = [0.1, 1, 10, 100, 1000, 10000];
+    // A log axis has no zero: faster answers sit on its floor; only timeouts (null) leave a gap.
+    var LOG_FLOOR = 0.1;
     var lastRender = null;
+    var rendering = false; // the chart reports its view once it is built, not while it restores a zoom
 
-    function readShowSpikes() {
-        try { return window.localStorage.getItem(SHOW_SPIKES_STORAGE_KEY) === '1'; } catch (e) { return false; }
+    function seriesToken(index) {
+        return SERIES_TOKENS[index % SERIES_TOKENS.length];
     }
 
-    function writeShowSpikes(value) {
-        try { window.localStorage.setItem(SHOW_SPIKES_STORAGE_KEY, value ? '1' : '0'); } catch (e) { /* optional */ }
+    /* 1-2-5 steps just outside the measured latencies, at least one decade apart. */
+    function niceStep(value, up) {
+        var decade = Math.pow(10, Math.floor(Math.log10(value)));
+        var steps = up ? [1, 2, 5, 10] : [10, 5, 2, 1];
+        return decade * steps.find(function(f) { return up ? f * decade >= value : f * decade <= value; });
     }
 
-    function percentile(values, p) {
-        if (!values.length) return 0;
-        var sorted = Float64Array.from(values).sort();
-        return sorted[Math.max(Math.ceil(p * sorted.length) - 1, 0)];
-    }
-
-    // 40ms floor keeps the green zone visible with breathing room.
-    // Above 30ms: moderate headroom. Above 100ms: tighter headroom.
-    function withHeadroom(value) {
-        if (value <= 30) return 40;
-        if (value <= 100) return Math.ceil(value * 1.2);
-        return Math.ceil(value * 1.15);
-    }
-
-    /**
-     * Y-axis maximum for the latency chart.
-     * @param {number[]} lineValues - plotted latency values of all targets
-     * @param {number} peak - highest value incl. per-bucket maxima
-     * @param {boolean} includeSpikes - scale to the highest value instead of typical latency
-     */
-    function latencyAxisMax(lineValues, peak, includeSpikes) {
-        var full = withHeadroom(peak);
-        if (includeSpikes) return full;
-        return Math.min(withHeadroom(percentile(lineValues, TYPICAL_LATENCY_PERCENTILE)), full);
-    }
-
-    /**
-     * uPlot plugin: draw red vertical lines at the times of packet loss.
-     * Uses 'draw' hook so lines render ON TOP of series (like PingPlotter).
-     */
-    function lossMarkersPlugin(lossTimes) {
-        if (!lossTimes || lossTimes.length === 0) return {};
-        return {
-            hooks: {
-                draw: [function(u) {
-                    var ctx = u.ctx;
-                    var dpr = window.devicePixelRatio || 1;
-                    ctx.save();
-                    ctx.beginPath();
-                    ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
-                    ctx.clip();
-                    ctx.strokeStyle = 'rgba(239,68,68,0.7)';
-                    ctx.lineWidth = 1.5 * dpr;
-                    for (var i = 0; i < lossTimes.length; i++) {
-                        var x = u.valToPos(lossTimes[i], 'x', true);
-                        if (x >= u.bbox.left && x <= u.bbox.left + u.bbox.width) {
-                            ctx.beginPath();
-                            ctx.moveTo(x, u.bbox.top);
-                            ctx.lineTo(x, u.bbox.top + u.bbox.height);
-                            ctx.stroke();
-                        }
-                    }
-                    ctx.restore();
-                }]
-            }
-        };
-    }
-
-    /**
-     * uPlot plugin: small markers at the top edge where latency exceeds the visible range.
-     */
-    function spikeMarkersPlugin(spikes) {
-        if (!spikes || spikes.length === 0) return {};
-        return {
-            hooks: {
-                draw: [function(u) {
-                    var ctx = u.ctx;
-                    var dpr = window.devicePixelRatio || 1;
-                    var half = 4 * dpr;
-                    ctx.save();
-                    ctx.beginPath();
-                    ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
-                    ctx.clip();
-                    for (var i = 0; i < spikes.length; i++) {
-                        var series = u.series[spikes[i].seriesIdx];
-                        if (series && series.show === false) continue;  // target hidden via legend
-                        var x = u.valToPos(spikes[i].time, 'x', true);
-                        if (x < u.bbox.left || x > u.bbox.left + u.bbox.width) continue;
-                        ctx.fillStyle = spikes[i].color;
-                        ctx.beginPath();
-                        ctx.moveTo(x - half, u.bbox.top);
-                        ctx.lineTo(x + half, u.bbox.top);
-                        ctx.lineTo(x, u.bbox.top + 1.5 * half);
-                        ctx.closePath();
-                        ctx.fill();
-                    }
-                    ctx.restore();
-                }]
-            }
-        };
-    }
-
-    function syncSpikeToggle(clipped) {
-        var btn = document.getElementById('cm-spikes-toggle');
-        if (!btn) return;
-        if (!btn.dataset.cmBound) {
-            btn.dataset.cmBound = '1';
-            btn.addEventListener('click', function() {
-                showSpikes = !showSpikes;
-                writeShowSpikes(showSpikes);
-                if (lastRender) renderCombinedChart(lastRender.containerId, lastRender.allTargetData, lastRender.range);
-            });
-        }
-        btn.hidden = !(clipped || showSpikes);
-        btn.classList.toggle('active', showSpikes);
-        btn.setAttribute('aria-pressed', showSpikes ? 'true' : 'false');
-    }
-
-    function sampleCountOf(sample) {
-        return sample && sample.sample_count ? sample.sample_count : 1;
+    function latencyAxisRange(values) {
+        var min = Infinity;
+        var max = 0;
+        values.forEach(function(v) { min = Math.min(min, v); max = Math.max(max, v); });
+        if (!max) return [1, 100];
+        var lo = niceStep(Math.max(min / 1.15, LOG_FLOOR), false);
+        return [lo, niceStep(Math.max(max * 1.15, lo * 10), true)];
     }
 
     function lossPctOf(sample) {
-        if (!sample) return 0;
         if (sample.packet_loss_pct != null) return sample.packet_loss_pct;
-        var sampleCount = sampleCountOf(sample);
-        var timeoutCount = sample.timeout_count != null ? sample.timeout_count : (sample.timeout ? sampleCount : 0);
-        return sampleCount > 0 ? (timeoutCount / sampleCount * 100) : 0;
+        var count = sample.sample_count || 1;
+        var timeouts = sample.timeout_count != null ? sample.timeout_count : (sample.timeout ? count : 0);
+        return timeouts / count * 100;
     }
 
-    /**
-     * Render combined PingPlotter-style chart with all targets overlaid.
-     * @param {string} containerId - DOM element ID
-     * @param {Array} allTargetData - [{target: {id, label, host}, samples: [...]}]
-     * @param {number|string} range - Selected range in seconds or a normalized range key.
-     */
-    // Targets hidden with their chip stay hidden across refreshes and range changes.
+    /* Outages as faint bands with a fine top edge; per point in time the highest loss of the
+       shown targets as a short strip along the bottom. A click on a band reports the outage. */
+    function marksPlugin(outages, losses, onOutage) {
+        var downX = null;
+        return {
+            hooks: {
+                draw: [function(u) {
+                    var ctx = u.ctx;
+                    var dpr = window.devicePixelRatio || 1;
+                    var bottom = u.bbox.top + u.bbox.height;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
+                    ctx.clip();
+                    outages.forEach(function(o) {
+                        var x0 = u.valToPos(o.start, 'x', true);
+                        var width = Math.max(u.valToPos(o.end, 'x', true) - x0, 2 * dpr);
+                        ctx.fillStyle = docsightThemeColor('--crit', 0.12);
+                        ctx.fillRect(x0, u.bbox.top, width, u.bbox.height);
+                        ctx.fillStyle = docsightThemeColor('--crit', 0.9);
+                        ctx.fillRect(x0, u.bbox.top, width, 2 * dpr);
+                    });
+                    var worst = {};
+                    losses.forEach(function(l) {
+                        if (u.series[l.seriesIdx].show === false) return;
+                        worst[l.time] = Math.max(worst[l.time] || 0, l.pct);
+                    });
+                    Object.keys(worst).forEach(function(time) {
+                        ctx.fillStyle = docsightThemeColor('--crit', Math.min(1, 0.35 + worst[time] / 25));
+                        ctx.fillRect(u.valToPos(Number(time), 'x', true) - dpr, bottom - 3 * dpr, 2 * dpr, 3 * dpr);
+                    });
+                    ctx.restore();
+                }],
+                ready: [function(u) {
+                    if (!onOutage || !outages.length) return;
+                    u.over.addEventListener('pointerdown', function(e) { downX = e.offsetX; });
+                    u.over.addEventListener('click', function(e) {
+                        // A drag zooms; only a click opens an outage.
+                        if (downX !== null && Math.abs(e.offsetX - downX) > 4) return;
+                        var hit = outages.find(function(o) {
+                            return e.offsetX >= u.valToPos(o.start, 'x') - 6 && e.offsetX <= u.valToPos(o.end, 'x') + 6;
+                        });
+                        if (hit) onOutage(hit);
+                    });
+                }]
+            }
+        };
+    }
+
+    /* Reports the visible period after a zoom, null for the whole range. */
+    function reportView(u, onView) {
+        if (onView) onView(u && u._zoomRange ? { start: u._zoomRange.min, end: u._zoomRange.max } : null);
+    }
+
+    /* Runs after zoomPlugin(): a zoom or reset that leaves the x bounds unchanged moves no scale,
+       so the drag (setSelect) and the double-click report the view as well. */
+    function viewPlugin(onView) {
+        return {
+            hooks: {
+                setScale: [function(u, key) {
+                    if (key === 'x' && !rendering) reportView(u, onView);
+                }],
+                setSelect: [function(u) { reportView(u, onView); }],
+                ready: [function(u) {
+                    u.over.addEventListener('dblclick', function() { reportView(u, onView); });
+                }]
+            }
+        };
+    }
+
+    // Targets hidden with their number stay hidden across refreshes and range changes.
     var hiddenTargets = {};
 
     function isTargetHidden(targetId) {
@@ -172,11 +128,18 @@ var CMCharts = (function() {
         if (chart && seriesIdx) chart.setSeries(seriesIdx, {show: !hidden});
     }
 
-    function renderCombinedChart(containerId, allTargetData, range) {
+    /**
+     * @param {string} containerId - DOM element ID
+     * @param {Array} allTargetData - [{target: {id, label, host}, samples: [...]}]
+     * @param {number|string} range - Selected range in seconds or a normalized range key.
+     * @param {Array} outages - [{start, end}] in epoch seconds
+     * @param {Object} handlers - {onView(view|null), onOutage(outage)}
+     */
+    function renderCombinedChart(containerId, allTargetData, range, outages, handlers) {
         if (!allTargetData || allTargetData.length === 0) return;
-        lastRender = { containerId: containerId, allTargetData: allTargetData, range: range, seriesByTarget: {} };
+        handlers = handlers || {};
+        lastRender = { containerId: containerId, args: Array.prototype.slice.call(arguments), seriesByTarget: {}, onView: handlers.onView };
 
-        // Build unified timeline from all targets' samples
         var timeMap = {};
         allTargetData.forEach(function(td) {
             td.samples.forEach(function(s) { timeMap[s.timestamp] = true; });
@@ -184,219 +147,91 @@ var CMCharts = (function() {
         var timestamps = Object.keys(timeMap).map(Number).sort(function(a, b) { return a - b; });
         if (timestamps.length === 0) return;
 
-        var rangeSeconds = timestamps[timestamps.length - 1] - timestamps[0];
-        var axisRange;
-        if (range !== undefined && range !== null) {
-            axisRange = /^\d+$/.test(String(range)) ? String(range) + 's' : range;
-        } else {
-            axisRange = String(Math.max(Math.round(rangeSeconds), 0)) + 's';
-        }
+        var axisRange = range != null
+            ? (/^\d+$/.test(String(range)) ? String(range) + 's' : range)
+            : String(Math.max(Math.round(timestamps[timestamps.length - 1] - timestamps[0]), 0)) + 's';
         var labels = docsightFormatXAxisLabels(timestamps, axisRange);
 
-        // Build datasets (one per target) and collect loss indices
         var datasets = [];
-        var lossSet = {};
-        var bandPlugins = [];
-        var lineValues = [];
-        var peak = 0;
-        var peaksByTarget = [];
-
+        var losses = [];
+        var values = [];
         allTargetData.forEach(function(td, tIdx) {
-            var sampleMap = {};
-            td.samples.forEach(function(s) {
-                sampleMap[s.timestamp] = s;
-                if (lossPctOf(s) > 0) lossSet[s.timestamp] = true;
-            });
-            var data = new Array(timestamps.length);
-            var minData = new Array(timestamps.length);
-            var maxData = new Array(timestamps.length);
-            var hasAggregated = false;
-            for (var i = 0; i < timestamps.length; i++) {
-                var s = sampleMap[timestamps[i]];
-                if (s && s.latency_ms != null) {
-                    data[i] = s.latency_ms;
-                    minData[i] = s.min_latency_ms;
-                    maxData[i] = s.max_latency_ms;
-                    if (s.min_latency_ms != null) hasAggregated = true;
-                    lineValues.push(s.latency_ms);
-                    peak = Math.max(peak, s.latency_ms, s.max_latency_ms != null ? s.max_latency_ms : 0);
-                } else {
-                    data[i] = null;
-                    minData[i] = null;
-                    maxData[i] = null;
-                }
-            }
-            var color = TARGET_COLORS[tIdx % TARGET_COLORS.length];
             // uPlot series[0] is the x-axis, so this target's line is series datasets.length + 1
-            var lineIdx = datasets.length + 1;
-            lastRender.seriesByTarget[td.target.id] = lineIdx;
-            peaksByTarget.push({ data: data, maxData: maxData, color: color, seriesIdx: lineIdx });
+            var seriesIdx = datasets.length + 1;
+            var byTime = {};
+            td.samples.forEach(function(s) { byTime[s.timestamp] = s; });
+            lastRender.seriesByTarget[td.target.id] = seriesIdx;
             datasets.push({
                 label: td.target.label + (td.target.host ? ' (' + td.target.host + ')' : ''),
-                data: data,
-                color: color,
+                data: timestamps.map(function(t) {
+                    var s = byTime[t];
+                    if (!s) return null;
+                    var loss = lossPctOf(s);
+                    if (loss > 0) losses.push({ time: t, pct: loss, seriesIdx: seriesIdx });
+                    if (s.latency_ms == null) return null;
+                    var latency = Math.max(s.latency_ms, LOG_FLOOR);
+                    values.push(latency);
+                    return latency;
+                }),
+                color: docsightThemeColor(seriesToken(tIdx), 0.95),
+                lineWidth: 1.5,
                 show: !hiddenTargets[td.target.id],
-                spanGaps: false,
-                dashed: hasAggregated ? true : undefined
+                spanGaps: false
             });
-            if (hasAggregated) {
-                datasets.push({ data: minData, color: 'transparent', label: '_min_' + tIdx, show: false, hideInLegend: true });
-                datasets.push({ data: maxData, color: 'transparent', label: '_max_' + tIdx, show: false, hideInLegend: true });
-                // uPlot series[0] is x-axis, so data indices are offset by +1
-                var bandColor = color.replace(/[\d.]+\)$/, '0.12)');
-                bandPlugins.push(bandPlugin(datasets.length - 1, datasets.length, bandColor, lineIdx));
-            }
         });
 
-        var lossTimes = Object.keys(lossSet).map(Number).sort(function(a, b) { return a - b; });
-
-        var yMax = latencyAxisMax(lineValues, peak, showSpikes);
-
-        // Mark buckets whose latency or per-bucket maximum is above the visible range
-        var spikes = [];
-        peaksByTarget.forEach(function(t) {
-            for (var i = 0; i < t.data.length; i++) {
-                var v = t.data[i];
-                if (v == null) continue;
-                var high = t.maxData[i] != null ? Math.max(v, t.maxData[i]) : v;
-                if (high > yMax) spikes.push({ time: timestamps[i], color: t.color, seriesIdx: t.seriesIdx });
-            }
-        });
-
-        // PingPlotter-style threshold zones (vertically scaled backgrounds)
-        // lineColor: transparent suppresses the dashed boundary lines
-        var zones = [
-            { min: 0, max: 30, color: 'rgba(34,197,94,0.12)', lineColor: 'transparent' },
-            { min: 30, max: 100, color: 'rgba(234,179,8,0.10)', lineColor: 'transparent' },
-            { min: 100, max: 10000, color: 'rgba(239,68,68,0.08)', lineColor: 'transparent' },
-            { yMin: 0, yMax: yMax }
-        ];
-
-        renderChart(containerId, labels, datasets, 'line', zones, {
-            // Points by time, so a pause in the monitoring shows as a gap.
-            times: timestamps,
-            yMin: 0,
-            // Fixed range: chart-engine would otherwise grow the axis to the highest point.
-            scales: { y: { range: function() { return [0, yMax]; } } },
-            zoomable: true,
-            minHeight: 260,
-            maxHeight: 440,
-            heightRatio: 0.42,
-            // The target chips above the chart are its legend.
-            legend: false,
-            tooltipLabelCallback: function(ctx) {
-                var val = ctx.parsed.y;
-                if (val == null) return '';
-                return ctx.dataset.label + ': ' + val.toFixed(1) + ' ms';
-            },
-            plugins: [lossMarkersPlugin(lossTimes), spikeMarkersPlugin(spikes), zoomPlugin()].concat(bandPlugins)
-        });
-        syncSpikeToggle(spikes.length > 0);
+        var yRange = latencyAxisRange(values);
+        // A refresh or redraw keeps the zoom (chart-engine restores it); the view is reported once.
+        rendering = true;
+        try {
+            renderChart(containerId, labels, datasets, 'line', null, {
+                // Points by time, so a pause in the monitoring shows as a gap.
+                times: timestamps,
+                scales: { y: { distr: 3, log: 10, range: function() { return yRange; } } },
+                yAfterBuildTicks: function(axis) {
+                    LOG_TICKS.concat(yRange).forEach(function(v) { if (v >= yRange[0] && v <= yRange[1] && !axis.ticks.some(function(t) { return t.value === v; })) axis.ticks.push({ value: v }); });
+                },
+                // uPlot leaves out ticks that would crowd a short axis; those come as null.
+                yTickCallback: function(v) { return v == null ? '' : v + ' ms'; },
+                zoomable: true,
+                minHeight: 240,
+                maxHeight: 380,
+                heightRatio: 0.36,
+                // The numbers above the chart are its legend.
+                legend: false,
+                tooltipLabelCallback: function(ctx) {
+                    var val = ctx.parsed.y;
+                    if (val == null) return '';
+                    return ctx.dataset.label + ': ' + (val <= LOG_FLOOR ? '\u2264 ' : '') + val.toFixed(1) + ' ms';
+                },
+                plugins: [marksPlugin(outages || [], losses, handlers.onOutage), zoomPlugin(), viewPlugin(handlers.onView)]
+            });
+        } finally {
+            rendering = false;
+        }
+        reportView(charts[containerId], handlers.onView);
     }
 
-    // Keep comparisons tied to individual targets and their measured statistics.
-    function renderPerTargetStats(containerId, allTargetData) {
-        var container = document.getElementById(containerId);
-        if (!container) return;
-        container.textContent = '';
+    /* Draws the last chart again, e.g. after the theme changed its colors. */
+    function redraw() {
+        if (lastRender) renderCombinedChart.apply(null, lastRender.args);
+    }
 
-        if (!allTargetData || allTargetData.length === 0) return;
-
-        // Read i18n labels from data attributes
-        var lTarget = container.dataset.lTarget || 'Target';
-        var lAvg = container.dataset.lAvg || 'Avg';
-        var lP95 = container.dataset.lP95 || 'P95';
-        var lLoss = container.dataset.lLoss || 'Packet Loss';
-        var lSamples = container.dataset.lSamples || 'Samples';
-
-        // Use the range-statistics endpoint, not percentiles of chart buckets.
-        var stats = allTargetData.map(function(td, tIdx) {
-            var measured = td.stats || {};
-            return {
-                label: td.target.label,
-                host: td.target.host,
-                color: TARGET_COLORS[tIdx % TARGET_COLORS.length],
-                avg: measured.avg_latency_ms,
-                p95: measured.p95_latency_ms,
-                loss: measured.packet_loss_pct,
-                samples: measured.sample_count || 0
-            };
-        });
-
-        // Build table
-        var table = document.createElement('table');
-        table.className = 'cm-target-table';
-
-        var thead = document.createElement('thead');
-        var headerRow = document.createElement('tr');
-        [lTarget, lAvg, lP95, lLoss, lSamples].forEach(function(text) {
-            var th = document.createElement('th');
-            th.textContent = text;
-            headerRow.appendChild(th);
-        });
-        thead.appendChild(headerRow);
-        table.appendChild(thead);
-
-        var tbody = document.createElement('tbody');
-        stats.forEach(function(s) {
-            var tr = document.createElement('tr');
-
-            // Target with color dot
-            var tdTarget = document.createElement('td');
-            var dot = document.createElement('span');
-            dot.className = 'cm-target-dot';
-            dot.style.background = s.color;
-            tdTarget.appendChild(dot);
-            var nameSpan = document.createElement('span');
-            nameSpan.textContent = s.label;
-            tdTarget.appendChild(nameSpan);
-            if (s.host) {
-                var hostSpan = document.createElement('span');
-                hostSpan.className = 'cm-target-host';
-                hostSpan.textContent = '(' + s.host + ')';
-                tdTarget.appendChild(hostSpan);
-            }
-
-            var tdAvg = document.createElement('td');
-            tdAvg.dataset.label = lAvg;
-            tdAvg.textContent = s.avg != null ? s.avg.toFixed(1) + ' ms' : '-';
-
-            var tdP95 = document.createElement('td');
-            tdP95.dataset.label = lP95;
-            tdP95.textContent = s.p95 != null ? s.p95.toFixed(1) + ' ms' : '-';
-
-            // Packet Loss with color
-            var tdLoss = document.createElement('td');
-            tdLoss.className = 'cm-loss-cell';
-            tdLoss.dataset.label = lLoss;
-            tdLoss.style.color = s.loss == null ? 'var(--muted)' : s.loss > 2 ? 'var(--crit)' : s.loss > 0 ? 'var(--warn, orange)' : 'var(--good)';
-            tdLoss.textContent = s.loss != null ? s.loss.toFixed(2) + '%' : '-';
-
-            var tdSamples = document.createElement('td');
-            tdSamples.className = 'cm-samples-cell';
-            tdSamples.dataset.label = lSamples;
-            tdSamples.textContent = s.samples.toLocaleString();
-
-            tr.appendChild(tdTarget);
-            tr.appendChild(tdAvg);
-            tr.appendChild(tdP95);
-            tr.appendChild(tdLoss);
-            tr.appendChild(tdSamples);
-            tbody.appendChild(tr);
-        });
-        table.appendChild(tbody);
-        var tableWrap = document.createElement('div');
-        tableWrap.className = 'cm-table-wrap cm-target-table-wrap';
-        tableWrap.appendChild(table);
-        container.appendChild(tableWrap);
+    function resetZoom(containerId) {
+        var chart = charts[containerId];
+        if (!chart || !chart._zoomRange) return;
+        chart._zoomRange = null;
+        chart.setScale('x', chartXRange(chart));
+        reportView(chart, lastRender && lastRender.onView); // also when the bounds did not move
     }
 
     return {
         renderCombinedChart: renderCombinedChart,
-        renderPerTargetStats: renderPerTargetStats,
+        redraw: redraw,
+        resetZoom: resetZoom,
         isTargetHidden: isTargetHidden,
         setTargetHidden: setTargetHidden,
-        latencyAxisMax: latencyAxisMax,
-        TARGET_COLORS: TARGET_COLORS
+        latencyAxisRange: latencyAxisRange,
+        seriesToken: seriesToken
     };
 })();

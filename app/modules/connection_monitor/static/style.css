@@ -1,13 +1,10 @@
-/* Connection Monitor - modern operator console */
+/* Connection Monitor - calm view: numbers, one chart, the outage list */
 
 .cm-monitor {
-    --cm-panel-bg: color-mix(in srgb, var(--surface) 86%, transparent);
     --cm-panel-border: color-mix(in srgb, var(--glass-border) 78%, rgba(255,255,255,0.08));
-    --cm-panel-hover: color-mix(in srgb, var(--muted) 12%, transparent);
-    --cm-text-soft: color-mix(in srgb, var(--text-secondary) 72%, var(--muted));
     display: flex;
     flex-direction: column;
-    gap: var(--space-md);
+    gap: var(--space-xl);
     max-width: 1440px;
 }
 
@@ -15,7 +12,6 @@
     position: relative;
     z-index: 1;
 }
-
 
 .cm-capability {
     display: flex;
@@ -153,87 +149,235 @@
     display: flex;
 }
 
-.cm-workspace {
+/* Calm layout: the numbers, one chart and the outage list, set apart by space and hairlines. */
+.cm-calm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg);
+}
+
+.cm-calm[hidden] { display: none; }
+
+.cm-numbers {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(420px, 0.42fr);
-    gap: var(--space-md);
-    align-items: stretch;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: var(--space-md) var(--space-xl);
 }
 
-.cm-panel {
-    padding: var(--space-md);
-    border-radius: 8px;
-    border-color: var(--cm-panel-border);
-    background: var(--cm-panel-bg);
+.cm-number {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
-.cm-panel.glass {
-    border-radius: 8px;
+/* The hover area reaches past the text without taking layout space at the edges. */
+.cm-number:hover { background: var(--tint-hover); box-shadow: 0 0 0 8px var(--tint-hover); }
+.cm-number:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; }
+/* A hidden target fades its dot and number; the name keeps its contrast. */
+.cm-number[aria-pressed="false"] .cm-number-dot,
+.cm-number[aria-pressed="false"] .cm-number-value { opacity: 0.4; }
+
+.cm-number-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+    font-weight: 500;
 }
 
-.cm-panel-header {
+.cm-number-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-number-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; }
+
+.cm-number-value {
+    font-size: clamp(2rem, 4.5vw, 3rem);
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+}
+
+.cm-number-value small {
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+    letter-spacing: 0;
+}
+
+.cm-number-facts {
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cm-number-loss.is-loss { color: var(--crit); white-space: nowrap; }
+
+.cm-chart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    min-width: 0;
+}
+
+/* A chart drawn while the view was hidden starts at a fallback width until it is resized;
+   it must not widen the page meanwhile. */
+.cm-chart-mount { min-width: 0; min-height: 240px; overflow: hidden; }
+.cm-chart-mount:focus { outline: none; }
+.cm-chart-mount:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.cm-chart-mount .uplot { width: 100% !important; }
+/* "Show whole range" below the chart is the one way back from a zoom. */
+.cm-chart-mount .chart-zoom-reset { display: none; }
+
+.cm-chart-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-sm);
-    margin-bottom: var(--space-md);
     flex-wrap: wrap;
+    min-height: 32px;
+    color: var(--muted);
+    font-size: 0.8rem;
 }
 
-.cm-panel-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    min-width: 0;
+.cm-view-line { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; color: var(--text-secondary); }
+/* The zoom hint shows while the pointer or focus is on the chart, and always on touch screens. */
+@media (hover: hover) {
+    .cm-chart:not(:hover):not(:focus-within) .cm-zoom-hint { visibility: hidden; }
 }
 
-.cm-panel-title svg, .cm-panel-title i:where([data-lucide]) {
-    width: 17px;
-    height: 17px;
-    color: var(--info);
-    flex: 0 0 auto;
-}
-
-.cm-panel-title h3 {
-    margin: 0;
+.cm-view-clear {
+    min-height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--tint-hover);
     color: var(--text);
-    font-size: 0.92rem;
-    font-weight: 750;
-    letter-spacing: 0;
+    font: inherit;
+    cursor: pointer;
 }
 
-.cm-chart-panel {
-    min-width: 0;
-    min-height: 430px;
-}
-
-.cm-chart-mount {
-    min-width: 0;
-    min-height: 320px;
-}
-
-.cm-chart-mount .uplot {
-    width: 100% !important;
-}
-
-.cm-chart-mount .u-legend {
-    color: var(--text-secondary);
-    font-size: var(--fs-min);
-}
+.cm-view-clear:hover { background: var(--tint-active); }
+.cm-view-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cm-view-error { color: var(--crit); }
+.cm-outage-trace-target { margin: var(--space-sm) 0 4px; color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; }
 
 .cm-resolution {
     display: none;
     color: var(--muted);
     font-size: 0.75rem;
-    font-weight: 600;
-    text-align: right;
 }
 
-.cm-log-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-md);
+.cm-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-sm);
 }
+
+.cm-section-title {
+    margin: 0 0 var(--space-sm);
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.cm-section-head .cm-section-title { margin: 0; }
+
+.cm-outage-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--glass-border);
+}
+
+.cm-outage-list > li { border-bottom: 1px solid var(--glass-border); }
+
+.cm-outage-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1fr) 12px;
+    gap: var(--space-md);
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 4px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.cm-outage-row::after {
+    content: "\203A";
+    color: var(--muted);
+    transition: transform 0.2s ease;
+}
+
+.cm-outage-row[aria-expanded="true"]::after { transform: rotate(90deg); }
+.cm-outage-row:hover { background: var(--tint-hover); }
+.cm-outage-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cm-outage-duration { font-variant-numeric: tabular-nums; }
+.cm-outage-targets { color: var(--muted); text-align: right; }
+.cm-outage-detail { padding: 0 4px var(--space-md); overflow-x: auto; }
+.cm-outage-empty { padding: var(--space-md) 4px; color: var(--muted); font-size: 0.9rem; }
+
+/* Expert mode: a quiet switch next to the range picker. */
+.cm-expert-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 6px;
+    border: 0;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.86rem;
+    cursor: pointer;
+}
+
+.cm-expert-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+
+.cm-switch-track {
+    position: relative;
+    width: 30px;
+    height: 18px;
+    flex: none;
+    border-radius: 9px;
+    background: var(--tint-active);
+    box-shadow: inset 0 0 0 1px var(--glass-border);
+    transition: background 0.2s ease;
+}
+
+.cm-switch-track::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.cm-expert-switch[aria-checked="true"] .cm-switch-track { background: var(--accent-muted); }
+.cm-expert-switch[aria-checked="true"] .cm-switch-track::after { transform: translateX(12px); background: var(--accent); }
 
 .cm-traceroute-actions {
     display: flex;
@@ -268,127 +412,8 @@
     border-radius: 8px;
 }
 
-.cm-target-table-wrap {
-    overflow-x: auto;
-}
-
-/* Per-target stats: a stat grid per target, not a data table. */
-.cm-target-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.8rem;
-}
-
-.cm-target-table tbody tr:hover {
-    background: var(--cm-panel-hover);
-}
-
 .cm-outage-ongoing {
     color: var(--crit);
-}
-
-.cm-target-dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 7px;
-    border-radius: 50%;
-    vertical-align: middle;
-}
-
-.cm-target-host {
-    display: inline-block;
-    margin-left: 5px;
-    color: var(--muted);
-    font-size: max(var(--fs-min), 0.82em);
-}
-
-#cm-per-target-stats .cm-target-table-wrap {
-    overflow: visible;
-    border: 0;
-    border-radius: 0;
-}
-
-#cm-per-target-stats .cm-target-table,
-#cm-per-target-stats .cm-target-table tbody {
-    display: block;
-    width: 100%;
-    min-width: 0;
-}
-
-#cm-per-target-stats .cm-target-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-}
-
-#cm-per-target-stats .cm-target-table tr {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    padding: 12px;
-    border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 46%, transparent);
-}
-
-#cm-per-target-stats .cm-target-table tr:last-child {
-    border-bottom: 0;
-}
-
-#cm-per-target-stats .cm-target-table td {
-    min-width: 0;
-    padding: 0;
-    border-bottom: 0;
-    color: var(--text-secondary);
-}
-
-#cm-per-target-stats .cm-target-table td:first-child {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0;
-}
-
-#cm-per-target-stats .cm-target-table td:not(:first-child) {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 2px;
-    white-space: nowrap;
-    text-align: left;
-    font-variant-numeric: tabular-nums;
-}
-
-#cm-per-target-stats .cm-target-table td:not(:first-child)::before {
-    content: attr(data-label);
-    color: var(--muted);
-    font-size: var(--fs-min);
-    font-weight: 750;
-    letter-spacing: 0.06em;
-    line-height: 1.1;
-    text-transform: uppercase;
-    /* Longer labels in other languages wrap inside their column instead of running into the next. */
-    white-space: normal;
-    overflow-wrap: anywhere;
-    hyphens: auto;
-}
-
-.cm-loss-cell,
-.cm-samples-cell {
-    text-align: right;
-}
-
-.cm-loss-cell {
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
-}
-
-.cm-samples-cell {
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
 }
 
 .cm-traceroute-alert {
@@ -494,120 +519,15 @@
 
 @media (prefers-reduced-motion: reduce) {
     .cm-chip-btn,
-    .cm-pin-day-btn {
+    .cm-pin-day-btn,
+    .cm-number,
+    .cm-outage-row::after,
+    .cm-switch-track,
+    .cm-switch-track::after {
         animation: none !important;
         transition: none !important;
     }
 }
-
-@media (max-width: 1180px) {
-    .cm-workspace,
-    .cm-log-grid {
-        grid-template-columns: 1fr;
-    }
-}
-
-@media (max-width: 760px) {
-
-    .cm-capability {
-        justify-content: flex-start;
-    }
-
-    .cm-pinned-bar {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .cm-panel {
-        padding: var(--space-sm);
-    }
-
-    .cm-chart-panel {
-        min-height: 360px;
-    }
-
-    .cm-chart-mount {
-        min-height: 260px;
-    }
-
-    .cm-traceroute-actions {
-        display: grid;
-        grid-template-columns: 1fr;
-        justify-content: flex-start;
-        align-items: stretch;
-        width: 100%;
-    }
-
-    .cm-traceroute-targets {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        width: 100%;
-    }
-
-    .cm-traceroute-targets .cm-chip-btn,
-    .cm-traceroute-btn {
-        width: 100%;
-        justify-content: center;
-    }
-
-    #cm-per-target-stats .cm-target-table tr {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
-@media (max-width: 420px) {
-    .cm-traceroute-targets {
-        grid-template-columns: 1fr;
-    }
-}
-
-/* Targets as chips: line color, average latency and loss. Pressing one shows or
-   hides the target in the chart; the chips are the chart's legend. */
-.cm-target-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-    margin: 0 0 var(--space-md);
-}
-.cm-target-chips[hidden] { display: none; }
-.cm-target-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 6px 14px;
-    border: 1px solid var(--cm-panel-border);
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
-    color: var(--text);
-    font: inherit;
-    font-size: 0.86rem;
-    font-weight: 600;
-    cursor: pointer;
-}
-.cm-target-chip:hover { border-color: color-mix(in srgb, var(--info) 30%, var(--cm-panel-border)); }
-.cm-target-chip:focus-visible { outline: 2px solid var(--amethyst); outline-offset: 2px; }
-/* Hidden targets: dashed outline and an empty swatch, text still readable. */
-.cm-target-chip[aria-pressed="false"] {
-    border-style: dashed;
-    background: transparent;
-    color: var(--text-secondary);
-}
-.cm-target-chip[aria-pressed="false"] .cm-target-swatch {
-    background: transparent !important;
-    box-shadow: inset 0 0 0 1.5px var(--text-secondary);
-}
-.cm-target-chip[aria-pressed="false"] .cm-target-chip-loss { color: inherit; }
-.cm-target-swatch { width: 14px; height: 4px; flex: none; border-radius: 2px; }
-.cm-target-chip-facts {
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-}
-.cm-target-chip-loss.is-good { color: var(--good); }
-.cm-target-chip-loss.is-warn { color: var(--warn); }
-.cm-target-chip-loss.is-crit { color: var(--crit); }
 
 /* Downloads in one menu next to the range picker. */
 .cm-more { position: relative; }
@@ -666,9 +586,55 @@
 .cm-more-item:focus-visible { background: color-mix(in srgb, var(--info) 12%, transparent); outline: none; }
 
 @media (max-width: 760px) {
-    .cm-target-chip,
+    .cm-capability {
+        justify-content: flex-start;
+    }
+
+    .cm-pinned-bar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .cm-chart-mount {
+        min-height: 260px;
+    }
+
+    .cm-traceroute-actions {
+        display: grid;
+        grid-template-columns: 1fr;
+        justify-content: flex-start;
+        align-items: stretch;
+        width: 100%;
+    }
+
+    .cm-traceroute-targets {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+    }
+
+    .cm-traceroute-targets .cm-chip-btn,
+    .cm-traceroute-btn {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .cm-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* An odd count lets the first number take the full row. */
+    .cm-number:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+    .cm-expert-switch,
+    .cm-view-clear,
+    .cm-outage-row,
     .cm-more-item { min-height: 44px; }
+    .cm-outage-row { grid-template-columns: minmax(0, 1fr) auto 12px; row-gap: 2px; }
+    .cm-outage-targets { grid-row: 2; grid-column: 1 / -1; text-align: left; }
     .cm-more-toggle { width: 44px; height: 44px; }
     /* The button wraps to the left edge on phones; the menu opens rightwards. */
     .cm-more-menu { right: auto; left: 0; max-width: calc(100vw - 2 * var(--space-md)); }
+}
+
+@media (max-width: 420px) {
+    .cm-traceroute-targets {
+        grid-template-columns: 1fr;
+    }
 }

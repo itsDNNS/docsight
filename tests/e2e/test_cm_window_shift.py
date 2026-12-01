@@ -110,10 +110,10 @@ def test_a_zoom_does_not_follow_into_the_next_window(page, live_server):
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] * 0.6, y, steps=8)
     page.mouse.up()
-    expect(page.locator("#cm-combined-chart .chart-zoom-reset")).to_be_visible()
+    expect(page.locator("#cm-view-line .cm-view-clear")).to_be_visible()
     page.evaluate("window.__chartBefore = charts['cm-combined-chart']")
 
     page.click("#cm-window-earlier")
     page.wait_for_function("() => charts['cm-combined-chart'] !== window.__chartBefore")
     assert page.evaluate("charts['cm-combined-chart']._zoomRange") is None
-    expect(page.locator("#cm-combined-chart .chart-zoom-reset")).to_have_count(0)
+    expect(page.locator("#cm-view-line .cm-view-clear")).to_have_count(0)

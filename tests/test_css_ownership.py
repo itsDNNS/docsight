@@ -36,11 +36,8 @@ SEGMENTED_RULE = re.compile(r"(?m)^\s*(?:\[data-theme=\"light\"\]\s+)?\.segmente
 # The data table and its variants.
 DATA_TABLE_RULE = re.compile(r"(?m)^\s*\.data-table(?:-[a-z]+)?(?![\w-])[^{,]*[{,]")
 
-# Tables that are not data tables on purpose, by file and the table's id or first class:
-# the per-target Connection Monitor stats render as a stat grid.
-TABLES_WITHOUT_COMPONENT = {
-    ("app/modules/connection_monitor/static/js/connection-monitor-charts.js", "cm-target-table"),
-}
+# Tables that are not data tables on purpose, by file and the table's id or first class.
+TABLES_WITHOUT_COMPONENT = set()
 
 # The dialog: overlay, panel and its parts.
 DIALOG_RULE = re.compile(r"(?m)^\s*\.modal(?:-overlay|-wide|-header|-close|-hint|-body|-footer(?:-start)?)?(?![\w-])[^{,]*[{,]")
