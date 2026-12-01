@@ -251,7 +251,7 @@ def api_demo_migrate():
         purged = _storage.purge_demo_data()
         # Purge demo traceroute traces from Connection Monitor
         from app.modules.connection_monitor.storage import ConnectionMonitorStorage
-        cm_db_path = os.path.join(os.environ.get("DATA_DIR", "/data"), "connection_monitor.db")
+        cm_db_path = os.path.join(_config_manager.data_dir, "connection_monitor.db")
         if os.path.exists(cm_db_path):
             cm_storage = ConnectionMonitorStorage(cm_db_path)
             cm_storage.purge_demo_targets()

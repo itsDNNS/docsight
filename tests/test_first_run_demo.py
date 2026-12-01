@@ -188,14 +188,13 @@ def test_demo_exit_purges_only_demo_connection_monitor_targets(tmp_path, monkeyp
     from app.modules.connection_monitor.storage import ConnectionMonitorStorage
 
     monkeypatch.delenv("DEMO_MODE", raising=False)
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     manager = ConfigManager(str(tmp_path / "data"))
     manager.save({"demo_mode": True})
     current_runtime().config_manager = manager
     current_runtime().storage = SnapshotStorage(str(tmp_path / "history.db"), max_days=0)
 
     connection_storage = ConnectionMonitorStorage(
-        str(tmp_path / "connection_monitor.db")
+        str(tmp_path / "data" / "connection_monitor.db")
     )
     user_id = connection_storage.create_target("User", "192.0.2.1")
     demo_id = connection_storage.create_target(

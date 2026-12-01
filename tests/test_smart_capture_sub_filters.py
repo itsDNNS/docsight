@@ -191,7 +191,7 @@ class TestCMCollectorSmartCapture:
         with patch("app.modules.connection_monitor.collector.ConnectionMonitorStorage"):
             with patch("app.modules.connection_monitor.collector.ProbeEngine"):
                 from app.modules.connection_monitor.collector import ConnectionMonitorCollector
-                config = MagicMock()
+                config = MagicMock(data_dir="/unused")  # storage is patched
                 config.get = MagicMock(side_effect=lambda k, d=None: cm_defaults.get(k, d))
                 storage = MagicMock()
                 storage.db_path = ":memory:"
@@ -214,7 +214,7 @@ class TestCMCollectorSmartCapture:
             with patch("app.modules.connection_monitor.collector.ProbeEngine"), \
                     patch("app.modules.connection_monitor.collector.TracerouteProbe"):
                 from app.modules.connection_monitor.collector import ConnectionMonitorCollector
-                config = MagicMock()
+                config = MagicMock(data_dir="/unused")  # storage is patched
                 config.get = MagicMock(side_effect=lambda k, d=None: cm_defaults.get(k, d))
                 storage = MagicMock()
                 storage.db_path = ":memory:"
