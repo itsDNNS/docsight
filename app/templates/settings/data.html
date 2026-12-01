@@ -30,4 +30,15 @@
             <span class="form-hint" id="snapshot-tz-hint">{{ t.snapshot_hint }}</span>
         </div>
     </div>
+    {# No name: deleting history is its own action and not part of the settings form. #}
+    <div class="form-field settings-subsection">
+        <label class="form-label" for="history-delete-date">{{ t.history_delete_label }}</label>
+        <input class="form-input" type="date" id="history-delete-date">
+        <span class="form-hint">{{ t.history_delete_hint }}</span>
+    </div>
+    <button type="button" class="btn btn-danger settings-gap" data-action="deleteHistoryBefore" data-action-pass="element">
+        <i data-lucide="trash-2"></i>
+        {{ t.history_delete_button }}
+    </button>
+    <div class="test-result" id="history-delete-result"></div>
 </div>

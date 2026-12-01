@@ -504,6 +504,20 @@ class TestSnapshotStorage:
         assert snapshots == ["2020-01-01T12:00:00Z"]
         assert events == ["2020-01-01T12:00:00Z"]
 
+    def test_history_before_a_chosen_day_is_deleted_and_later_history_kept(self, storage):
+        BqmStorage(storage.db_path)
+        rows = {**_EXPIRED_ROWS, "snapshots": "INSERT INTO snapshots (timestamp, summary_json, ds_channels_json, "
+                                              "us_channels_json) VALUES ('2020-01-01T00:00:00Z', '{}', '[]', '[]')"}
+        with sqlite3.connect(storage.db_path) as conn:
+            for statement in rows.values():
+                conn.execute(statement)
+                conn.execute(statement.replace("2020-01-01", "2020-01-02"))
+
+        assert storage.delete_history_before("2020-01-02T00:00:00Z", "2020-01-02") == len(rows)
+
+        with sqlite3.connect(storage.db_path) as conn:
+            assert {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in rows} == dict.fromkeys(rows, 1)
+
     @pytest.mark.parametrize(("schema", "query", "kept"), [
         pytest.param(
             "CREATE TABLE incidents (id INTEGER PRIMARY KEY, title TEXT NOT NULL, is_demo INTEGER NOT NULL DEFAULT 0);"
@@ -551,6 +565,8 @@ class TestSnapshotStorage:
         with sqlite3.connect(storage.db_path) as conn:
             assert [conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in _EXPIRED_ROWS if table != broken] == [0, 0, 0]
         assert "Retention cleanup of" in caplog.text and "no such column" in caplog.text
+        with pytest.raises(RuntimeError, match="History cleanup failed"):  # a requested deletion must not report success
+            storage.delete_history_before("2020-01-02T00:00:00Z", "2020-01-02")
 
 
 _ALL_TIME = ("2000-01-01T00:00:00Z", "2099-01-01T00:00:00Z")

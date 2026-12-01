@@ -44,9 +44,11 @@ function fixture(bootstrap = false) {
     const isp = element('isp_select');
     const email = element('community_email', 'email', 'a@example.org,b@example.org');
     email.multiple = true;
+    const unnamed = element('history-delete-date', 'date', '2020-01-02');
+    unnamed.name = '';
     url.panel = {id: 'panel-connection'};
     language.panel = {id: 'panel-general'};
-    const fields = [url, secret, fresh, toggle, hidden, module, language, timezone, isp, email];
+    const fields = [url, secret, fresh, toggle, hidden, module, language, timezone, isp, email, unnamed];
     const form = {elements: fields, events: {},
         addEventListener(name, fn) { (this.events[name] ||= []).push(fn); },
         querySelectorAll(selector) {
@@ -288,6 +290,11 @@ test('an unconfirmed language edit during an earlier save cannot cause a reload'
     f.timers.splice(0).forEach(fn => fn());
     assert.equal(f.context.reloads, 0);
     assert.equal(f.dirty(), true);
+});
+
+
+test('a field without a name, such as a one-off action input, is not saved as a setting', () => {
+    assert.equal(Object.hasOwn(fixture().owner.getFormData(), ''), false);
 });
 
 

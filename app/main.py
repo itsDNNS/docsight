@@ -34,7 +34,7 @@ from .module_paths import get_modules_dir
 from .runtime import DocsightRuntime, get_runtime
 from .server_lifecycle import ServerLifecycleController
 from .storage import SnapshotStorage
-from .tz import guess_iana_timezone, utc_cutoff
+from .tz import get_tz_name, utc_cutoff
 from .waitress_server import WaitressServerAdapter
 
 from .collectors import discover_collectors
@@ -163,6 +163,7 @@ def _handle_config_changed(config_mgr, storage, stop_polling, start_polling):
     config_mgr._load()
     _apply_timezone(config_mgr)
     storage.max_days = config_mgr.get("history_days", 7)
+    storage.set_timezone(get_tz_name(config_mgr))
     if config_mgr.is_configured():
         start_polling()
 
@@ -480,7 +481,7 @@ def main(server_lifecycle: ServerLifecycleController | None = None):
     storage = SnapshotStorage(db_path, max_days=config_mgr.get("history_days", 7))
 
     # UTC migration + timezone setup
-    tz_name = config_mgr.get("timezone") or guess_iana_timezone()
+    tz_name = get_tz_name(config_mgr)
     storage.migrate_to_utc(tz_name)
     storage.set_timezone(tz_name)
 

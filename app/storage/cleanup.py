@@ -191,9 +191,17 @@ class CleanupMethods:
         """Delete snapshots, BQM graphs, and events older than max_days. 0 = keep all."""
         if self.max_days <= 0:
             return
-        cutoff = utc_cutoff(days=self.max_days)
         today = local_today(self.tz_name)
         cutoff_date = (datetime.strptime(today, "%Y-%m-%d") - timedelta(days=self.max_days)).strftime("%Y-%m-%d")
+        self.delete_history_before(utc_cutoff(days=self.max_days), cutoff_date)
+
+    def delete_history_before(self, cutoff, cutoff_date):
+        """Delete modem history before a UTC timestamp (BQM graphs before a local date) and return the count.
+
+        Snapshots and events inside incident windows stay; speedtests, BNetzA measurements and the journal are evidence and stay too.
+        A failed table does not stop the others, but is raised afterwards so a requested deletion never reports false success.
+        """
+        total, failed = 0, []
         for table, column, bound, label in (
             ("snapshots", "timestamp", cutoff, "snapshots"),
             ("events", "timestamp", cutoff, "events"),
@@ -211,6 +219,11 @@ class CleanupMethods:
                         deleted = conn.execute(f"DELETE FROM {table} WHERE {column} < ?", (bound,)).rowcount
             except Exception:
                 log.exception("Retention cleanup of %s failed", label)
+                failed.append(label)
                 continue
             if deleted:
                 log.info("Cleaned up %d old %s (before %s)", deleted, label, bound)
+                total += deleted
+        if failed:
+            raise RuntimeError(f"History cleanup failed for {', '.join(failed)}")
+        return total
