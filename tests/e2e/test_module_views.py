@@ -245,12 +245,13 @@ def test_bqm_quick_selection_and_sparse_range_axes(page, live_server, theme, wid
     assert errors == []
 
 
-# Choosing the shown range or day again reloads the chart.
-@pytest.mark.parametrize("view,chart,reload", [
-    ("connection-monitor?range=7d", "cm-combined-chart", '[data-cm-range="604800"]'),
-    ("bqm", "bqm-chart-container", "#bqm-today-btn"),
+# Choosing the shown range or day again reloads the chart. The Connection Monitor leads back
+# with "Show whole range" below its chart instead of the chart's own reset button.
+@pytest.mark.parametrize("view,chart,reload,reset_button", [
+    ("connection-monitor?range=7d", "cm-combined-chart", '[data-cm-range="604800"]', "#cm-view-line .cm-view-clear"),
+    ("bqm", "bqm-chart-container", "#bqm-today-btn", "#bqm-chart-container .chart-zoom-reset"),
 ], ids=["connection-monitor", "bqm"])
-def test_drag_zoom_shows_a_reset_button_that_outlives_a_reload(page, live_server, view, chart, reload):
+def test_drag_zoom_shows_a_reset_button_that_outlives_a_reload(page, live_server, view, chart, reload, reset_button):
     """Both zoomable charts share one drag-zoom: a short drag is a click, a reload keeps zoom and button."""
     from datetime import date, timedelta
 
@@ -288,7 +289,7 @@ def test_drag_zoom_shows_a_reset_button_that_outlives_a_reload(page, live_server
         assert now["zoom"] is None and now["view"] == now["full"]
         expect(reset).not_to_be_visible()
 
-    reset = page.locator(f"#{chart} .chart-zoom-reset")
+    reset = page.locator(reset_button)
     drag(box["width"] * 0.5, box["width"] * 0.5 + 4)
     assert_full_view()
     # A drag across the whole plot zooms to the bounds already shown.

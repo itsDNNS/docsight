@@ -11,7 +11,10 @@ var CMCharts = (function() {
     // look alike in some themes, so the third line takes the warm tone the earlier palette had there.
     var SERIES_TOKENS = ['--text-secondary', '--info', '--warn', '--accent', '--good', '--crit'];
     var LOG_TICKS = [0.1, 1, 10, 100, 1000, 10000];
+    // A log axis has no zero: faster answers sit on its floor; only timeouts (null) leave a gap.
+    var LOG_FLOOR = 0.1;
     var lastRender = null;
+    var rendering = false; // the chart reports its view once it is built, not while it restores a zoom
 
     function seriesToken(index) {
         return SERIES_TOKENS[index % SERIES_TOKENS.length];
@@ -29,7 +32,7 @@ var CMCharts = (function() {
         var max = 0;
         values.forEach(function(v) { min = Math.min(min, v); max = Math.max(max, v); });
         if (!max) return [1, 100];
-        var lo = niceStep(Math.max(min / 1.15, 0.1), false);
+        var lo = niceStep(Math.max(min / 1.15, LOG_FLOOR), false);
         return [lo, niceStep(Math.max(max * 1.15, lo * 10), true)];
     }
 
@@ -90,11 +93,21 @@ var CMCharts = (function() {
     }
 
     /* Reports the visible period after a zoom, null for the whole range. */
+    function reportView(u, onView) {
+        if (onView) onView(u && u._zoomRange ? { start: u._zoomRange.min, end: u._zoomRange.max } : null);
+    }
+
+    /* Runs after zoomPlugin(): a zoom or reset that leaves the x bounds unchanged moves no scale,
+       so the drag (setSelect) and the double-click report the view as well. */
     function viewPlugin(onView) {
         return {
             hooks: {
                 setScale: [function(u, key) {
-                    if (key === 'x' && onView) onView(u._zoomRange ? { start: u._zoomRange.min, end: u._zoomRange.max } : null);
+                    if (key === 'x' && !rendering) reportView(u, onView);
+                }],
+                setSelect: [function(u) { reportView(u, onView); }],
+                ready: [function(u) {
+                    u.over.addEventListener('dblclick', function() { reportView(u, onView); });
                 }]
             }
         };
@@ -125,7 +138,7 @@ var CMCharts = (function() {
     function renderCombinedChart(containerId, allTargetData, range, outages, handlers) {
         if (!allTargetData || allTargetData.length === 0) return;
         handlers = handlers || {};
-        lastRender = { containerId: containerId, args: Array.prototype.slice.call(arguments), seriesByTarget: {} };
+        lastRender = { containerId: containerId, args: Array.prototype.slice.call(arguments), seriesByTarget: {}, onView: handlers.onView };
 
         var timeMap = {};
         allTargetData.forEach(function(td) {
@@ -155,9 +168,10 @@ var CMCharts = (function() {
                     if (!s) return null;
                     var loss = lossPctOf(s);
                     if (loss > 0) losses.push({ time: t, pct: loss, seriesIdx: seriesIdx });
-                    if (!(s.latency_ms > 0)) return null;
-                    values.push(s.latency_ms);
-                    return s.latency_ms;
+                    if (s.latency_ms == null) return null;
+                    var latency = Math.max(s.latency_ms, LOG_FLOOR);
+                    values.push(latency);
+                    return latency;
                 }),
                 color: docsightThemeColor(seriesToken(tIdx), 0.95),
                 lineWidth: 1.5,
@@ -167,26 +181,34 @@ var CMCharts = (function() {
         });
 
         var yRange = latencyAxisRange(values);
-        renderChart(containerId, labels, datasets, 'line', null, {
-            // Points by time, so a pause in the monitoring shows as a gap.
-            times: timestamps,
-            scales: { y: { distr: 3, log: 10, range: function() { return yRange; } } },
-            yAfterBuildTicks: function(axis) {
-                LOG_TICKS.concat(yRange).forEach(function(v) { if (v >= yRange[0] && v <= yRange[1] && !axis.ticks.some(function(t) { return t.value === v; })) axis.ticks.push({ value: v }); });
-            },
-            yTickCallback: function(v) { return v + ' ms'; },
-            zoomable: true,
-            minHeight: 240,
-            maxHeight: 380,
-            heightRatio: 0.36,
-            // The numbers above the chart are its legend.
-            legend: false,
-            tooltipLabelCallback: function(ctx) {
-                var val = ctx.parsed.y;
-                return val == null ? '' : ctx.dataset.label + ': ' + val.toFixed(1) + ' ms';
-            },
-            plugins: [marksPlugin(outages || [], losses, handlers.onOutage), viewPlugin(handlers.onView), zoomPlugin()]
-        });
+        // A refresh or redraw keeps the zoom (chart-engine restores it); the view is reported once.
+        rendering = true;
+        try {
+            renderChart(containerId, labels, datasets, 'line', null, {
+                // Points by time, so a pause in the monitoring shows as a gap.
+                times: timestamps,
+                scales: { y: { distr: 3, log: 10, range: function() { return yRange; } } },
+                yAfterBuildTicks: function(axis) {
+                    LOG_TICKS.concat(yRange).forEach(function(v) { if (v >= yRange[0] && v <= yRange[1] && !axis.ticks.some(function(t) { return t.value === v; })) axis.ticks.push({ value: v }); });
+                },
+                yTickCallback: function(v) { return v + ' ms'; },
+                zoomable: true,
+                minHeight: 240,
+                maxHeight: 380,
+                heightRatio: 0.36,
+                // The numbers above the chart are its legend.
+                legend: false,
+                tooltipLabelCallback: function(ctx) {
+                    var val = ctx.parsed.y;
+                    if (val == null) return '';
+                    return ctx.dataset.label + ': ' + (val <= LOG_FLOOR ? '\u2264 ' : '') + val.toFixed(1) + ' ms';
+                },
+                plugins: [marksPlugin(outages || [], losses, handlers.onOutage), zoomPlugin(), viewPlugin(handlers.onView)]
+            });
+        } finally {
+            rendering = false;
+        }
+        reportView(charts[containerId], handlers.onView);
     }
 
     /* Draws the last chart again, e.g. after the theme changed its colors. */
@@ -199,6 +221,7 @@ var CMCharts = (function() {
         if (!chart || !chart._zoomRange) return;
         chart._zoomRange = null;
         chart.setScale('x', chartXRange(chart));
+        reportView(chart, lastRender && lastRender.onView); // also when the bounds did not move
     }
 
     return {

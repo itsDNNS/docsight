@@ -122,13 +122,15 @@ test('the visible period is reported after a zoom and cleared on reset', () => {
     const view = charts();
     const views = [];
     view.render([target(1, raw([10, 10]))], [], {onView: v => views.push(v)});
-    const setScale = view.plugin(1).hooks.setScale[0];
+    const setScale = view.plugin(2).hooks.setScale[0];
     const chart = {_zoomRange: {min: 1000, max: 2000}, setScale(key) { setScale(chart, key); }};
     setScale(chart, 'y');
     setScale(chart, 'x');
     view.context.charts.chart = chart;
     view.api.resetZoom('chart');
-    assert.deepEqual(JSON.parse(JSON.stringify(views)), [{start: 1000, end: 2000}, null]);
+    // The render reports the whole range once; a zoom and its reset follow (the reset also reports
+    // directly, for a zoom that did not move the bounds).
+    assert.deepEqual(JSON.parse(JSON.stringify(views)), [null, {start: 1000, end: 2000}, null, null]);
     assert.equal(chart._zoomRange, null);
 });
 
@@ -141,4 +143,62 @@ test('hidden targets stay hidden across renders and redraw repeats the last rend
     assert.equal(view.rendered.length, 2);
     assert.deepEqual(Array.from(view.last().datasets, d => d.show), [true, false]);
     assert.equal(view.api.isTargetHidden(2), true);
+});
+
+test('answers faster than the axis floor sit on it; only timeouts leave a gap', () => {
+    const view = charts();
+    view.render([target(1, raw([0, 0.05, null, 3]))]);
+    const {datasets, opts} = view.last();
+    assert.deepEqual(Array.from(datasets[0].data), [0.1, 0.1, null, 3]);
+    assert.deepEqual(Array.from(opts.scales.y.range()), [0.1, 5]);
+    assert.equal(opts.tooltipLabelCallback({parsed: {y: 0.1}, dataset: {label: 'Gateway'}}), 'Gateway: \u2264 0.1 ms');
+    assert.equal(opts.tooltipLabelCallback({parsed: {y: 3}, dataset: {label: 'Gateway'}}), 'Gateway: 3.0 ms');
+});
+
+// The same chart drawn by the real chart engine with a stand-in for uPlot.
+function withRealEngine() {
+    const element = () => ({tagName: 'DIV', style: {}, offsetWidth: 800, offsetHeight: 400, closest: () => null, appendChild() {}});
+    const elements = new Map();
+    function Chart(options, data) {
+        Object.assign(this, {options, data, root: element(), destroy() {}, setSeries() {}});
+        this.setScale = key => options.plugins.forEach(p => ((p.hooks || {}).setScale || []).forEach(hook => hook(this, key)));
+    }
+    Chart.paths = {bars: () => () => {}, stepped: () => () => {}};
+    const context = {
+        document: {
+            getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+            createElement: element,
+            documentElement: {getAttribute: () => 'dark'},
+        },
+        uPlot: Chart, T: {}, setTimeout: fn => fn(), requestAnimationFrame: fn => fn(),
+        ResizeObserver: class {observe() {} disconnect() {}},
+        DOCSightModal: {open() {}, close() {}},
+        localStorage: {getItem: () => null, setItem() {}},
+    };
+    context.window = context;
+    vm.runInNewContext(fs.readFileSync('app/static/js/chart-engine.js', 'utf8'), context);
+    vm.runInNewContext(
+        fs.readFileSync('app/modules/connection_monitor/static/js/connection-monitor-charts.js', 'utf8') +
+        '\nwindow.CMCharts = CMCharts;',
+        context,
+    );
+    return context;
+}
+
+test('the real chart engine draws a log axis with fixed ticks and keeps a zoom, reported once', () => {
+    const context = withRealEngine();
+    const views = [];
+    const render = () => context.CMCharts.renderCombinedChart('cm-combined-chart', [target(1, raw([0.05, 2, 3]))], 3600, [], {onView: v => views.push(v)});
+    render();
+    let chart = context.charts['cm-combined-chart'];
+    assert.equal(chart.options.scales.y.distr, 3);
+    assert.deepEqual(Array.from(chart.options.scales.y.range()), [0.1, 5]);
+    assert.deepEqual(Array.from(chart.options.axes[1].splits()), [0.1, 1, 5]);
+    assert.equal(chart.options.axes[1].values(chart, [1])[0], '1 ms');
+
+    chart._zoomRange = {min: 1001, max: 1009};
+    render();
+    chart = context.charts['cm-combined-chart'];
+    assert.deepEqual({...chart._zoomRange}, {min: 1001, max: 1009});
+    assert.deepEqual(JSON.parse(JSON.stringify(views)), [null, {start: 1001, end: 1009}]);
 });

@@ -2,6 +2,7 @@
 
 import re
 import time
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import expect
@@ -62,7 +63,7 @@ def _open_cm(page, width=1440, range_="7d", query="", expert=False):
 
 
 def _route_monitor(page, targets, samples, stats, outages):
-    """Answer the monitor's data requests; samples and outages are keyed by target id."""
+    """Answer the monitor's data requests; samples and outages are keyed by target id, stats may be a handler."""
     def reply(json):
         return lambda route: route.fulfill(json=json)
 
@@ -71,7 +72,7 @@ def _route_monitor(page, targets, samples, stats, outages):
         tid = target["id"]
         page.route(f"**/api/connection-monitor/samples/{tid}?**", reply({"samples": samples.get(tid, []), "meta": {"resolution": "raw"}}))
         page.route(f"**/api/connection-monitor/outages/{tid}?**", reply(outages.get(tid, [])))
-    page.route("**/api/connection-monitor/stats?**", reply(stats))
+    page.route("**/api/connection-monitor/stats?**", stats if callable(stats) else reply(stats))
     page.reload(wait_until="networkidle")
     page.evaluate("switchView('connection-monitor')")
 
@@ -177,9 +178,9 @@ def test_connection_monitor_keeps_observations_per_target_without_fault_inferenc
     numbers = page.locator('#cm-target-numbers .cm-number')
     expect(numbers).to_have_count(2)
     expect(numbers.nth(0).locator('.cm-number-name')).to_have_text('Local probe')
-    expect(numbers.nth(0).locator('.cm-number-value')).to_have_text('\u2013ms avg')
+    expect(numbers.nth(0).locator('.cm-number-value')).to_have_text('\u2013')
     expect(numbers.nth(0).locator('.cm-number-facts')).to_have_text('P95 \u2013 ms \u00b7 \u2013 loss')
-    expect(numbers.nth(1).locator('.cm-number-value')).to_have_text('21.5ms avg')
+    expect(numbers.nth(1).locator('.cm-number-value')).to_have_text('21.5 ms avg')
     expect(numbers.nth(1).locator('.cm-number-facts')).to_have_text('P95 48.0 ms \u00b7 5.00 % loss')
     expect(numbers.nth(1).locator('.cm-number-loss')).to_have_class(re.compile(r'is-loss'))
     expect(page.locator('#cm-combined-chart .uplot')).to_be_visible()
@@ -218,33 +219,19 @@ def test_connection_monitor_tcp_hint_is_keyboard_reachable(demo_page):
     expect(hint).to_have_attribute("role", "button")
 
 
-def test_connection_monitor_reset_zoom_follows_the_theme(demo_page):
-    """The reset button after a drag-zoom uses the shared chart style instead of fixed dark colors."""
+def test_connection_monitor_zoom_has_one_way_back_that_keeps_the_focus(demo_page):
+    """After a drag-zoom only "Show whole range" leads back; pressing it hands the focus to the chart."""
     page = demo_page
     page.goto(page.url.split("#", 1)[0] + "#connection-monitor?range=7d", wait_until="networkidle")
-    over = page.locator("#cm-combined-chart .u-over")
-    expect(over).to_be_visible()
-    box = over.bounding_box()
-    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2)
-    page.mouse.down()
-    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2, steps=8)
-    page.mouse.up()
-
-    reset = page.locator("#cm-combined-chart .chart-zoom-reset")
-    expect(reset).to_be_visible()
-    colors = reset.evaluate(
-        """el => {
-            const probe = document.createElement('div');
-            probe.style.background = 'var(--accent)';
-            document.body.appendChild(probe);
-            const accent = getComputedStyle(probe).backgroundColor;
-            probe.remove();
-            return [getComputedStyle(el).backgroundColor, accent];
-        }"""
-    )
-    assert colors[0] == colors[1]
-    reset.click()
-    expect(reset).to_be_hidden()
+    expect(page.locator("#cm-combined-chart .u-over")).to_be_visible()
+    _drag(page, 0.3, 0.6)
+    expect(page.locator("#cm-combined-chart .chart-zoom-reset")).to_be_hidden()
+    clear = page.locator("#cm-view-line .cm-view-clear")
+    clear.focus()
+    page.keyboard.press("Enter")
+    expect(clear).to_have_count(0)
+    expect(page.locator("#cm-combined-chart")).to_be_focused()
+    expect(page.locator("#cm-combined-chart")).to_have_attribute("role", "region")
 
 
 @pytest.mark.parametrize("reached,status", [(True, "Ziel erreicht"), (False, "Ziel nicht erreicht")])
@@ -497,56 +484,89 @@ def _drag(page, start, end):
     page.mouse.up()
 
 
-def test_connection_monitor_numbers_follow_the_zoomed_period(demo_page):
-    """A zoom narrows the numbers to the visible period; Escape and the clear button show the whole range."""
-    page = demo_page
-    _open_cm(page, range_="1d")
-    numbers = page.locator("#cm-target-numbers .cm-number-value")
-    whole = numbers.all_text_contents()
-    line = page.locator("#cm-view-line")
+def _samples(now):
+    return [{"timestamp": now - 3500 + i * 60, "latency_ms": 12, "sample_count": 1} for i in range(58)]
 
-    with page.expect_request(re.compile(r".*/api/connection-monitor/stats\?start=\d")):
-        _drag(page, 0.78, 0.9)
-    expect(line.get_by_role("button", name="Show whole range")).to_be_visible()
-    expect(numbers).not_to_have_text(whole)
+
+def test_connection_monitor_numbers_follow_the_zoomed_period(demo_page):
+    """A zoom narrows the numbers and survives a refresh; Escape and "Show whole range" bring the whole range back."""
+    page = demo_page
+    page.clock.install()
+    now = time.time()
+    zoom_fails = []
+
+    def stats(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        whole = float(query["end"][0]) - float(query["start"][0]) > 3000
+        if zoom_fails and not whole:
+            return _fail(route)
+        route.fulfill(json={"1": {"avg_latency_ms": 12 if whole else 48, "p95_latency_ms": 20, "packet_loss_pct": 0}})
+
+    _route_monitor(page, [PROBE], {1: _samples(now)}, stats, {})
+    value = page.locator("#cm-target-numbers .cm-number-value")
+    line = page.locator("#cm-view-line")
+    expect(value).to_have_text("12.0 ms avg")
+
+    _drag(page, 0.3, 0.6)
+    expect(value).to_have_text("48.0 ms avg")
+    expect(page.locator("#cm-combined-chart")).to_be_focused()
+    page.evaluate("window.__chartBefore = charts['cm-combined-chart']")
+    page.clock.run_for(11000)
+    page.wait_for_function("() => charts['cm-combined-chart'] !== window.__chartBefore")
+    expect(value).to_have_text("48.0 ms avg")
+    assert page.evaluate("!!charts['cm-combined-chart']._zoomRange")
     page.keyboard.press("Escape")
-    expect(numbers).to_have_text(whole)
+    expect(value).to_have_text("12.0 ms avg")
     expect(line.locator(".cm-zoom-hint")).to_have_text("Drag across the chart to look at a period more closely.")
 
-    _drag(page, 0.78, 0.9)
+    zoom_fails.append(True)
+    _drag(page, 0.3, 0.6)
+    expect(line.locator(".cm-view-error")).to_have_text("Network error")
+    expect(value).to_have_text("12.0 ms avg")
     line.get_by_role("button", name="Show whole range").click()
-    expect(numbers).to_have_text(whole)
-    expect(page.locator("#cm-combined-chart .chart-zoom-reset")).to_be_hidden()
+    expect(line.locator(".cm-view-error")).to_have_count(0)
 
 
 def test_connection_monitor_outage_band_opens_the_outage_with_its_traceroute(demo_page):
-    """Outages are a list; a click on a band in the chart opens the entry with the traceroute taken then."""
+    """A band in the chart opens its outage with the traceroute per target; a failed load can be retried and a refresh keeps it open."""
     page = demo_page
+    page.clock.install()
     now = time.time()
     outage = {"start": now - 2000, "end": now - 1700, "duration_seconds": 300.0}
     page.route("**/api/connection-monitor/traces/1?**", lambda route: route.fulfill(json=[
         {"id": 7, "trigger_reason": "outage", "timestamp": "2026-01-01T00:00:00Z", "hop_count": 2, "reached_target": False},
     ]))
-    page.route("**/api/connection-monitor/trace/7", lambda route: route.fulfill(json={"hops": [
+    page.route("**/api/connection-monitor/traces/2?**", lambda route: route.fulfill(json=[]))
+    answers = [None]
+    page.route("**/api/connection-monitor/trace/7", lambda route: _fail(route) if answers.pop() is None else route.fulfill(json={"hops": [
         {"hop_index": 1, "hop_ip": "192.0.2.1", "hop_host": "gateway.example", "latency_ms": 1.2, "probes_responded": 3},
         {"hop_index": 2, "hop_ip": None, "hop_host": None, "latency_ms": None, "probes_responded": 0},
     ]}))
-    _route_monitor(page, [PROBE], {1: [{"timestamp": now - 3500 + i * 60, "latency_ms": 12, "sample_count": 1} for i in range(58)]},
-                   {"1": {"avg_latency_ms": 12, "p95_latency_ms": 12, "packet_loss_pct": 0}}, {1: [outage]})
+    second = {"id": 2, "enabled": True, "label": "Second", "host": "example.org"}
+    _route_monitor(page, [PROBE, second], {1: _samples(now), 2: _samples(now)},
+                   {"1": {"avg_latency_ms": 12}, "2": {"avg_latency_ms": 12}}, {1: [outage], 2: [outage]})
 
     row = page.locator("#cm-outage-list .cm-outage-row")
     expect(row).to_have_count(1)
-    expect(row).to_have_attribute("aria-expanded", "false")
+    expect(row.locator(".cm-outage-targets")).to_have_text("Probe, Second")
     x = page.evaluate(f"(() => {{ const u = charts['cm-combined-chart']; return u.over.getBoundingClientRect().left + u.valToPos({now - 1850}, 'x'); }})()")
     box = page.locator("#cm-combined-chart .u-over").bounding_box()
     page.mouse.click(x, box["y"] + box["height"] / 2)
     expect(row).to_have_attribute("aria-expanded", "true")
     expect(row).to_be_focused()
     detail = page.locator("#cm-outage-detail-0")
-    expect(detail.locator("tbody tr")).to_have_count(2)
-    expect(detail).to_contain_text("gateway.example")
+    expect(detail).to_have_text("Network error")
+
+    answers.append("hops")
     row.click()
-    expect(detail).to_be_hidden()
+    row.click()
+    expect(detail.locator(".cm-outage-trace-target")).to_have_text(["Probe"])
+    expect(detail.locator("tbody tr")).to_have_count(2)
+    page.clock.run_for(11000)
+    page.wait_for_load_state("networkidle")
+    expect(row).to_have_attribute("aria-expanded", "true")
+    expect(row).to_be_focused()
+    expect(detail).to_contain_text("gateway.example")
 
 
 def test_connection_monitor_expert_mode_shows_traceroutes_and_is_remembered(demo_page):

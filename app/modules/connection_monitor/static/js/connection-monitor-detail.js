@@ -2,7 +2,7 @@
  * Connection Monitor detail view: one number per target, one latency chart, the outage list.
  * Fetches all targets in parallel; zooming the chart narrows the numbers to the visible period.
  */
-/* global CMCharts, DOCSightWindowShift */
+/* global CMCharts, DOCSightWindowShift, charts */
 (function() {
     'use strict';
 
@@ -73,6 +73,8 @@
     }
 
     window.cmSetRange = function(btn, seconds) {
+        // Choosing the shown range again reloads it and keeps a zoom; another range starts whole.
+        if (seconds !== currentRange || pinnedDayView) resetView();
         pinnedDayView = null;
         currentRange = seconds;
         document.querySelectorAll('[data-cm-range]').forEach(function(b) {
@@ -217,6 +219,7 @@
     }
 
     function viewPinnedDay(dateStr, utcStart, utcEnd) {
+        resetView();
         pinnedDayView = {
             date: dateStr,
             start: utcStart,
@@ -242,6 +245,7 @@
         cmWindow = DOCSightWindowShift.create('cm', {
             hours: function() { return currentRange / 3600; },
             onChange: function() {
+                resetView();
                 // Stepping from a pinned day goes back to the range tabs.
                 if (pinnedDayView) {
                     pinnedDayView = null;
@@ -286,13 +290,19 @@
                 setExpert(on);
                 try { window.localStorage.setItem(EXPERT_STORAGE_KEY, on ? '1' : '0'); } catch (e) { /* optional */ }
             });
-            // Escape outside the download menu shows the whole range again while the monitor is open.
+            // Escape shows the whole range again while the focus is in the monitor and nothing else
+            // that closes with Escape (download menu, hint, dialog) is open.
             document.addEventListener('keydown', function(event) {
-                if (event.key !== 'Escape' || !chartView || event.target.closest('#cm-more')) return;
-                if (document.getElementById('cm-detail-view').closest('.view.active')) CMCharts.resetZoom('cm-combined-chart');
+                if (event.key !== 'Escape' || !chartView || event.defaultPrevented) return;
+                if (!document.getElementById('cm-detail-view').contains(document.activeElement)) return;
+                if (event.target.closest('#cm-more, .glossary-hint') || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+                CMCharts.resetZoom('cm-combined-chart');
             });
-            // Line colors come from the theme; a theme switch draws them again.
-            new MutationObserver(CMCharts.redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+            // Line colors come from the theme; a theme switch draws a shown chart again.
+            new MutationObserver(function() {
+                var section = document.getElementById('cm-charts-section');
+                if (lastTargetData && !section.hidden && section.closest('.view.active')) CMCharts.redraw();
+            }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
         }
 
         docsightJson('/api/connection-monitor/capability')
@@ -417,8 +427,7 @@
                 hideNoData();
                 lastTargetData = allTargetData;
                 if (!chartView) renderNumbers(allTargetData);
-                var outages = groupOutages(allOutageData);
-                renderOutages(outages);
+                var outages = renderOutages(groupOutages(allOutageData));
                 var chartRange = pinnedDayView ? 86400 : currentRange;
                 CMCharts.renderCombinedChart('cm-combined-chart', allTargetData, chartRange, outages, {
                     onView: showChartView,
@@ -462,8 +471,11 @@
             var label = item.appendChild(textEl('span', 'cm-number-label'));
             label.appendChild(textEl('span', 'cm-number-dot')).style.background = 'var(' + CMCharts.seriesToken(index) + ')';
             label.appendChild(textEl('span', 'cm-number-name', td.target.label));
-            item.appendChild(textEl('span', 'cm-number-value', formatMs(stats.avg_latency_ms)))
-                .appendChild(textEl('small', '', container.dataset.lAvg || 'ms avg'));
+            var value = item.appendChild(textEl('span', 'cm-number-value', formatMs(stats.avg_latency_ms)));
+            if (stats.avg_latency_ms != null) {
+                value.appendChild(document.createTextNode(' '));
+                value.appendChild(textEl('small', '', container.dataset.lAvg || 'ms avg'));
+            }
             item.appendChild(textEl('span', 'cm-number-facts', 'P95 ' + formatMs(stats.p95_latency_ms) + ' ms \u00b7 '))
                 .appendChild(textEl('span', 'cm-number-loss' + (pct > 0 ? ' is-loss' : ''),
                     lossLabel.replace('{value}', pct != null ? pct.toFixed(2) + ' %' : '\u2013')));
@@ -477,35 +489,50 @@
     }
 
     var viewSeq = 0;
+    var shownViewKey = null; // the zoom the numbers belong to, per data load
 
-    /* The chart reports its visible period after a zoom; the numbers follow it. */
+    /* The chart reports its visible period after a zoom; the numbers follow it. A restored zoom
+       can be reported twice for one load; it is fetched once. */
     function showChartView(view) {
+        var key = view ? view.start + ':' + view.end + ':' + loadSeq : null;
+        if (key && key === shownViewKey) return;
+        shownViewKey = key;
         var seq = ++viewSeq;
         chartView = view;
         var line = document.getElementById('cm-view-line');
-        if (line) {
-            line.textContent = '';
-            if (view) {
-                line.appendChild(document.createTextNode((line.dataset.lSelection || '{start} to {end}')
-                    .replace('{start}', formatDocsightTime(view.start, 'datetime'))
-                    .replace('{end}', formatDocsightTime(view.end, 'datetime'))));
-                var clear = document.createElement('button');
-                clear.type = 'button';
-                clear.className = 'cm-view-clear';
-                clear.textContent = line.dataset.lClear || 'Clear selection';
-                clear.addEventListener('click', function() { CMCharts.resetZoom('cm-combined-chart'); });
-                line.appendChild(clear);
-            } else {
-                var hint = document.createElement('span');
-                hint.className = 'cm-zoom-hint';
-                hint.textContent = line.dataset.lHint || '';
-                line.appendChild(hint);
-            }
+        line.textContent = '';
+        if (!view) {
+            line.appendChild(textEl('span', 'cm-zoom-hint', line.dataset.lHint || ''));
+            renderNumbers(lastTargetData);
+            return;
         }
-        if (!view) { renderNumbers(lastTargetData); return; }
+        line.appendChild(textEl('span', '', (line.dataset.lSelection || '{start} to {end}')
+            .replace('{start}', formatDocsightTime(view.start, 'datetime'))
+            .replace('{end}', formatDocsightTime(view.end, 'datetime'))));
+        var clear = line.appendChild(textEl('button', 'cm-view-clear', line.dataset.lClear || 'Show whole range'));
+        clear.type = 'button';
+        clear.addEventListener('click', function() {
+            CMCharts.resetZoom('cm-combined-chart');
+            document.getElementById('cm-combined-chart').focus(); // the button is gone; the chart keeps the focus
+        });
         docsightJson('/api/connection-monitor/stats?start=' + view.start + '&end=' + view.end)
             .then(function(stats) { if (seq === viewSeq) renderNumbers(lastTargetData, stats || {}); })
-            .catch(function() {}); // the numbers keep the whole range
+            .catch(function() {
+                // The numbers stay on the whole range and say so.
+                if (seq !== viewSeq) return;
+                renderNumbers(lastTargetData);
+                line.appendChild(textEl('span', 'cm-view-error', failureText()));
+            });
+    }
+
+    /* Back to the whole range without drawing: a new range, window or pinned day follows, or no chart is shown. */
+    function resetView() {
+        ++viewSeq;
+        chartView = null;
+        shownViewKey = null;
+        var chart = charts['cm-combined-chart'];
+        if (chart) chart._zoomRange = null;
+        document.getElementById('cm-view-line').textContent = '';
     }
 
     function setExpert(on) {
@@ -577,22 +604,38 @@
         return grouped.sort(function(a, b) { return (b.start || 0) - (a.start || 0); });
     }
 
+    var shownOutages = [];
+
+    function outageKey(g) {
+        return g.start + ':' + g.targets.map(function(t) { return t.id; }).join(',');
+    }
+
+    /* Returns the outages as listed. A refresh that brings the same outages keeps the list, so open
+       entries and the focus stay; otherwise open entries and the focused one are restored. */
     function renderOutages(grouped) {
         var list = document.getElementById('cm-outage-list');
-        if (!list) return;
+        var signature = grouped.map(function(g) { return outageKey(g) + ':' + (g.ongoing ? '' : g.end); }).join('|');
+        if (list.dataset.signature === signature) {
+            shownOutages.forEach(function(g, i) { g.end = grouped[i].end; });
+            return shownOutages;
+        }
+        var open = {};
+        var focused = null;
+        shownOutages.forEach(function(g) {
+            if (g.row.getAttribute('aria-expanded') === 'true') open[outageKey(g)] = true;
+            if (g.row === document.activeElement) focused = outageKey(g);
+        });
+        list.dataset.signature = signature;
+        shownOutages = grouped;
         list.textContent = '';
         if (grouped.length === 0) {
-            var empty = document.createElement('li');
-            empty.className = 'cm-outage-empty';
-            empty.textContent = T['docsight.connection_monitor.cm_outage_none'];
-            list.appendChild(empty);
-            return;
+            list.appendChild(textEl('li', 'cm-outage-empty', T['docsight.connection_monitor.cm_outage_none']));
+            return grouped;
         }
         grouped.forEach(function(g, index) {
             var item = document.createElement('li');
-            var row = document.createElement('button');
+            var row = textEl('button', 'cm-outage-row');
             row.type = 'button';
-            row.className = 'cm-outage-row';
             row.setAttribute('aria-expanded', 'false');
             row.setAttribute('aria-controls', 'cm-outage-detail-' + index);
             [
@@ -601,8 +644,7 @@
                     g.ongoing ? T['docsight.connection_monitor.cm_outage_ongoing'] : (g.duration ? formatDuration(g.duration) : '\u2014')],
                 ['cm-outage-targets', g.targets.map(function(t) { return t.label; }).join(', ')]
             ].forEach(function(cell) { row.appendChild(textEl('span', cell[0], cell[1])); });
-            var detail = document.createElement('div');
-            detail.className = 'cm-outage-detail';
+            var detail = textEl('div', 'cm-outage-detail');
             detail.id = 'cm-outage-detail-' + index;
             detail.hidden = true;
             row.addEventListener('click', function() { toggleOutage(g, row, detail); });
@@ -610,7 +652,10 @@
             item.appendChild(row);
             item.appendChild(detail);
             list.appendChild(item);
+            if (open[outageKey(g)]) toggleOutage(g, row, detail);
+            if (focused === outageKey(g)) row.focus({ preventScroll: true });
         });
+        return grouped;
     }
 
     /* Opens the outage the chart band belongs to and brings it into view. */
@@ -621,24 +666,37 @@
         g.row.focus({ preventScroll: true });
     }
 
-    /* An outage shows the traceroute recorded when it was detected. */
+    /* An outage shows the traceroutes recorded when it was detected, one per target that has one.
+       A failed request says so; opening the outage again loads it again. */
     function toggleOutage(g, row, detail) {
         var open = row.getAttribute('aria-expanded') !== 'true';
         row.setAttribute('aria-expanded', String(open));
         detail.hidden = !open;
         if (!open || detail.dataset.loaded) return;
-        detail.dataset.loaded = '1';
+        detail.className = 'cm-outage-detail';
+        detail.textContent = '';
         var query = '?start=' + (g.start - 60) + '&end=' + (g.end + 600) + '&limit=10';
         Promise.all(g.targets.map(function(t) {
-            return docsightJson('/api/connection-monitor/traces/' + t.id + query).catch(function() { return []; });
+            return docsightJson('/api/connection-monitor/traces/' + t.id + query).then(function(traces) {
+                return { target: t, trace: traces.find(function(trace) { return trace.trigger_reason === 'outage'; }) };
+            });
         })).then(function(results) {
-            var trace = [].concat.apply([], results).find(function(t) { return t.trigger_reason === 'outage'; });
-            if (trace) {
-                renderTraceHops(detail, trace.id);
-            } else {
-                detail.className = 'cm-outage-detail cm-muted';
+            var found = results.filter(function(r) { return r.trace; });
+            if (!found.length) {
+                detail.classList.add('cm-muted');
                 detail.textContent = document.getElementById('cm-outage-panel').dataset.lNoTrace || '';
+                return;
             }
+            return Promise.all(found.map(function(r) {
+                var block = detail.appendChild(textEl('div', 'cm-outage-trace'));
+                block.appendChild(textEl('p', 'cm-outage-trace-target', r.target.label));
+                return renderTraceHops(block, r.trace.id);
+            }));
+        }).then(function() {
+            detail.dataset.loaded = '1';
+        }).catch(function() {
+            detail.textContent = '';
+            detail.appendChild(textEl('p', 'dt-empty', failureText()));
         });
     }
 
@@ -714,13 +772,17 @@
                 glossary: 'connection_monitor'
             });
         }
+        resetView();
         if (chartsEl) chartsEl.hidden = true;
         if (outagePanel) outagePanel.hidden = true;
+        document.getElementById('cm-traceroute-panel').hidden = true;
         if (more) { more.open = false; more.hidden = true; }
         ['cm-target-numbers', 'cm-outage-list', 'cm-export-links', 'cm-raw-log-links', 'cm-resolution-indicator'].forEach(function(id) {
             var el = document.getElementById(id);
             if (el) el.textContent = '';
         });
+        shownOutages = [];
+        delete document.getElementById('cm-outage-list').dataset.signature;
         if (resolutionEl) resolutionEl.style.display = 'none';
     }
 
@@ -733,6 +795,7 @@
         if (chartsEl) chartsEl.hidden = false;
         if (outagePanel) outagePanel.hidden = false;
         if (more) more.hidden = false;
+        setExpert(document.getElementById('cm-expert-switch').getAttribute('aria-checked') === 'true');
     }
 
     // --- Traceroute ---
@@ -884,12 +947,12 @@
         detailRow.appendChild(td);
         row.parentNode.insertBefore(detailRow, row.nextSibling);
 
-        renderTraceHops(td, traceId);
+        renderTraceHops(td, traceId).catch(function() {}); // the cell already says it failed
     }
 
     /* The hops of one stored traceroute as a compact table inside `container`. */
     function renderTraceHops(container, traceId) {
-        docsightJson('/api/connection-monitor/trace/' + traceId)
+        return docsightJson('/api/connection-monitor/trace/' + traceId)
             .then(function(data) {
                 var hops = data.hops || [];
                 if (hops.length === 0) {
@@ -951,6 +1014,7 @@
             .catch(function() {
                 container.classList.add('dt-empty');
                 container.textContent = failureText();
+                throw new Error('trace request failed');
             });
     }
 

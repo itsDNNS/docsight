@@ -176,14 +176,15 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: opacity 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
 /* The hover area reaches past the text without taking layout space at the edges. */
 .cm-number:hover { background: var(--tint-hover); box-shadow: 0 0 0 8px var(--tint-hover); }
 .cm-number:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; }
-/* A hidden target fades; its numbers stay readable. */
-.cm-number[aria-pressed="false"] { opacity: 0.45; }
+/* A hidden target fades its dot and number; the name keeps its contrast. */
+.cm-number[aria-pressed="false"] .cm-number-dot,
+.cm-number[aria-pressed="false"] .cm-number-value { opacity: 0.4; }
 
 .cm-number-label {
     display: flex;
@@ -207,7 +208,6 @@
 }
 
 .cm-number-value small {
-    margin-left: 4px;
     color: var(--muted);
     font-size: 0.85rem;
     font-weight: 400;
@@ -232,7 +232,11 @@
 /* A chart drawn while the view was hidden starts at a fallback width until it is resized;
    it must not widen the page meanwhile. */
 .cm-chart-mount { min-width: 0; min-height: 240px; overflow: hidden; }
+.cm-chart-mount:focus { outline: none; }
+.cm-chart-mount:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .cm-chart-mount .uplot { width: 100% !important; }
+/* "Show whole range" below the chart is the one way back from a zoom. */
+.cm-chart-mount .chart-zoom-reset { display: none; }
 
 .cm-chart-foot {
     display: flex;
@@ -246,8 +250,10 @@
 }
 
 .cm-view-line { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; color: var(--text-secondary); }
-/* The zoom hint shows while the pointer or focus is on the chart. */
-.cm-chart:not(:hover):not(:focus-within) .cm-zoom-hint { visibility: hidden; }
+/* The zoom hint shows while the pointer or focus is on the chart, and always on touch screens. */
+@media (hover: hover) {
+    .cm-chart:not(:hover):not(:focus-within) .cm-zoom-hint { visibility: hidden; }
+}
 
 .cm-view-clear {
     min-height: 32px;
@@ -261,6 +267,9 @@
 }
 
 .cm-view-clear:hover { background: var(--tint-active); }
+.cm-view-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cm-view-error { color: var(--crit); }
+.cm-outage-trace-target { margin: var(--space-sm) 0 4px; color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; }
 
 .cm-resolution {
     display: none;
@@ -520,49 +529,6 @@
     }
 }
 
-@media (max-width: 760px) {
-
-    .cm-capability {
-        justify-content: flex-start;
-    }
-
-    .cm-pinned-bar {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .cm-chart-mount {
-        min-height: 260px;
-    }
-
-    .cm-traceroute-actions {
-        display: grid;
-        grid-template-columns: 1fr;
-        justify-content: flex-start;
-        align-items: stretch;
-        width: 100%;
-    }
-
-    .cm-traceroute-targets {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        width: 100%;
-    }
-
-    .cm-traceroute-targets .cm-chip-btn,
-    .cm-traceroute-btn {
-        width: 100%;
-        justify-content: center;
-    }
-
-}
-
-@media (max-width: 420px) {
-    .cm-traceroute-targets {
-        grid-template-columns: 1fr;
-    }
-}
-
 /* Downloads in one menu next to the range picker. */
 .cm-more { position: relative; }
 .cm-more[hidden] { display: none; }
@@ -620,18 +586,55 @@
 .cm-more-item:focus-visible { background: color-mix(in srgb, var(--info) 12%, transparent); outline: none; }
 
 @media (max-width: 760px) {
+    .cm-capability {
+        justify-content: flex-start;
+    }
+
+    .cm-pinned-bar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .cm-chart-mount {
+        min-height: 260px;
+    }
+
+    .cm-traceroute-actions {
+        display: grid;
+        grid-template-columns: 1fr;
+        justify-content: flex-start;
+        align-items: stretch;
+        width: 100%;
+    }
+
+    .cm-traceroute-targets {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+    }
+
+    .cm-traceroute-targets .cm-chip-btn,
+    .cm-traceroute-btn {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .cm-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* An odd count lets the first number take the full row. */
+    .cm-number:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+    .cm-expert-switch,
+    .cm-view-clear,
+    .cm-outage-row,
     .cm-more-item { min-height: 44px; }
+    .cm-outage-row { grid-template-columns: minmax(0, 1fr) auto 12px; row-gap: 2px; }
+    .cm-outage-targets { grid-row: 2; grid-column: 1 / -1; text-align: left; }
     .cm-more-toggle { width: 44px; height: 44px; }
     /* The button wraps to the left edge on phones; the menu opens rightwards. */
     .cm-more-menu { right: auto; left: 0; max-width: calc(100vw - 2 * var(--space-md)); }
 }
 
-@media (max-width: 760px) {
-    .cm-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    /* An odd count lets the first number take the full row. */
-    .cm-number:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
-    .cm-expert-switch,
-    .cm-outage-row { min-height: 44px; }
-    .cm-outage-row { grid-template-columns: minmax(0, 1fr) auto 12px; row-gap: 2px; }
-    .cm-outage-targets { grid-row: 2; grid-column: 1 / -1; text-align: left; }
+@media (max-width: 420px) {
+    .cm-traceroute-targets {
+        grid-template-columns: 1fr;
+    }
 }

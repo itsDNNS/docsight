@@ -47,7 +47,7 @@ def test_zoom_labels_the_time_in_view_and_a_double_click_resets_it(page, live_se
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] * 0.8, y, steps=8)
     page.mouse.up()
-    expect(page.locator("#cm-combined-chart .chart-zoom-reset")).to_be_visible()
+    expect(page.locator("#cm-view-line .cm-view-clear")).to_be_visible()
 
     zoomed = page.evaluate("""() => {
         const u = charts['cm-combined-chart'];
