@@ -28,7 +28,7 @@
     expose(navigation, 'switchSection toggleCardCollapse');
     expose(tokens, 'createApiToken copyToken');
     expose(connections, 'onIspChange testModem testMqtt testSpeedtest clearSpeedtestCache testNotifications');
-    expose(backups, 'downloadBackup backupNow openBrowseModal closeBrowseModal selectBrowsePath validateSettingsRestore restoreFromSettings');
+    expose(backups, 'downloadBackup backupNow openBrowseModal closeBrowseModal selectBrowsePath validateSettingsRestore restoreFromSettings deleteHistoryBefore');
     expose(themes, 'toggleThemeFromAppearance applyFontToggle previewTheme cancelPreview applyPreviewedTheme applyTheme refreshRegistry');
     expose(notifications, 'subscribePwaPush unsubscribePwaPush');
     expose(registry, 'refreshModuleRegistry');

@@ -1413,3 +1413,25 @@ def test_settings_restore_rejects_an_invalid_backup(settings_page):
     _open_settings_restore(settings_page, {"valid": False, "error": "Invalid backup file"}, status=400)
     expect(settings_page.locator("#settings-restore-result")).to_contain_text("Invalid backup file")
     expect(settings_page.locator("#settings-restore-meta")).to_be_hidden()
+
+
+def test_settings_deletes_history_before_a_day_only_after_asking(settings_page):
+    """Deleting history is its own action: it needs a day and a confirmation and is no unsaved setting."""
+    page = settings_page
+    posts = []
+    page.route("**/api/history/delete-before", lambda route: (posts.append(route.request.post_data_json),
+                                                              route.fulfill(json={"success": True, "deleted": 42})))
+    page.locator('button[data-section="data"]').click()
+    button = page.locator('[data-action="deleteHistoryBefore"]')
+    button.click()
+    expect(page.locator("#history-delete-date")).to_be_focused()
+    page.locator("#history-delete-date").fill("2026-10-01")
+    expect(page.locator("#save-footer")).to_have_attribute("aria-hidden", "true")
+
+    button.click()
+    page.locator("#docsight-confirm-cancel").click()
+    button.click()
+    page.locator("#docsight-confirm-ok").click()
+
+    expect(page.locator("#history-delete-result")).to_contain_text("42 entries deleted.")
+    assert posts == [{"date": "2026-10-01"}]

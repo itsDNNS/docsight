@@ -1,6 +1,6 @@
 """Data retrieval routes: trends, export, snapshots."""
 from app.runtime import core_derived_storage, current_runtime
-from app.tz import UTC_FMT, epoch_to_utc, localize_timestamps, get_tz_name, local_to_utc
+from app.tz import UTC_FMT, epoch_to_utc, localize_timestamps, get_tz_name, local_date_to_utc_range, local_to_utc, local_today, valid_date
 import logging
 import os
 import re
@@ -14,9 +14,10 @@ from app.error_counters import uncorrectable_channels
 from app.modules.journal.storage import JournalStorage
 from app.modules.speedtest.storage import SpeedtestStorage
 from app.time_ranges import parse_time_range_hours, parse_window_end
-from app.web_auth import require_auth
+from app.web_auth import _get_client_ip, require_auth
 
 log = logging.getLogger("docsis.web")
+audit_log = logging.getLogger("docsis.audit")
 
 _ISSUE_LABELS = {
     "ds_power_critical": "Downstream power out of spec",
@@ -410,6 +411,30 @@ def api_export():
         "4. Specific recommendations to improve connection quality",
     ]
     return jsonify({"text": "\n".join(line for line in lines if line is not None)})
+
+
+@data_bp.route("/api/history/delete-before", methods=["POST"])
+@require_auth(session_only=True)
+def api_delete_history_before():
+    """Delete modem history before a local day, for example the readings from before a router reset."""
+    tz_name = get_tz_name(current_runtime().config_manager)
+    data = request.get_json(silent=True)
+    day = data.get("date") if isinstance(data, dict) else None
+    try:
+        cutoff = local_date_to_utc_range(day, tz_name)[0] if isinstance(day, str) and valid_date(day) else None
+    except OverflowError:  # a day near year 1 has no UTC start in an eastern timezone
+        cutoff = None
+    if cutoff is None:
+        return jsonify({"success": False, "error": "Invalid date"}), 400
+    if day > local_today(tz_name):
+        return jsonify({"success": False, "error": "The date lies in the future"}), 400
+    try:
+        deleted = current_runtime().storage.delete_history_before(cutoff, day)
+    except RuntimeError:
+        audit_log.warning("History deletion before %s failed partway: ip=%s", day, _get_client_ip())
+        return jsonify({"success": False, "error": "Deleting the history failed. See the DOCSight log for details."}), 500
+    audit_log.info("History deleted before %s: %d rows ip=%s", day, deleted, _get_client_ip())
+    return jsonify({"success": True, "deleted": deleted})
 
 
 @data_bp.route("/api/snapshots")

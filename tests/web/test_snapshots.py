@@ -1,9 +1,12 @@
 """Tests for snapshot endpoints."""
 
+import sqlite3
+
 import pytest
 
 from app.storage import SnapshotStorage
 from app.runtime import current_runtime
+from app.tz import local_today
 from tests.conftest import error_counter_coverage
 
 class TestSnapshotsAPI:
@@ -65,3 +68,39 @@ class TestSnapshotsAPI:
         assert summary["ds_correctable_errors"] is None
         assert summary["ds_uncorrectable_errors"] == 1000
         assert summary["ds_uncorr_pct"] is None
+
+
+
+_BEFORE_AND_AFTER_BERLIN_MIDNIGHT = ["2020-01-01T22:30:00Z", "2020-01-01T23:30:00Z"]
+
+
+@pytest.mark.parametrize(("payload", "status", "kept"), [
+    ({"date": "2020-01-02"}, 200, _BEFORE_AND_AFTER_BERLIN_MIDNIGHT[1:]),
+    ({"date": "2020-01-32"}, 400, _BEFORE_AND_AFTER_BERLIN_MIDNIGHT),
+    ({"date": "2999-01-01"}, 400, _BEFORE_AND_AFTER_BERLIN_MIDNIGHT),
+    ({"date": "0001-01-01"}, 400, _BEFORE_AND_AFTER_BERLIN_MIDNIGHT),
+    ({"date": local_today("Europe/Berlin")}, 200, []),
+    (["2020-01-02"], 400, _BEFORE_AND_AFTER_BERLIN_MIDNIGHT),
+])
+def test_history_before_a_local_day_can_be_deleted(storage_client, payload, status, kept):
+    client, storage, _ = storage_client
+    current_runtime().config_manager.save({"timezone": "Europe/Berlin"})
+    with sqlite3.connect(storage.db_path) as conn:
+        conn.executemany(
+            "INSERT INTO snapshots (timestamp, summary_json, ds_channels_json, us_channels_json) VALUES (?, '{}', '[]', '[]')",
+            [(ts,) for ts in _BEFORE_AND_AFTER_BERLIN_MIDNIGHT],
+        )
+
+    response = client.post("/api/history/delete-before", json=payload)
+
+    assert response.status_code == status
+    assert sorted(storage.get_snapshot_list()) == kept
+
+
+def test_a_failed_history_deletion_is_reported(storage_client, monkeypatch):
+    client, storage, _ = storage_client
+    monkeypatch.setattr(storage, "delete_history_before", lambda *_: (_ for _ in ()).throw(RuntimeError("locked")))
+
+    response = client.post("/api/history/delete-before", json={"date": "2020-01-02"})
+
+    assert response.status_code == 500 and response.get_json()["success"] is False

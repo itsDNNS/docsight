@@ -33,6 +33,10 @@ class _Config:
 class _Storage:
     def __init__(self):
         self.max_days = None
+        self.tz_name = None
+
+    def set_timezone(self, tz_name):
+        self.tz_name = tz_name
 
 
 def test_run_web_defaults_to_public_bind(monkeypatch):
@@ -175,6 +179,7 @@ def test_config_save_handler_stops_then_restarts_when_configured(monkeypatch):
     assert cfg.load_calls == 1
     assert os.environ["TZ"] == "Europe/Berlin"
     assert storage.max_days == 30
+    assert storage.tz_name == "Europe/Berlin"  # retention protects incident days in the saved timezone
     assert lifecycle_calls == ["stop", "start"]
 
 

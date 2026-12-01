@@ -308,6 +308,31 @@ function restoreFromSettings() {
     });
 }
 
+function deleteHistoryBefore(btn) {
+    var input = document.getElementById('history-delete-date');
+    var el = document.getElementById('history-delete-result');
+    var day = input.value;
+    if (!day) { input.focus(); return; }
+    docsightConfirm({
+        title: T.history_delete_label, message: T.history_delete_confirm.replace('{date}', day),
+        confirmText: T.history_delete_button, cancelText: T.cancel, danger: true
+    }).then(function(confirmed) {
+        if (!confirmed) return;
+        btn.disabled = input.disabled = true;
+        showTestResult(el, 'loading', T.loading);
+        return fetch(docsightUrl('/api/history/delete-before'), {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({date: day})
+        }).then(function(r) { return r.json(); }).then(function(res) {
+            if (!res.success) throw new Error(res.error);
+            showTestResult(el, 'ok', T.history_delete_done.replace('{count}', res.deleted));
+        });
+    }).catch(function(err) {
+        showTestResult(el, 'fail', err.message || T.network_error);
+    }).finally(function() {
+        btn.disabled = input.disabled = false;
+    });
+}
+
 function init() {
     var checkbox = document.getElementById('backup_enabled');
     var settings = document.getElementById('backup-auto-settings');
@@ -316,5 +341,5 @@ function init() {
         settings.toggleAttribute('inert', !checkbox.checked);
     });
 }
-return {init, downloadBackup, backupNow, loadBackupList, openBrowseModal, closeBrowseModal, selectBrowsePath, validateSettingsRestore, restoreFromSettings};
+return {init, downloadBackup, backupNow, loadBackupList, openBrowseModal, closeBrowseModal, selectBrowsePath, validateSettingsRestore, restoreFromSettings, deleteHistoryBefore};
 };
