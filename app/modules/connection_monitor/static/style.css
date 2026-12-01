@@ -483,16 +483,14 @@
 
 /* Live hops: a quiet table; on phones the shared data table turns each hop into a labelled card. */
 .cm-hops { margin-bottom: var(--space-lg); }
-.cm-hops-head { margin: 0 0 var(--space-sm); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
-.cm-hops-title { color: var(--text); font-weight: 600; }
-.cm-hops-status, .cm-hops-note { color: var(--muted); font-size: 0.82rem; }
-.cm-hops-note { margin: 0; }
+.cm-hops-status, .cm-hops-note { margin: 0 0 var(--space-sm); color: var(--muted); font-size: 0.82rem; }
 .cm-hop-host span { display: block; }
 .cm-hop-loss { color: var(--crit); }
-.cm-hop-range { width: 34%; min-width: 140px; }
+.cm-hop-range { width: 30%; min-width: 150px; }
 .cm-hop-bar { position: relative; display: block; height: 12px; }
-.cm-hop-bar i { position: absolute; top: 5px; height: 2px; border-radius: 1px; background: var(--glass-border); }
-.cm-hop-bar b { position: absolute; top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--text-secondary); }
+.cm-hop-bar i { position: absolute; top: 5px; height: 2px; border-radius: 1px; background: var(--muted); }
+.cm-hop-bar b { position: absolute; top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--text); }
+.cm-hop-range-text { display: block; color: var(--muted); font-size: var(--fs-min); font-variant-numeric: tabular-nums; }
 
 .cm-fingerprint,
 .cm-hop-ip {

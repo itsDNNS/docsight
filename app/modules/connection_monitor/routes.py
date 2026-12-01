@@ -128,6 +128,7 @@ def api_update_target(target_id):
 def api_delete_target(target_id):
     storage = _get_cm_storage()
     storage.delete_target(target_id)
+    _get_hop_session().stop(target_id)
     return jsonify({"ok": True})
 
 
@@ -668,12 +669,16 @@ def api_run_traceroute(target_id):
 @bp.route("/api/connection-monitor/hops/<int:target_id>", methods=["POST"])
 @require_auth
 def api_hops(target_id):
-    """Keep the live hop measurement of this target running and return its per-hop summary."""
+    """Keep the live hop measurement of this target running and return its per-hop summary.
+
+    ?restart=1 starts an ended measurement again."""
     target = _get_cm_storage().get_target(target_id)
     if not target:
         return jsonify({"error": "Target not found"}), 404
+    if not target["host"]:
+        return jsonify({"error": "Target has no host"}), 400
     try:
-        summary = _get_hop_session().poll(target_id, target["host"])
+        summary = _get_hop_session().poll(target_id, target["host"], restart=request.args.get("restart") == "1")
     except HopsUnavailable:
         return jsonify({"error": "unavailable"}), 409
     summary["started"] = epoch_to_utc(summary["started"])

@@ -571,59 +571,94 @@ def test_connection_monitor_outage_band_opens_the_outage_with_its_traceroute(dem
 
 
 HOPS = {
-    "target_id": 1, "started": "2026-12-01T20:00:00Z", "rounds": 12, "reached_target": True,
+    "target_id": 1, "started": "2026-12-01T20:00:00Z", "rounds": 12, "failed": 0, "expired": False, "reached_target": True,
     "hops": [
         {"hop_index": 1, "addresses": [{"ip": "192.0.2.1", "host": "gateway.example"}], "sent": 12, "loss_pct": 0.0,
-         "avg_ms": 1.9, "min_ms": 1.2, "max_ms": 3.1, "last_ms": 2.0, "jitter_ms": 0.4},
+         "avg_ms": 1.9, "min_ms": 1.2, "max_ms": 3.1, "jitter_ms": 0.4},
         {"hop_index": 2, "addresses": [], "sent": 12, "loss_pct": 100.0,
-         "avg_ms": None, "min_ms": None, "max_ms": None, "last_ms": None, "jitter_ms": None},
+         "avg_ms": None, "min_ms": None, "max_ms": None, "jitter_ms": None},
         {"hop_index": 3, "addresses": [{"ip": "198.51.100.7", "host": None}, {"ip": "198.51.100.8", "host": None}],
-         "sent": 12, "loss_pct": 8.33, "avg_ms": 14.2, "min_ms": 9.8, "max_ms": 41.0, "last_ms": 12.5, "jitter_ms": 3.1},
+         "sent": 12, "loss_pct": 8.33, "avg_ms": 14.2, "min_ms": 9.8, "max_ms": 41.0, "jitter_ms": 3.1},
     ],
 }
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_connection_monitor_expert_mode_measures_every_hop_live(demo_page, width):
-    """Expert mode lists every hop of the selected target with loss, latency and range, and stops when switched off."""
-    page = demo_page
+def _route_hops(page, answer=lambda request: {"json": HOPS}):
+    """Answer the live hop requests; returns the (method, url) list of requests seen."""
     calls = []
 
-    def hops(route):
-        calls.append(route.request.method)
+    def handle(route):
+        calls.append((route.request.method, route.request.url))
         if route.request.method == "DELETE":
             route.fulfill(status=204, body="")
         else:
-            route.fulfill(json=HOPS)
+            route.fulfill(**answer(route.request))
 
-    page.route("**/api/connection-monitor/hops/*", hops)
+    page.route("**/api/connection-monitor/hops/*", handle)
+    return calls
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_connection_monitor_expert_mode_measures_every_hop_live(demo_page, width):
+    """Expert mode lists every hop of the selected target with what was measured, and no verdict."""
+    page = demo_page
+    _route_hops(page)
     _open_cm(page, width=width, expert=True)
     rows = page.locator("#cm-hops-tbody tr")
     expect(rows).to_have_count(3)
+    expect(page.locator("#cm-hops-title")).to_have_text(re.compile(r"Hops to "))
     expect(page.locator("#cm-hops-status")).to_contain_text("12")
-    expect(rows.nth(0)).to_contain_text("gateway.example")
-    expect(rows.nth(0).locator(".cm-hop-ip")).to_have_text("192.0.2.1")
-    expect(rows.nth(1).locator("td").nth(1)).to_have_text("*")
+    expect(rows.nth(0).locator(".cm-hop-host")).to_have_text("gateway.example 192.0.2.1")
+    # A hop that never answers is shown as such, not as a red loss.
+    expect(rows.nth(1).locator("td").nth(3)).to_have_text("No answer")
+    expect(rows.nth(1).locator(".cm-hop-loss")).to_have_count(0)
+    expect(rows.nth(1).locator(".cm-hop-range")).to_have_text("\u2013")
     expect(rows.nth(2)).to_contain_text("198.51.100.8")
-    # Loss is colored by its own size only; no verdict about where it comes from.
     expect(rows.nth(2).locator(".cm-hop-loss")).to_have_text("8.33 %")
-    expect(rows.nth(0).locator(".cm-hop-loss")).to_have_count(0)
-    expect(rows.nth(2).locator(".cm-hop-bar")).to_have_attribute("aria-label", "9.8 \u2013 41.0 ms")
+    expect(rows.nth(2).locator(".cm-hop-range-text")).to_have_text("9.8\u201341.0")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
-    page.locator("#cm-expert-switch").click()
-    page.wait_for_function("() => document.getElementById('cm-traceroute-panel').hidden")
-    page.wait_for_timeout(300)
-    assert calls[0] == "POST" and calls[-1] == "DELETE"
 
 
-def test_connection_monitor_expert_mode_explains_missing_hop_measurement(demo_page):
-    """Without the traceroute helper the expert mode says why there is no hop table."""
+def _hop_request(method):
+    return lambda request: "/api/connection-monitor/hops/" in request.url and request.method == method
+
+
+def test_connection_monitor_hop_measurement_follows_target_view_and_switch(demo_page):
+    """Another target takes over without a stop request; leaving the view or the switch stops the measurement."""
     page = demo_page
-    page.route("**/api/connection-monitor/hops/*", lambda route: route.fulfill(status=409, json={"error": "unavailable"}))
+    calls = _route_hops(page)
     _open_cm(page, expert=True)
-    expect(page.locator("#cm-hops-note")).to_be_visible()
-    expect(page.locator("#cm-hops-note")).to_contain_text("NET_RAW")
-    expect(page.locator("#cm-hops-table")).to_be_hidden()
+    expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    with page.expect_request(_hop_request("POST")) as switched:
+        page.locator("#cm-traceroute-target-select button").nth(1).click()
+    assert switched.value.url.endswith("/hops/2")
+    assert [m for m, _ in calls].count("DELETE") == 0
+    with page.expect_request(_hop_request("DELETE")):
+        page.evaluate("switchView('dashboard')")
+    with page.expect_request(_hop_request("POST")):
+        page.evaluate("switchView('connection-monitor')")
+    with page.expect_request(_hop_request("DELETE")):
+        page.locator("#cm-expert-switch").click()
+
+
+@pytest.mark.parametrize("answer,shown", [
+    (lambda request: {"status": 409, "json": {"error": "unavailable"}}, "#cm-hops-note"),
+    (lambda request: {"json": {**HOPS, "expired": True}}, "#cm-hops-ended"),
+])
+def test_connection_monitor_hop_measurement_stops_asking_when_it_cannot_go_on(demo_page, answer, shown):
+    """Without the helper, or after the measurement ended, the page says so and stops asking."""
+    page = demo_page
+    page.clock.install()
+    calls = _route_hops(page, answer)
+    _open_cm(page, expert=True)
+    expect(page.locator(shown)).to_be_visible()
+    asked = len(calls)
+    page.clock.run_for(20000)
+    assert len(calls) == asked
+    if shown == "#cm-hops-ended":
+        with page.expect_request(_hop_request("POST")) as restarted:
+            page.locator("#cm-hops-continue").click()
+        assert restarted.value.url.endswith("?restart=1")
 
 
 def test_connection_monitor_expert_mode_shows_traceroutes_and_is_remembered(demo_page):

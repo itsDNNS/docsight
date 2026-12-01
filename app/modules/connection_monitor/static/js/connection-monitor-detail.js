@@ -287,6 +287,9 @@
             try { stored = window.localStorage.getItem(EXPERT_STORAGE_KEY) === '1'; } catch (e) { /* optional */ }
             setExpert(stored);
             window.addEventListener('pagehide', stopHops);
+            document.addEventListener('visibilitychange', function() { syncHops(); });
+            new MutationObserver(function() { syncHops(); }).observe(document.getElementById('cm-detail-view').closest('.view'), {attributes: true, attributeFilter: ['class']});
+            document.getElementById('cm-hops-continue').addEventListener('click', function() { syncHops(true); });
             expert.addEventListener('click', function() {
                 var on = expert.getAttribute('aria-checked') !== 'true';
                 setExpert(on);
@@ -796,6 +799,7 @@
         if (chartsEl) chartsEl.hidden = true;
         if (outagePanel) outagePanel.hidden = true;
         document.getElementById('cm-traceroute-panel').hidden = true;
+        stopHops();
         if (more) { more.open = false; more.hidden = true; }
         ['cm-target-numbers', 'cm-outage-list', 'cm-export-links', 'cm-raw-log-links', 'cm-resolution-indicator'].forEach(function(id) {
             var el = document.getElementById(id);
@@ -850,89 +854,100 @@
         syncHops();
     }
 
-    /* Expert mode measures every hop to the selected target live. The server keeps measuring
-       while this page asks every few seconds; switching off, away or to another target stops it. */
+    /* Expert mode measures every hop to the selected target live. The server keeps measuring while
+       this page asks every few seconds; turning expert mode off, leaving the view or hiding the tab
+       stops it. After 15 minutes a measurement ends and goes on only when asked to. */
     var HOPS_POLL_MS = 5000;
     var hopTimer = null;
-    var hopsTarget = null; // the target the server measures for this page
+    var hopsTarget = null; // the target the server measures for this page, null while nothing runs
     var hopSeq = 0;
 
     function stopHops() {
+        ++hopSeq; // a request still on its way may neither draw nor plan the next one
+        clearTimeout(hopTimer);
         if (hopsTarget) fetch(docsightUrl('/api/connection-monitor/hops/' + hopsTarget), {method: 'DELETE', keepalive: true}).catch(function() {});
         hopsTarget = null;
     }
 
-    function syncHops() {
-        clearTimeout(hopTimer);
+    function syncHops(restart) {
         var panel = document.getElementById('cm-traceroute-panel');
-        var id = trSelectedTargetId;
-        if (!id || !panel || panel.hidden || !panel.closest('.view.active')) {
+        if (!trSelectedTargetId || !panel || panel.hidden || !panel.closest('.view.active') || document.hidden) {
             stopHops();
-            // Poll slowly while hidden, so coming back to the view picks the measurement up again.
-            if (panel && !panel.hidden) hopTimer = setTimeout(syncHops, HOPS_POLL_MS);
             return;
         }
-        if (hopsTarget && hopsTarget !== id) stopHops();
-        hopsTarget = id;
+        clearTimeout(hopTimer);
+        // A new target takes over on the server; no stop request for the previous one.
+        hopsTarget = trSelectedTargetId;
         var seq = ++hopSeq;
         // The body is always read, so a refusal does not keep the request open.
-        fetch(docsightUrl('/api/connection-monitor/hops/' + id), {method: 'POST'})
+        fetch(docsightUrl('/api/connection-monitor/hops/' + hopsTarget + (restart === true ? '?restart=1' : '')), {method: 'POST'})
             .then(function(r) { return r.json().then(function(data) { return r.ok ? data : Promise.reject(r.status); }); })
-            .then(function(data) { if (seq === hopSeq) renderHops(data); })
-            .catch(function(status) { if (seq === hopSeq) renderHops(null, status); })
-            .then(function() { if (seq === hopSeq) hopTimer = setTimeout(syncHops, HOPS_POLL_MS); });
+            .then(function(data) { return data; }, function(status) { return {failure: status}; })
+            .then(function(data) {
+                if (seq !== hopSeq) return;
+                renderHops(data);
+                // Nothing measures any more once the measurement ended or cannot run here.
+                if (data.expired || data.failure === 409) hopsTarget = null;
+                else hopTimer = setTimeout(syncHops, HOPS_POLL_MS);
+            });
     }
 
-    /* data null: the request failed; status 409 means this installation cannot trace hops. */
-    function renderHops(data, status) {
+    function renderHops(data) {
         var box = document.getElementById('cm-hops');
         var table = document.getElementById('cm-hops-table');
         var tbody = document.getElementById('cm-hops-tbody');
-        var note = document.getElementById('cm-hops-note');
         var target = targets.find(function(t) { return t.id === trSelectedTargetId; });
-        document.getElementById('cm-hops-title').textContent = (box.dataset.lTitle || 'Hops to {target}').replace('{target}', target ? target.label : '');
-        var unavailable = !data && status === 409;
-        note.hidden = !unavailable;
-        document.getElementById('cm-hops-status').textContent = !data ? (unavailable ? '' : failureText())
-            : (box.dataset.lStatus || 'Live since {time} \u00b7 {rounds} rounds')
-                .replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds);
-        table.hidden = !data || !data.hops.length;
-        if (!data) return;
+        var ok = !data.failure;
+        document.getElementById('cm-hops-title').textContent = box.dataset.lTitle.replace('{target}', target ? target.label : '');
+        document.getElementById('cm-hops-note').hidden = data.failure !== 409;
+        document.getElementById('cm-hops-ended').hidden = !data.expired;
+        var status = [];
+        if (ok) {
+            status.push(box.dataset.lStatus.replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds));
+            if (data.failed) status.push(box.dataset.lFailed.replace('{count}', data.failed));
+            if (data.rounds && !data.reached_target) status.push(box.dataset.lUnreached);
+        } else if (data.failure !== 409) {
+            status.push(failureText());
+        }
+        document.getElementById('cm-hops-status').textContent = status.join(' \u00b7 ');
+        table.hidden = !ok || !data.hops.length;
+        if (!ok) return;
         // Positions on a logarithmic scale from the decade below the fastest to the slowest answer.
         var fastest = data.hops.reduce(function(m, h) { return h.min_ms > 0 ? Math.min(m, h.min_ms) : m; }, Infinity);
-        var low = Math.pow(10, Math.floor(Math.log10(Math.min(Math.max(fastest, 0.1), 1000))));
+        var low = Math.pow(10, Math.floor(Math.log10(isFinite(fastest) ? Math.max(fastest, 0.1) : 1)));
         var peak = data.hops.reduce(function(m, h) { return Math.max(m, h.max_ms || 0); }, low * 10);
         var pos = function(ms) { return (Math.log(Math.max(ms, low) / low) / Math.log(peak / low) * 100) + '%'; };
         tbody.textContent = '';
         data.hops.forEach(function(h) {
+            var silent = h.avg_ms == null;
             var tr = document.createElement('tr');
             tr.appendChild(textEl('td', 'dt-num', String(h.hop_index)));
-            var host = document.createElement('td');
-            host.className = 'cm-hop-host';
-            if (!h.addresses.length) host.textContent = '*';
+            var host = textEl('td', 'cm-hop-host');
+            if (silent) {
+                host.appendChild(textEl('span', 'cm-muted', '*')).setAttribute('aria-hidden', 'true');
+                host.appendChild(textEl('span', 'sr-only', box.dataset.lNoAnswer));
+            }
             h.addresses.forEach(function(a) {
                 host.appendChild(textEl('span', 'cm-hop-name', a.host || a.ip));
-                if (a.host) host.appendChild(textEl('span', 'cm-hop-ip', a.ip));
+                if (a.host) host.append(' ', textEl('span', 'cm-hop-ip', a.ip));
+                host.append(' ');
             });
             tr.appendChild(host);
-            tr.appendChild(textEl('td', 'dt-num' + (h.loss_pct > 0 ? ' cm-hop-loss' : ''), h.loss_pct.toFixed(2) + ' %'));
+            tr.appendChild(textEl('td', 'dt-num', String(h.sent)));
+            // A hop that never answers is shown as such, not as a loss: many routers do not answer probes.
+            tr.appendChild(silent ? textEl('td', 'dt-num cm-muted', box.dataset.lNoAnswer)
+                : textEl('td', 'dt-num' + (h.loss_pct > 0 ? ' cm-hop-loss' : ''), h.loss_pct.toFixed(2) + ' %'));
             tr.appendChild(textEl('td', 'dt-num', formatMs(h.avg_ms)));
             tr.appendChild(textEl('td', 'dt-num', formatMs(h.jitter_ms)));
-            var range = document.createElement('td');
-            range.className = 'cm-hop-range';
-            if (h.min_ms != null) {
-                var bar = document.createElement('span');
-                bar.className = 'cm-hop-bar';
-                bar.setAttribute('role', 'img');
-                bar.setAttribute('aria-label', formatMs(h.min_ms) + ' \u2013 ' + formatMs(h.max_ms) + ' ms');
-                var span = document.createElement('i');
+            var range = textEl('td', 'cm-hop-range', silent ? '\u2013' : null);
+            if (!silent) {
+                var bar = textEl('span', 'cm-hop-bar');
+                bar.setAttribute('aria-hidden', 'true');
+                var span = bar.appendChild(document.createElement('i'));
                 span.style.left = pos(h.min_ms);
                 span.style.width = 'calc(' + pos(h.max_ms) + ' - ' + pos(h.min_ms) + ')';
-                var dot = document.createElement('b');
-                dot.style.left = pos(h.avg_ms);
-                bar.appendChild(span);
-                bar.appendChild(dot);
-                range.appendChild(bar);
+                bar.appendChild(document.createElement('b')).style.left = pos(h.avg_ms);
+                range.append(bar, textEl('span', 'cm-hop-range-text', formatMs(h.min_ms) + '\u2013' + formatMs(h.max_ms)));
             }
             tr.appendChild(range);
             tbody.appendChild(tr);
