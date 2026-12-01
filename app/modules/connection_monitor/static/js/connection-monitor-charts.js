@@ -191,7 +191,8 @@ var CMCharts = (function() {
                 yAfterBuildTicks: function(axis) {
                     LOG_TICKS.concat(yRange).forEach(function(v) { if (v >= yRange[0] && v <= yRange[1] && !axis.ticks.some(function(t) { return t.value === v; })) axis.ticks.push({ value: v }); });
                 },
-                yTickCallback: function(v) { return v + ' ms'; },
+                // uPlot leaves out ticks that would crowd a short axis; those come as null.
+                yTickCallback: function(v) { return v == null ? '' : v + ' ms'; },
                 zoomable: true,
                 minHeight: 240,
                 maxHeight: 380,

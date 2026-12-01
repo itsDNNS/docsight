@@ -515,6 +515,7 @@ def test_connection_monitor_numbers_follow_the_zoomed_period(demo_page):
     page.wait_for_function("() => charts['cm-combined-chart'] !== window.__chartBefore")
     expect(value).to_have_text("48.0 ms avg")
     assert page.evaluate("!!charts['cm-combined-chart']._zoomRange")
+    page.evaluate("document.activeElement.blur()")  # Escape also works with the focus nowhere
     page.keyboard.press("Escape")
     expect(value).to_have_text("12.0 ms avg")
     expect(line.locator(".cm-zoom-hint")).to_have_text("Drag across the chart to look at a period more closely.")

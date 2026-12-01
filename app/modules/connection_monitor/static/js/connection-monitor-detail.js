@@ -201,6 +201,7 @@
                 docsightJson('/api/connection-monitor/pinned-days/' + day.date, { method: 'DELETE' })
                     .then(function() {
                         if (removedActiveDay) {
+                            resetView();
                             pinnedDayView = null;
                             syncSegments('cm-range-tabs', function(b) { return Number(b.dataset.cmRange) === currentRange; });
                             updatePinButton();
@@ -290,12 +291,15 @@
                 setExpert(on);
                 try { window.localStorage.setItem(EXPERT_STORAGE_KEY, on ? '1' : '0'); } catch (e) { /* optional */ }
             });
-            // Escape shows the whole range again while the focus is in the monitor and nothing else
-            // that closes with Escape (download menu, hint, dialog) is open.
+            // Escape shows the whole range again while the monitor is shown, the focus is in it (or
+            // nowhere), and nothing else that closes with Escape is open: the download menu, a hint
+            // or a dialog (all DOCSight dialogs and the command palette are <dialog> elements).
             document.addEventListener('keydown', function(event) {
                 if (event.key !== 'Escape' || !chartView || event.defaultPrevented) return;
-                if (!document.getElementById('cm-detail-view').contains(document.activeElement)) return;
-                if (event.target.closest('#cm-more, .glossary-hint') || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+                var view = document.getElementById('cm-detail-view');
+                var focus = document.activeElement;
+                if (!view.closest('.view.active') || (focus && focus !== document.body && !view.contains(focus))) return;
+                if (event.target.closest('#cm-more, .glossary-hint') || document.querySelector('dialog[open]')) return;
                 CMCharts.resetZoom('cm-combined-chart');
             });
             // Line colors come from the theme; a theme switch draws a shown chart again.
@@ -498,14 +502,18 @@
         if (key && key === shownViewKey) return;
         shownViewKey = key;
         var seq = ++viewSeq;
+        var wasZoomed = !!chartView;
         chartView = view;
         var line = document.getElementById('cm-view-line');
-        line.textContent = '';
         if (!view) {
+            // Already on the whole range: the numbers of this load are shown.
+            if (!wasZoomed && line.firstChild) return;
+            line.textContent = '';
             line.appendChild(textEl('span', 'cm-zoom-hint', line.dataset.lHint || ''));
-            renderNumbers(lastTargetData);
+            if (wasZoomed) renderNumbers(lastTargetData);
             return;
         }
+        line.textContent = '';
         line.appendChild(textEl('span', '', (line.dataset.lSelection || '{start} to {end}')
             .replace('{start}', formatDocsightTime(view.start, 'datetime'))
             .replace('{end}', formatDocsightTime(view.end, 'datetime'))));
@@ -520,6 +528,7 @@
             .catch(function() {
                 // The numbers stay on the whole range and say so.
                 if (seq !== viewSeq) return;
+                shownViewKey = null; // the same zoom can be tried again
                 renderNumbers(lastTargetData);
                 line.appendChild(textEl('span', 'cm-view-error', failureText()));
             });
@@ -606,15 +615,18 @@
 
     var shownOutages = [];
 
+    // An outage is known by its start, so one that another target joins stays open and focused.
     function outageKey(g) {
-        return g.start + ':' + g.targets.map(function(t) { return t.id; }).join(',');
+        return String(g.start);
     }
 
     /* Returns the outages as listed. A refresh that brings the same outages keeps the list, so open
        entries and the focus stay; otherwise open entries and the focused one are restored. */
     function renderOutages(grouped) {
         var list = document.getElementById('cm-outage-list');
-        var signature = grouped.map(function(g) { return outageKey(g) + ':' + (g.ongoing ? '' : g.end); }).join('|');
+        var signature = grouped.map(function(g) {
+            return outageKey(g) + ':' + g.targets.map(function(t) { return t.id; }) + ':' + (g.ongoing ? '' : g.end);
+        }).join('|');
         if (list.dataset.signature === signature) {
             shownOutages.forEach(function(g, i) { g.end = grouped[i].end; });
             return shownOutages;
@@ -673,6 +685,9 @@
         row.setAttribute('aria-expanded', String(open));
         detail.hidden = !open;
         if (!open || detail.dataset.loaded) return;
+        // Opening again while a load runs starts a new one; only the latest may write.
+        var seq = detail.dataset.seq = String(Number(detail.dataset.seq || 0) + 1);
+        var current = function() { return detail.dataset.seq === seq; };
         detail.className = 'cm-outage-detail';
         detail.textContent = '';
         var query = '?start=' + (g.start - 60) + '&end=' + (g.end + 600) + '&limit=10';
@@ -681,6 +696,7 @@
                 return { target: t, trace: traces.find(function(trace) { return trace.trigger_reason === 'outage'; }) };
             });
         })).then(function(results) {
+            if (!current()) return;
             var found = results.filter(function(r) { return r.trace; });
             if (!found.length) {
                 detail.classList.add('cm-muted');
@@ -693,8 +709,9 @@
                 return renderTraceHops(block, r.trace.id);
             }));
         }).then(function() {
-            detail.dataset.loaded = '1';
+            if (current()) detail.dataset.loaded = '1';
         }).catch(function() {
+            if (!current()) return;
             detail.textContent = '';
             detail.appendChild(textEl('p', 'dt-empty', failureText()));
         });
@@ -773,6 +790,7 @@
             });
         }
         resetView();
+        lastTargetData = null;
         if (chartsEl) chartsEl.hidden = true;
         if (outagePanel) outagePanel.hidden = true;
         document.getElementById('cm-traceroute-panel').hidden = true;

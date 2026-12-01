@@ -81,6 +81,7 @@ test('one thin line per target on a logarithmic axis, colored from the theme', (
     opts.yAfterBuildTicks({ticks});
     assert.deepEqual(ticks.map(t => t.value), [1, 10, 20]);
     assert.equal(opts.yTickCallback(10), '10 ms');
+    assert.equal(opts.yTickCallback(null), '', 'a tick left out on a short axis stays blank');
     assert.deepEqual(Array.from(opts.times), [1000, 1005]);
     assert.equal(view.api.seriesToken(7), '--info');
 });
