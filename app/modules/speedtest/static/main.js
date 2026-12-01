@@ -54,6 +54,7 @@ function loadSpeedtestHistory() {
     _speedtestRawData = [];
     _speedtestAllData = [];
     _signalCache = {};
+    _enrichedCache = {};
     _speedtestVisible = 50;
     fetch(docsightUrl('/api/speedtest?count=2000'))
         .then(function(r) { return r.json(); })
@@ -234,177 +235,156 @@ function renderSpeedtestRows() {
     if (typeof lucide !== 'undefined') lucide.createIcons();
 }
 
-/* One label and value of a detail row; the value is a link, a health badge or plain text. */
-function _speedtestDetailItem(item) {
-    var div = document.createElement('div');
-    div.className = 'st-sig-item';
-    var lbl = document.createElement('span');
-    lbl.className = 'st-sig-label';
-    lbl.textContent = item.label;
-    div.appendChild(lbl);
-    var val = document.createElement(item.href ? 'a' : 'span');
-    if (item.href) {
-        val.href = item.href;
-        val.target = '_blank';
-        val.rel = 'noopener';
-        val.className = 'st-sig-value st-ookla-link';
-    } else {
-        val.className = item.badge ? 'st-health-badge ' + item.badge : 'st-sig-value';
-    }
-    val.textContent = item.value;
-    div.appendChild(val);
+var _SPEEDTEST_HEALTH_BADGE = {good: 'badge-good', tolerated: 'badge-tolerated', marginal: 'badge-warn', warning: 'badge-warn', critical: 'badge-crit'};
+var _SPEEDTEST_NBSP = ' ';
+
+function _stEl(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+}
+
+/* One label and value in the folded details. */
+function _speedtestDetailItem(label, value) {
+    var div = _stEl('div', 'st-sig-item');
+    div.appendChild(_stEl('span', 'st-sig-label', label));
+    div.appendChild(_stEl('span', 'st-sig-value', value));
     return div;
 }
 
-function _renderSignalDetail(data, container) {
-    container.textContent = '';
-    if (!data.found) {
-        var noDataSpan = document.createElement('span');
-        noDataSpan.className = 'st-sig-no-data';
-        noDataSpan.textContent = data.message || T.signal_no_snapshot;
-        container.appendChild(noDataSpan);
-        return;
+function _speedtestKpi(label, value, detail, tone) {
+    var item = _stEl('div', 'snapshot-kpi' + (tone ? ' is-' + tone : ''));
+    item.appendChild(_stEl('span', 'snapshot-kpi-label', label));
+    item.appendChild(_stEl('strong', 'snapshot-kpi-value', value));
+    if (detail) item.appendChild(_stEl('span', 'snapshot-kpi-detail', detail));
+    return item;
+}
+
+function _ms(value) { return value + _SPEEDTEST_NBSP + 'ms'; }
+
+/* Download and upload side by side, without breaking inside one. */
+function _speedtestPair(dl, ul) {
+    return [dl == null ? null : '↓' + _SPEEDTEST_NBSP + dl, ul == null ? null : '↑' + _SPEEDTEST_NBSP + ul]
+        .filter(Boolean).join(' · ') || null;
+}
+
+/* The worst finding of the analyzer for a value: critical is bad, tolerated stays neutral, the rest warns. */
+function _speedtestTone(issues, prefix) {
+    var hits = issues.filter(function(issue) { return issue.indexOf(prefix) === 0; });
+    if (hits.some(function(issue) { return /critical/.test(issue); })) return 'bad';
+    return hits.some(function(issue) { return !/tolerated/.test(issue); }) ? 'warn' : '';
+}
+
+/* How much the latency rises under load over the idle ping; Waveform grades above 60 ms C and above 200 ms D. */
+function _speedtestLoadLatency(data) {
+    if (data.ping_ms == null || (data.dl_latency_iqm == null && data.ul_latency_iqm == null)) return null;
+    var rise = function(iqm) { return iqm == null ? null : Math.max(0, Math.round(iqm - data.ping_ms)); };
+    var dl = rise(data.dl_latency_iqm), ul = rise(data.ul_latency_iqm);
+    var worst = Math.max(dl || 0, ul || 0);
+    return {
+        value: _speedtestPair(dl == null ? null : '+' + _ms(dl), ul == null ? null : '+' + _ms(ul)),
+        detail: T.speedtest_detail_idle_ping + ' ' + _ms(data.ping_ms),
+        tone: worst > 200 ? 'bad' : worst > 60 ? 'warn' : '',
+    };
+}
+
+function _speedtestBytes(bytes) {
+    if (bytes == null) return null;
+    var size = bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + ' GB' : bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : (bytes / 1024).toFixed(0) + ' KB';
+    return size.replace(' ', _SPEEDTEST_NBSP);
+}
+
+/* The line at the time of the test as one sentence: verdict, reasons by severity, key values. */
+function _speedtestLine(signal) {
+    var line = _stEl('div', 'st-detail-line');
+    var label = _stEl('span', 'st-sig-label', T.speedtest_detail_line);
+    line.appendChild(label);
+    if (!signal.found) {
+        line.appendChild(_stEl('span', 'st-detail-why', signal.message || T.signal_no_snapshot));
+        return line;
     }
-    var healthClass = 'health-' + (data.health || 'unknown');
+    if (signal.snapshot_timestamp) label.title = T.signal_snapshot_time + ' ' + formatDocsightTime(signal.snapshot_timestamp, 'datetime');
+    var health = signal.health === 'warning' ? 'marginal' : signal.health;
     var healthLabels = {good: T.health_good, tolerated: T.health_tolerated, marginal: T.health_marginal, critical: T.health_critical};
-    var healthLabel = healthLabels[data.health] || data.health;
-    var errorParts = [];
-    if (data.ds_correctable_errors != null) {
-        errorParts.push(Number(data.ds_correctable_errors).toLocaleString() + ' ' + T.signal_corr);
-    }
-    if (data.ds_uncorrectable_errors != null) {
-        errorParts.push(Number(data.ds_uncorrectable_errors).toLocaleString() + ' ' + T.signal_uncorr);
-    }
-    var items = [
-        {label: T.signal_health, value: healthLabel, badge: healthClass},
-        {label: T.signal_ds_power, value: data.ds_power_avg == null ? null : data.ds_power_min + ' / ' + data.ds_power_avg + ' / ' + data.ds_power_max + ' dBmV'},
-        {label: T.signal_ds_snr, value: data.ds_snr_avg == null ? null : data.ds_snr_min + ' / ' + data.ds_snr_avg + ' dB'},
-        {label: T.signal_us_power, value: data.us_power_avg == null ? null : data.us_power_min + ' / ' + data.us_power_avg + ' / ' + data.us_power_max + ' dBmV'},
-        {label: T.signal_errors, value: errorParts.length ? errorParts.join(' / ') : null},
-        {label: T.signal_ds_channels + ' / ' + T.signal_us_channels, value: (data.ds_total || 0) + ' / ' + (data.us_total || 0)}
+    line.appendChild(_stEl('span', 'badge ' + (_SPEEDTEST_HEALTH_BADGE[health] || ''), healthLabels[health] || health));
+    var rank = function(issue) { return /critical/.test(issue) ? 0 : /tolerated/.test(issue) ? 2 : 1; };
+    var issues = (signal.health_issues || []).slice().sort(function(a, b) { return rank(a) - rank(b); });
+    var why = issues.map(function(issue) { return T['issue_' + issue]; }).filter(Boolean).join(' · ');
+    if (why) line.appendChild(_stEl('span', 'st-detail-why', why));
+    var lang = document.documentElement.lang || undefined;
+    var values = [
+        ['ds_power', signal.ds_power_avg == null ? null : 'DS ' + signal.ds_power_avg + _SPEEDTEST_NBSP + 'dBmV'],
+        ['snr', signal.ds_snr_avg == null ? null : 'SNR ' + signal.ds_snr_avg + _SPEEDTEST_NBSP + 'dB'],
+        ['us_power', signal.us_power_avg == null ? null : 'US ' + signal.us_power_avg + _SPEEDTEST_NBSP + 'dBmV'],
+        // A counter since the modem started: only the analyzer's finding colours it, never its size.
+        ['uncorr_errors', signal.ds_uncorrectable_errors == null ? null : Number(signal.ds_uncorrectable_errors).toLocaleString(lang) + _SPEEDTEST_NBSP + T.signal_uncorr],
     ];
-    items.forEach(function(item) {
-        if (item.value != null) container.appendChild(_speedtestDetailItem(item));
+    var figures = _stEl('span', 'st-detail-figures');
+    values.forEach(function(entry) {
+        if (entry[1] == null) return;
+        var tone = _speedtestTone(issues, entry[0]);
+        figures.appendChild(_stEl('span', tone ? 'val-' + tone : '', entry[1]));
     });
-    if (data.us_channels && data.us_channels.length > 0) {
-        var modsDiv = document.createElement('div');
-        modsDiv.className = 'st-us-mods';
-        var modsLabel = document.createElement('span');
-        modsLabel.className = 'st-sig-label';
-        modsLabel.textContent = T.signal_us_modulation + ': ';
-        modsDiv.appendChild(modsLabel);
-        for (var c = 0; c < data.us_channels.length; c++) {
-            var ch = data.us_channels[c];
-            var chSpan = document.createElement('span');
-            chSpan.textContent = 'Ch' + (ch.channel_id || c) + ': ' + (ch.modulation || '?');
-            modsDiv.appendChild(chSpan);
-        }
-        container.appendChild(modsDiv);
-    }
-    var snapDiv = document.createElement('div');
-    snapDiv.className = 'st-sig-item';
-    var snapLabel = document.createElement('span');
-    snapLabel.className = 'st-sig-label';
-    snapLabel.textContent = T.signal_snapshot_time;
-    snapDiv.appendChild(snapLabel);
-    var snapVal = document.createElement('span');
-    snapVal.className = 'st-sig-value';
-    snapVal.style.fontSize = 'max(var(--fs-min), 0.85em)';
-    snapVal.style.color = 'var(--muted)';
-    snapVal.textContent = data.snapshot_timestamp || '';
-    snapDiv.appendChild(snapVal);
-    container.appendChild(snapDiv);
+    if (figures.children.length) line.appendChild(figures);
+    return line;
 }
 
-function _hasEnrichedData(data) {
-    var keys = ['isp', 'server_host', 'server_location', 'server_country', 'server_ip',
-        'ping_low', 'ping_high', 'dl_latency_iqm', 'dl_latency_jitter',
-        'ul_latency_iqm', 'ul_latency_jitter', 'dl_bytes', 'ul_bytes',
-        'dl_elapsed_ms', 'ul_elapsed_ms', 'external_ip', 'is_vpn', 'result_url'];
-    for (var i = 0; i < keys.length; i++) { if (data[keys[i]] != null) return true; }
-    return false;
+/* What the test measured beyond the table row first, the line at that time next, everything else folded away. */
+function _renderSpeedtestDetail(signal, data, card) {
+    card.textContent = '';
+    var kpis = _stEl('div', 'snapshot-kpis st-detail-kpis');
+    var load = _speedtestLoadLatency(data);
+    if (load) kpis.appendChild(_speedtestKpi(T.speedtest_detail_load_latency, load.value, load.detail, load.tone));
+    if (data.ping_low != null && data.ping_high != null) {
+        var jitter = _speedtestPair(data.dl_latency_jitter, data.ul_latency_jitter);
+        kpis.appendChild(_speedtestKpi(T.speedtest_detail_ping_range, _ms(data.ping_low + '–' + data.ping_high),
+            jitter ? T.speedtest_detail_load_jitter + ' ' + jitter + _SPEEDTEST_NBSP + 'ms' : ''));
+    }
+    var server = [data.server_location, data.server_country, data.server_host].filter(Boolean);
+    if (server.length) kpis.appendChild(_speedtestKpi(T.speedtest_detail_server, server[0], server.slice(1).join(' \u00B7 ')));
+    if (kpis.children.length) card.appendChild(kpis);
+    card.appendChild(_speedtestLine(signal));
+
+    // An amount of data, not a speed: bytes the test moved and how long it took.
+    var amount = function(bytes, ms) { return bytes == null ? null : _speedtestBytes(bytes) + (ms != null ? ' / ' + (ms / 1000).toFixed(1) + _SPEEDTEST_NBSP + 's' : ''); };
+    var modulations = (signal.us_channels || []).map(function(ch, c) {
+        return 'Ch' + (ch.channel_id != null ? ch.channel_id : c) + ' ' + (ch.modulation || '?');
+    }).join(', ');
+    var rows = [
+        [T.speedtest_detail_isp, data.isp],
+        [T.speedtest_detail_external_ip, data.external_ip],
+        [T.speedtest_detail_server_ip, data.server_ip],
+        [T.speedtest_detail_dl_latency, data.dl_latency_iqm == null ? null : data.dl_latency_iqm + ' / ' + (data.dl_latency_jitter != null ? data.dl_latency_jitter : '---') + ' ms'],
+        [T.speedtest_detail_ul_latency, data.ul_latency_iqm == null ? null : data.ul_latency_iqm + ' / ' + (data.ul_latency_jitter != null ? data.ul_latency_jitter : '---') + ' ms'],
+        [T.speedtest_detail_data, _speedtestPair(amount(data.dl_bytes, data.dl_elapsed_ms), amount(data.ul_bytes, data.ul_elapsed_ms))],
+        [T.signal_ds_channels + ' / ' + T.signal_us_channels, signal.found ? (signal.ds_total || 0) + ' / ' + (signal.us_total || 0) : null],
+        [T.signal_us_modulation, modulations || null],
+    ].filter(function(row) { return row[1] != null; });
+    var foot = _stEl('div', 'st-detail-foot');
+    if (rows.length) {
+        var more = _stEl('details', 'st-detail-more');
+        more.appendChild(_stEl('summary', '', [T.speedtest_detail_more].concat([data.isp].filter(Boolean)).join(' · ')));
+        var grid = _stEl('div', 'st-detail-grid');
+        rows.forEach(function(row) { grid.appendChild(_speedtestDetailItem(row[0], row[1])); });
+        more.appendChild(grid);
+        foot.appendChild(more);
+    }
+    if (data.is_vpn) foot.appendChild(_stEl('span', 'badge badge-tolerated', T.speedtest_detail_vpn));
+    if (data.result_url && data.result_url.indexOf('https://') === 0) {  // only https links
+        var link = _stEl('a', 'st-ookla-link', '↗ ' + T.speedtest_detail_view_ookla);
+        link.href = data.result_url; link.target = '_blank'; link.rel = 'noopener';
+        foot.appendChild(link);
+    }
+    if (foot.children.length) card.appendChild(foot);
 }
 
-function _renderEnrichedDetail(data, container) {
-    if (!_hasEnrichedData(data)) return;
-
-    var section = document.createElement('div');
-    section.className = 'st-enriched-detail';
-
-    function addGroup(title, items) {
-        var group = document.createElement('div');
-        group.className = 'st-enriched-group';
-        var heading = document.createElement('div');
-        heading.className = 'st-enriched-heading';
-        heading.textContent = title;
-        group.appendChild(heading);
-        var grid = document.createElement('div');
-        grid.className = 'st-enriched-grid';
-        items.forEach(function(item) {
-            if (item.value != null) grid.appendChild(_speedtestDetailItem(item));
-        });
-        if (grid.children.length > 0) {
-            group.appendChild(grid);
-            section.appendChild(group);
-        }
-    }
-
-    function fmtBytes(bytes) {
-        if (bytes == null) return null;
-        if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
-        if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
-        return (bytes / 1024).toFixed(0) + ' KB';
-    }
-
-    function fmtDuration(ms) {
-        if (ms == null) return null;
-        return (ms / 1000).toFixed(1) + 's';
-    }
-
-    // Connection
-    var connItems = [
-        {label: T.speedtest_detail_isp, value: data.isp},
-        {label: T.speedtest_detail_external_ip, value: data.external_ip},
-    ];
-    if (data.is_vpn) connItems.push({label: T.speedtest_detail_vpn, value: 'Yes', badge: 'health-tolerated'});
-    addGroup(T.speedtest_detail_connection, connItems);
-
-    // Server
-    var loc = [data.server_location, data.server_country].filter(Boolean).join(', ');
-    addGroup(T.speedtest_detail_server, [
-        {label: T.speedtest_detail_server_location, value: loc || null},
-        {label: T.speedtest_detail_server_host, value: data.server_host || null},
-        {label: 'IP', value: data.server_ip || null},
-    ]);
-
-    // Latency
-    var pingRange = (data.ping_low != null && data.ping_high != null) ? data.ping_low + ' \u2013 ' + data.ping_high + ' ms' : null;
-    var dlLat = (data.dl_latency_iqm != null) ? data.dl_latency_iqm + ' / ' + (data.dl_latency_jitter != null ? data.dl_latency_jitter : '---') + ' ms' : null;
-    var ulLat = (data.ul_latency_iqm != null) ? data.ul_latency_iqm + ' / ' + (data.ul_latency_jitter != null ? data.ul_latency_jitter : '---') + ' ms' : null;
-    addGroup(T.speedtest_detail_latency, [
-        {label: T.speedtest_detail_ping_range, value: pingRange},
-        {label: T.speedtest_detail_dl_latency, value: dlLat},
-        {label: T.speedtest_detail_ul_latency, value: ulLat},
-    ]);
-
-    // Transfer
-    var dlDur = fmtDuration(data.dl_elapsed_ms);
-    var dlTransfer = (data.dl_bytes != null) ? fmtBytes(data.dl_bytes) + (dlDur ? ' in ' + dlDur : '') : null;
-    var ulDur = fmtDuration(data.ul_elapsed_ms);
-    var ulTransfer = (data.ul_bytes != null) ? fmtBytes(data.ul_bytes) + (ulDur ? ' in ' + ulDur : '') : null;
-    addGroup(T.speedtest_detail_transfer, [
-        {label: T.speedtest_detail_dl_transfer, value: dlTransfer},
-        {label: T.speedtest_detail_ul_transfer, value: ulTransfer},
-    ]);
-
-    // Ookla link (only allow https:// URLs)
-    if (data.result_url && data.result_url.indexOf('https://') === 0) {
-        addGroup(T.speedtest_detail_ookla, [
-            {label: '', value: '\u2197 ' + T.speedtest_detail_view_ookla, href: data.result_url},
-        ]);
-    }
-
-    container.appendChild(section);
+function _speedtestCached(cache, id, url) {
+    if (cache[id]) return Promise.resolve(cache[id]);
+    return fetch(docsightUrl(url)).then(function(r) {
+        if (!r.ok) throw new Error(r.status);  // an error is not kept, the next opening asks again
+        return r.json();
+    }).then(function(data) { cache[id] = data; return data; });
 }
 
 function toggleSpeedtestSignal(btn) {
@@ -418,60 +398,22 @@ function toggleSpeedtestSignal(btn) {
         btn.setAttribute('aria-expanded', 'false');
         return;
     }
-    // Create detail row and populate (from cache or fetch)
     btn.classList.add('open');
     btn.setAttribute('aria-expanded', 'true');
-    var newRow = document.createElement('tr');
-    newRow.className = 'st-signal-row dt-detail';
+    var newRow = _stEl('tr', 'st-signal-row dt-detail');
     newRow.id = 'st-signal-' + id;
-    var cols = parentRow.children.length;
-    var td = document.createElement('td');
-    td.colSpan = cols;
-    var detailDiv = document.createElement('div');
-    detailDiv.className = 'st-signal-detail';
-    var loadSpan = document.createElement('span');
-    loadSpan.className = 'st-sig-no-data';
-    loadSpan.style.textAlign = 'center';
-    loadSpan.textContent = '...';
-    detailDiv.appendChild(loadSpan);
-    td.appendChild(detailDiv);
-    var enrichedDiv = document.createElement('div');
-    enrichedDiv.className = 'st-enriched-wrap';
-    td.appendChild(enrichedDiv);
+    var td = _stEl('td');
+    td.colSpan = parentRow.children.length;
+    var card = _stEl('div', 'st-detail-card');
+    card.appendChild(_stEl('span', 'st-detail-why', '...'));
+    td.appendChild(card);
     newRow.appendChild(td);
     parentRow.after(newRow);
-
-    var container = newRow.querySelector('.st-signal-detail');
-    if (_signalCache[id]) {
-        _renderSignalDetail(_signalCache[id], container);
-    } else {
-        fetch(docsightUrl('/api/speedtest/' + id + '/signal?lang=' + encodeURIComponent(document.documentElement.lang)))
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                _signalCache[id] = data;
-                _renderSignalDetail(data, container);
-            })
-            .catch(function() {
-                container.textContent = '';
-                var errSpan = document.createElement('span');
-                errSpan.className = 'st-sig-no-data';
-                errSpan.textContent = T.signal_error_loading;
-                container.appendChild(errSpan);
-            });
-    }
-
-    // Fetch enriched detail
-    if (_enrichedCache[id]) {
-        _renderEnrichedDetail(_enrichedCache[id], enrichedDiv);
-    } else {
-        fetch(docsightUrl('/api/speedtest/' + id))
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                _enrichedCache[id] = data;
-                _renderEnrichedDetail(data, enrichedDiv);
-            })
-            .catch(function() {});
-    }
+    Promise.all([
+        _speedtestCached(_signalCache, id, '/api/speedtest/' + id + '/signal?lang=' + encodeURIComponent(document.documentElement.lang))
+            .catch(function() { return {found: false, message: T.signal_error_loading}; }),
+        _speedtestCached(_enrichedCache, id, '/api/speedtest/' + id).catch(function() { return {}; }),
+    ]).then(function(parts) { _renderSpeedtestDetail(parts[0], parts[1], card); });
 }
 
 /* Background tint between neighbouring results: green when both reach the limit, red otherwise. */

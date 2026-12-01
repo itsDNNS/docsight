@@ -117,7 +117,7 @@ class TestSpeedtestTableEscaping:
         detail_text = demo_page.evaluate("""
             () => {
                 const div = document.createElement('div');
-                _renderSignalDetail({
+                _renderSpeedtestDetail({
                     found: true,
                     health: 'good',
                     ds_power_min: 1.0,
@@ -133,7 +133,7 @@ class TestSpeedtestTableEscaping:
                     ds_total: 32,
                     us_total: 4,
                     snapshot_timestamp: '2026-05-01T12:00:00Z'
-                }, div);
+                }, {}, div);
                 return div.textContent;
             }
         """)

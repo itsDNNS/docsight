@@ -157,6 +157,7 @@ def api_speedtest_signal(result_id):
         "found": True,
         "snapshot_timestamp": snap["timestamp"],
         "health": s.get("health", "unknown"),
+        "health_issues": s.get("health_issues", []),
         "ds_power_avg": s.get("ds_power_avg"),
         "ds_power_min": s.get("ds_power_min"),
         "ds_power_max": s.get("ds_power_max"),

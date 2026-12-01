@@ -15,45 +15,28 @@
 }
 #speedtest-refresh-btn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
 
-.st-signal-detail {
-    background: var(--surface); border-radius: 6px; margin: 4px 8px 8px;
-    padding: 10px 14px; font-size: max(var(--fs-min), 0.85em);
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 16px;
+/* Detail card of a speedtest: what the test measured, the line at that time, folded details */
+.st-detail-card {
+    background: var(--surface); border-radius: 6px; margin: 4px 8px 8px; padding: 12px 14px;
+    display: grid; gap: 12px; font-size: max(var(--fs-min), 0.85em);
 }
-.st-signal-detail .st-sig-item { display: flex; flex-direction: column; gap: 2px; }
-.st-signal-detail .st-sig-label { color: var(--muted); font-size: max(var(--fs-min), 0.8em); }
-.st-signal-detail .st-sig-value { font-weight: 600; }
-.st-signal-detail .st-health-badge {
-    display: inline-block; padding: 2px 8px; border-radius: 4px;
-    font-size: max(var(--fs-min), 0.8em); font-weight: 600;
+.st-detail-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.st-detail-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.st-detail-why { color: var(--text-secondary); }
+.st-detail-figures { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.st-detail-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; }
+.st-detail-more { flex: 1 1 260px; }
+.st-detail-more summary { cursor: pointer; color: var(--text-secondary); padding: 6px 0; }
+.st-detail-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; margin-top: 6px;
 }
-.st-health-badge.health-good { background: rgba(76,175,80,0.2); color: var(--good); }
-.st-health-badge.health-marginal { background: rgba(255,152,0,0.2); color: var(--warn); }
-.st-health-badge.health-poor { background: rgba(244,67,54,0.2); color: var(--crit); }
-.st-signal-detail .st-sig-no-data { color: var(--muted); font-style: italic; grid-column: 1 / -1; }
-.st-signal-detail .st-us-mods { grid-column: 1 / -1; }
-.st-signal-detail .st-us-mods span { margin-right: 10px; }
-
-/* Enriched detail section */
-.st-enriched-wrap { margin-top: 12px; }
-.st-enriched-group { margin-bottom: 10px; }
-.st-enriched-heading {
-    font-size: max(var(--fs-min), 0.75em); font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.04em; color: var(--muted);
-    margin-bottom: 6px; padding-bottom: 4px;
-    border-bottom: 1px solid var(--input-border);
-}
-.st-enriched-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 6px 16px;
-}
-.st-ookla-link {
-    color: var(--accent) !important;
-    text-decoration: none; opacity: 0.8;
-    transition: opacity 0.15s;
-}
-.st-ookla-link:hover { opacity: 1; text-decoration: underline; }
+.st-sig-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.st-sig-label { color: var(--muted); font-size: max(var(--fs-min), 0.8em); }
+.st-sig-value { font-weight: 600; }
+.st-ookla-link { color: var(--amethyst-light); text-decoration: none; padding: 6px 0; }
+[data-theme="light"] .st-ookla-link { color: var(--amethyst); }
+.st-ookla-link:hover { text-decoration: underline; }
+.st-detail-more summary:focus-visible, .st-ookla-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Modern Card Design */
 .speedtest-chart-card {
@@ -146,14 +129,9 @@
     /* The server gets its own line below the measured values. */
     #speedtest-table td.st-col-server { order: 2; flex-basis: 100%; }
     #speedtest-table td.st-sc-col { order: 3; }
-    .st-signal-detail {
-        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-        gap: 6px 10px;
-        padding: 8px 10px;
-    }
-    .st-signal-detail .st-us-mods span {
-        word-break: break-word;
-    }
+    .st-detail-card { margin: 4px 0 8px; padding: 10px; }
+    .st-detail-kpis { grid-template-columns: 1fr 1fr; }
+    .st-detail-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 #speedtest-show-more {
