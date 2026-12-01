@@ -293,13 +293,13 @@
             });
             // Escape shows the whole range again while the monitor is shown, the focus is in it (or
             // nowhere), and nothing else that closes with Escape is open: the download menu, a hint
-            // or a dialog (all DOCSight dialogs and the command palette are <dialog> elements).
+            // or an open dialog or side panel (they close on Escape themselves).
             document.addEventListener('keydown', function(event) {
                 if (event.key !== 'Escape' || !chartView || event.defaultPrevented) return;
                 var view = document.getElementById('cm-detail-view');
                 var focus = document.activeElement;
                 if (!view.closest('.view.active') || (focus && focus !== document.body && !view.contains(focus))) return;
-                if (event.target.closest('#cm-more, .glossary-hint') || document.querySelector('dialog[open]')) return;
+                if (event.target.closest('#cm-more, .glossary-hint') || document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) return;
                 CMCharts.resetZoom('cm-combined-chart');
             });
             // Line colors come from the theme; a theme switch draws a shown chart again.
