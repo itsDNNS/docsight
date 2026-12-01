@@ -1,9 +1,10 @@
 """Tests for security-related web behavior."""
 
-from app.runtime import current_runtime
+from app.runtime import current_runtime, get_runtime
 from datetime import timedelta
 
 import pytest
+from flask.testing import FlaskClient
 
 from app.app_factory import create_app
 from app.config import ConfigManager
@@ -38,7 +39,7 @@ class TestCrossSiteRequests:
         ("PUT", "cross-site", True),
         ("POST", "same-origin", False),
         ("POST", "none", False),  # typed into the address bar or a bookmark
-        ("POST", None, False),  # API clients send no fetch metadata
+        ("POST", None, False),  # DOCSight's own pages over plain HTTP send no fetch metadata
     ])
     def test_other_websites_cannot_change_the_settings(self, client, method, fetch_site, refused):
         headers = {"Sec-Fetch-Site": fetch_site} if fetch_site else {}
@@ -46,6 +47,26 @@ class TestCrossSiteRequests:
 
         assert (response.status_code == 403) is refused
         assert current_runtime().config_manager.get("history_days") == (0 if refused else 7)
+
+    @pytest.mark.parametrize(("environ", "headers", "refused"), [
+        ({"AUTH_DISABLED": "true"}, {}, True),  # a form another website posts over plain HTTP in the LAN
+        ({"AUTH_DISABLED": "true"}, {"X-DOCSight-Request": "0"}, True),
+        ({"AUTH_DISABLED": "true"}, {"Authorization": "Basic dXNlcjpwdw=="}, True),  # a login proxy's credentials
+        ({"AUTH_DISABLED": "true"}, {"Authorization": "Bearer "}, True),
+        ({"DOCSIGHT_DESKTOP_MODE": "1"}, {}, True),  # an older browser without Origin
+        ({"AUTH_DISABLED": "true"}, {"X-DOCSight-Request": "1"}, False),  # DOCSight's own pages
+        ({"AUTH_DISABLED": "true"}, {"Authorization": "Bearer dsk_token"}, False),  # API clients
+    ])
+    def test_without_a_password_writes_need_the_docsight_header(self, make_app, environ, headers, refused):
+        app = make_app(environ=environ)
+        response = FlaskClient(app, app.response_class).post("/api/config", headers=headers, json={"history_days": 7})
+
+        assert (response.status_code == 403) is refused
+        assert (get_runtime(app).config_manager.get("history_days") == 7) is not refused
+
+    def test_logging_out_stays_a_plain_form(self, make_app):
+        app = make_app()
+        assert FlaskClient(app, app.response_class).post("/logout").status_code == 302
 
     def test_other_websites_may_still_read(self, client):
         assert client.get("/health", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200

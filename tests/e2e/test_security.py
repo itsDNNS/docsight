@@ -17,7 +17,7 @@ class TestSSRFUrlValidation:
     def test_rejected_url_includes_error_message(self, live_server, page):
         resp = page.request.post(
             f"{live_server}/api/config",
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-DOCSight-Request": "1"},
             data=json.dumps({"modem_url": "file:///etc/passwd"}),
         )
         assert resp.status == 400
@@ -28,7 +28,7 @@ class TestSSRFUrlValidation:
     def test_empty_url_accepted(self, live_server, page):
         resp = page.request.post(
             f"{live_server}/api/config",
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-DOCSight-Request": "1"},
             data=json.dumps({"modem_url": ""}),
         )
         assert resp.status == 200

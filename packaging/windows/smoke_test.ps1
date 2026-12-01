@@ -101,6 +101,10 @@ function Invoke-SmokeHttpRequest {
                 $BearerToken
             )
         }
+        if ($Method -ne "GET") {
+            # The password-free desktop app accepts changes only with the header its own pages send.
+            $Request.Headers.Add("X-DOCSight-Request", "1")
+        }
         if ($PSBoundParameters.ContainsKey("JsonBody")) {
             $Request.Content = [System.Net.Http.StringContent]::new(
                 $JsonBody,

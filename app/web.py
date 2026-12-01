@@ -43,8 +43,11 @@ from .web_locale import get_lang, get_setup_lang
 from .version import get_app_version
 from .web_auth import (
     require_auth, _get_admin_password, _authenticate_login, _get_login_csrf_token, _sync_auth_state,
-    _set_first_admin_password, password_setup_open, password_setup_pending,
+    _set_first_admin_password, _open_without_password, password_setup_open, password_setup_pending,
 )
+
+# Classic HTML forms; login and password setup carry their own token, logging out changes nothing to protect.
+_FORM_ENDPOINTS = {"login", "logout", "password_setup"}
 
 _IANA_REGIONS = {"Africa", "America", "Antarctica", "Arctic", "Asia",
                  "Atlantic", "Australia", "Europe", "Indian", "Pacific"}
@@ -700,7 +703,9 @@ def refuse_cross_site_writes():
 
     Without a password (desktop app, AUTH_DISABLED, demo) no session cookie stands in the way.
     Browsers state where a request comes from in Sec-Fetch-Site; the desktop app, which only
-    this computer reaches, also checks the Origin of browsers that do not send it.
+    this computer reaches, also checks the Origin of browsers that do not send it. Over plain
+    HTTP browsers send neither, so writes then need the X-DOCSight-Request header, which
+    another website cannot make a browser send, or a Bearer API token.
     """
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return None
@@ -710,6 +715,11 @@ def refuse_cross_site_writes():
         site = "same-origin" if urlsplit(origin).netloc == request.host else "cross-site"
     if site not in (None, "same-origin", "none"):
         return jsonify({"error": "Requests from other websites cannot change DOCSight."}), 403
+    # Browsers add Basic credentials of a login proxy to any form on their own, but never a Bearer token.
+    bearer = request.headers.get("Authorization", "").startswith("Bearer ") and request.headers["Authorization"][7:].strip()
+    if (site is None and _open_without_password() and request.endpoint not in _FORM_ENDPOINTS
+            and not bearer and request.headers.get("X-DOCSight-Request") != "1"):
+        return jsonify({"error": "Without a password, changes need the header X-DOCSight-Request: 1 or an API token."}), 403
     return None
 
 
