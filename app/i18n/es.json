@@ -488,6 +488,7 @@
   "compare_no_data_range": "No hay datos para los canales seleccionados en este periodo.",
   "restore_title": "Restaurar copia de seguridad",
   "restore_desc": "Suba un archivo de copia de seguridad de DOCSight para restaurar sus datos",
+  "restore_replace_warning": "La restauración sustituye los datos y ajustes actuales por la copia de seguridad. Descarga antes una copia si quieres conservarlos. Después se aplica la contraseña de administrador de la copia de seguridad.",
   "restore_select_file": "Seleccionar archivo de respaldo (.tar.gz)",
   "restore_validating": "Validando...",
   "restore_confirm": "Restaurar",

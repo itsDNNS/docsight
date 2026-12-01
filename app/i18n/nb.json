@@ -493,6 +493,7 @@
   "compare_no_data_range": "Ingen data for de valgte kanalene i denne tidsperioden.",
   "restore_title": "Gjenopprett sikkerhetskopi",
   "restore_desc": "Last opp en DOCSight sikkerhetskopifil for å gjenopprette dataene dine",
+  "restore_replace_warning": "Gjenopprettingen erstatter gjeldende data og innstillinger med sikkerhetskopien. Last ned en sikkerhetskopi først hvis du vil beholde dem. Deretter gjelder administratorpassordet fra sikkerhetskopien.",
   "restore_select_file": "Velg sikkerhetskopifil (.tar.gz)",
   "restore_validating": "Validerer...",
   "restore_confirm": "Gjenopprett",

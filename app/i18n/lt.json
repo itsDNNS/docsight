@@ -493,6 +493,7 @@
   "compare_no_data_range": "Šiuo laikotarpiu nėra pasirinktų kanalų duomenų.",
   "restore_title": "Atkurti atsarginę kopiją",
   "restore_desc": "Įkelkite DOCSight atsarginės kopijos failą, kad atkurtumėte duomenis",
+  "restore_replace_warning": "Atkūrimas pakeičia dabartinius duomenis ir nustatymus atsargine kopija. Jei norite juos išsaugoti, pirmiausia atsisiųskite atsarginę kopiją. Po to galioja administratoriaus slaptažodis iš atsarginės kopijos.",
   "restore_select_file": "Pasirinkite atsarginės kopijos failą (.tar.gz)",
   "restore_validating": "Patvirtinama...",
   "restore_confirm": "Atkurti",

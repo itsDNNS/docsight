@@ -493,6 +493,7 @@
   "compare_no_data_range": "Za izbrane kanale v tem časovnem obdobju ni podatkov.",
   "restore_title": "Obnovi varnostno kopijo",
   "restore_desc": "Naložite varnostno kopijo DOCSight, da obnovite svoje podatke",
+  "restore_replace_warning": "Obnovitev zamenja trenutne podatke in nastavitve z varnostno kopijo. Če jih želite obdržati, najprej prenesite varnostno kopijo. Nato velja skrbniško geslo iz varnostne kopije.",
   "restore_select_file": "Izberite datoteko varnostne kopije (.tar.gz)",
   "restore_validating": "Preverjanje ...",
   "restore_confirm": "Obnovi",

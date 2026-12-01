@@ -493,6 +493,7 @@
   "compare_no_data_range": "Šajā laika diapazonā nav datu par atlasītajiem kanāliem.",
   "restore_title": "Atjaunot dublējumu",
   "restore_desc": "Augšupielādējiet DOCSight dublējuma failu, lai atjaunotu savus datus",
+  "restore_replace_warning": "Atjaunošana aizstāj pašreizējos datus un iestatījumus ar rezerves kopiju. Ja vēlaties tos saglabāt, vispirms lejupielādējiet rezerves kopiju. Pēc tam ir spēkā administratora parole no rezerves kopijas.",
   "restore_select_file": "Atlasiet dublējuma failu (.tar.gz)",
   "restore_validating": "Notiek apstiprināšana...",
   "restore_confirm": "Atjaunot",
