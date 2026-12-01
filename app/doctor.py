@@ -52,8 +52,15 @@ _SENSITIVE_NAME_PARTS = (
     "api_key",
     "webhook",
 )
+# Settings whose names say nothing secret but whose values identify a person or place.
+_PERSONAL_KEYS = {
+    "modem_user",
+    "weather_latitude",
+    "weather_longitude",
+    "notify_pwa_push_vapid_subject",
+    "notify_pwa_push_vapid_public_key",
+}
 _URL_NAME_PARTS = ("url", "host", "endpoint", "registry")
-_PATH_NAME_PARTS = ("path", "dir", "file")
 _MAC_RE = re.compile(r"\b[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}\b")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _SERIAL_CUSTOMER_RE = re.compile(
@@ -95,6 +102,7 @@ def _is_sensitive_key(key: str | None) -> bool:
         or key in MODULE_SECRET_KEYS
         or key in HASH_KEYS
         or key in DEMO_HIDE_KEYS
+        or lowered in _PERSONAL_KEYS
         or any(part in lowered for part in _SENSITIVE_NAME_PARTS)
     )
 
@@ -104,6 +112,7 @@ def _key_has(key: str | None, parts: tuple[str, ...]) -> bool:
 
 
 def _scrub_text(value: str) -> str:
+    value = _collapse_home(value)
     value = _MAC_RE.sub("<mac:redacted>", value)
     value = _IPV4_RE.sub("<ip:redacted>", value)
     value = _SERIAL_CUSTOMER_RE.sub("<id:redacted>", value)
@@ -124,12 +133,16 @@ def _redact_url(value: str) -> str:
 
 
 def _collapse_home(value: str) -> str:
-    home = str(Path.home())
-    if home and value == home:
-        return "~"
-    if home and value.startswith(home + os.sep):
-        return "~" + value[len(home):]
-    return value
+    """Replace the home directory, which names the user, wherever it occurs (also inside error texts)."""
+    try:
+        home = Path.home()
+    except RuntimeError:  # no HOME and no passwd entry
+        return value
+    if home.parent == home:
+        return value
+    # OSError texts repeat Windows paths with doubled backslashes.
+    variants = sorted({re.escape(str(home)), re.escape(str(home).replace("\\", "\\\\"))}, key=len, reverse=True)
+    return re.sub(r"(?<![\w.-])(?:" + "|".join(variants) + r")(?![\w-]|\.\w)", "~", value)
 
 
 def redact_value(value: Any, key: str | None = None) -> Any:
@@ -156,8 +169,6 @@ def redact_value(value: Any, key: str | None = None) -> Any:
         return _MASK
     if _key_has(key, _URL_NAME_PARTS) or re.match(r"^[a-z][a-z0-9+.-]*://", text, re.I):
         return _redact_url(text)
-    if _key_has(key, _PATH_NAME_PARTS):
-        return _scrub_text(_collapse_home(text))
     return _scrub_text(text)
 
 

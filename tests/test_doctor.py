@@ -5,7 +5,7 @@ import os
 import stat
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -47,12 +47,17 @@ def test_doctor_json_and_human_output_redact_sensitive_sentinels(tmp_path, monke
     monkeypatch.setenv("MODEM_PASSWORD", "TEST_PASSWORD_SENTINEL_593")
     monkeypatch.setenv("MQTT_HOST", "router.internal.example")
     monkeypatch.setenv("SPEEDTEST_TRACKER_TOKEN", "TEST_TOKEN_SENTINEL_593")
+    # Environment overrides whose names say nothing secret still carry personal values.
+    personal = {"MODEM_USER": "plainuser593", "WEATHER_LATITUDE": "52.5175", "WEATHER_LONGITUDE": "13.3761",
+                "NOTIFY_PWA_PUSH_VAPID_SUBJECT": "mailto:person593@example.org"}
+    for name, value in personal.items():
+        monkeypatch.setenv(name, value)
 
     report = build_report(data_dir=str(data_dir))
     serialized = json.dumps(report, sort_keys=True)
     human = format_human(report, color=False)
 
-    for sentinel in SENTINELS:
+    for sentinel in (*SENTINELS, *personal.values()):
         assert sentinel not in serialized
         assert sentinel not in human
     assert "router.internal.example" not in serialized
@@ -223,3 +228,28 @@ def test_doctor_reports_missing_auth_state_file(tmp_path):
 
     assert secret_state["status"] == "warn"
     assert secret_state["details"][".auth_state"] == "missing"
+
+
+@pytest.mark.parametrize("home, text, expected", [
+    ("/home/bob", str(PermissionError(13, "Permission denied", "/home/bob/data/config.json")),
+     "[Errno 13] Permission denied: '~/data/config.json'"),
+    ("/home/bob", "failed at /home/bob, retry (/home/bob)", "failed at ~, retry (~)"),
+    ("/home/bob", "/home/bobby/x and /home/bob.smith/x", "/home/bobby/x and /home/bob.smith/x"),
+    ("/root", "/var/root/x and /rootfs/x and /root/x", "/var/root/x and /rootfs/x and ~/x"),
+    ("C:\\Users\\bob", str(PermissionError(13, "Permission denied", "C:\\Users\\bob\\data")),
+     "[Errno 13] Permission denied: '~\\\\data'"),
+])
+def test_doctor_hides_the_home_directory_inside_texts(monkeypatch, home, text, expected):
+    from app import doctor
+
+    monkeypatch.setattr(doctor.Path, "home", lambda: PureWindowsPath(home) if ":" in home else PurePosixPath(home))
+    assert doctor.redact_value(text, "error") == expected
+
+
+def test_doctor_report_survives_an_unknown_home(monkeypatch):
+    from app import doctor
+
+    def no_home():
+        raise RuntimeError("Could not determine home directory.")
+    monkeypatch.setattr(doctor.Path, "home", no_home)
+    assert doctor.redact_value("/data/config.json", "error") == "/data/config.json"
