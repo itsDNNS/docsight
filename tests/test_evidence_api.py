@@ -1,5 +1,5 @@
 import builtins
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -194,11 +194,11 @@ class TestEvidenceChecklistApi:
         assert items["latency"]["sources"][1]["key"] == "bqm"
         assert items["latency"]["sources"][1]["status"] == "optional"
 
-    def test_connection_monitor_latency_rows_read_connection_monitor_database(self, tmp_path, monkeypatch):
+    def test_connection_monitor_latency_rows_read_connection_monitor_database(self, tmp_path, monkeypatch, route_app):
         from app.modules.connection_monitor.storage import ConnectionMonitorStorage
         from app.modules.evidence import routes
 
-        monkeypatch.setenv("DATA_DIR", str(tmp_path))
+        monkeypatch.setattr(current_runtime(), "config_manager", MagicMock(data_dir=str(tmp_path)))
         storage = ConnectionMonitorStorage(str(tmp_path / "connection_monitor.db"))
         target_id = storage.create_target("Router", "192.0.2.1")
         storage.save_samples([

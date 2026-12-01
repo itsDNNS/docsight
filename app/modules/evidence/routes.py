@@ -100,14 +100,9 @@ def _get_bqm_rows(db_path: str, start_ts: str, end_ts: str) -> list[dict[str, An
     return filtered
 
 
-def _get_connection_monitor_db_path() -> str:
-    data_dir = os.environ.get("DATA_DIR", "/data")
-    return os.path.join(data_dir, "connection_monitor.db")
-
-
 def _get_connection_latency_rows(start_ts: str, end_ts: str) -> list[dict[str, Any]]:
     """Load compact rows through the external Connection Monitor source adapter."""
-    db_path = _get_connection_monitor_db_path()
+    db_path = os.path.join(current_runtime().config_manager.data_dir, "connection_monitor.db")
     if not os.path.exists(db_path):
         return []
     start_epoch = parse_utc_iso(start_ts).timestamp()
