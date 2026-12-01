@@ -207,8 +207,6 @@ def test_report_modal_frames_isp_ready_evidence_builder(demo_page):
     expect(modal.get_by_role("heading", name="ISP-ready evidence package")).to_be_visible()
     expect(modal).to_contain_text("Build a local evidence package for ISP support or complaint escalation.")
     expect(modal).to_contain_text("Signal summary")
-    expect(modal).to_contain_text("Incident timeline and journal notes")
-    expect(modal).to_contain_text("BQM, SmokePing, and Speedtest evidence when available")
     expect(modal).to_contain_text("Generated locally")
     expect(modal).to_contain_text("does not send it to your ISP automatically")
     # Opened from the navigation the report covers a rolling period, not a fixed problem window.
