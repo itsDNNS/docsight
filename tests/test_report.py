@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.modules.reports.report import (
     IncidentReport, generate_report, generate_incident_report, generate_complaint_text,
-    _format_threshold_table, _default_warn_thresholds, REPORT_STRINGS,
+    _format_threshold_table, _default_warn_thresholds, _get_report_strings, REPORT_STRINGS,
 )
 
 
@@ -533,3 +533,36 @@ def test_incident_report_never_loads_files_named_by_an_attachment(tmp_path):
     )
 
     assert b"/Subtype /Image" not in bytes(pdf)
+
+
+def test_report_pdf_carries_the_evidence_of_the_period_and_nothing_empty():
+    evidence = {
+        "speedtests": [{"timestamp": "2026-05-01T10:00:00Z", "download_mbps": 0, "upload_mbps": 20.5,
+                        "ping_ms": 12, "jitter_ms": None, "packet_loss_pct": None}],
+        "bnetz_list": [{"date": "2026-05-02", "tariff": "Cable 1000", "provider": "Example ISP",
+                        "download_max_tariff": 1000, "download_measured_avg": 400,
+                        "verdict_download": "deviation", "verdict_upload": "ok"}],
+        "cm_targets": [{"label": "Gateway", "host": "192.0.2.1", "sample_count": 104,
+                        "packet_loss_pct": 10.58, "avg_latency_ms": None}],
+        "entries": [{"date": "2026-05-03", "title": "Technician visit", "description": "Replaced the splitter."}],
+    }
+    s = _get_report_strings("en")
+    sections = [s["section_speedtest"], s["section_bnetz"], s["section_connection_monitor"], s["section_journal"]]
+
+    text = _report_text(MOCK_SNAPSHOTS, **evidence)
+
+    assert all(section in text for section in sections)
+    assert "Gateway (192.0.2.1)" in text and "10.58%" in text
+    assert "Replaced the splitter." in text
+    assert "-%" not in text  # a missing packet loss is "-", not "-%"
+    assert s["complaint_bnetz_header"] in text  # the letter cites the measurement, as the text letter does
+    assert not any(section in _report_text(MOCK_SNAPSHOTS) for section in sections)
+
+
+def test_case_pdf_shows_the_connection_monitor_of_the_incident_window():
+    pdf = generate_incident_report({"name": "Outages"}, [], [], [], [], cm_targets=[
+        {"label": "Gateway", "host": "192.0.2.1", "sample_count": 3, "packet_loss_pct": 0.0, "avg_latency_ms": 12.5}])
+
+    text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+
+    assert _get_report_strings("en")["section_connection_monitor"] in text and "12.5 ms" in text

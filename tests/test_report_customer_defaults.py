@@ -397,6 +397,7 @@ def test_direct_report_routes_do_not_fall_back_to_saved_customer_values(route_ap
     with route_app.test_request_context("/api/report"):
         with patch.object(report_routes.current_runtime(), "storage", report_storage), patch.object(report_routes.current_runtime(), "config_manager", config_manager
         ), patch.object(report_routes.current_runtime(), "get_state", return_value={"analysis": analysis, "connection_info": {}}
+        ), patch.object(report_routes, "_report_evidence", return_value={}
         ), patch.object(report_routes, "generate_report", return_value=b"%PDF") as generate_report:
             getattr(report_routes.api_report, "__wrapped__")()
     assert generate_report.call_args.kwargs["customer_name"] == ""

@@ -3,13 +3,17 @@
 from app.runtime import core_derived_storage, current_runtime
 from app.web_locale import get_lang
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, make_response, request
 
 from app.aggregation import select_preferred_bnetz
 from app.modules.bnetz.storage import BnetzStorage
-from app.tz import UTC_FMT, utc_cutoff, utc_now
+from app.modules.connection_monitor.storage import ConnectionMonitorStorage
+from app.modules.journal.storage import JournalStorage
+from app.modules.speedtest.storage import SpeedtestStorage
+from app.tz import UTC_FMT, get_tz_name, parse_utc, to_local, utc_cutoff, utc_now
 from app.web_auth import require_auth
 
 from .report import generate_complaint_text, generate_report
@@ -129,6 +133,51 @@ def _report_request_context():
     }
 
 
+def _selected_bnetz(start_ts, end_ts):
+    """The BNetzA measurement chosen in the complaint dialog, else the preferred one of the window if included."""
+    bnetz_id = request.args.get("bnetz_id", None, type=int)
+    wanted = bnetz_id or request.args.get("include_bnetz", "false") == "true"
+    if not wanted or not current_runtime().config_manager.is_bnetz_enabled():  # as the complaint dialog shows it
+        return None
+    bnetz_storage = core_derived_storage(BnetzStorage)
+    if bnetz_id:
+        return next((m for m in bnetz_storage.get_bnetz_measurements(limit=100) if m["id"] == bnetz_id), None)
+    return select_preferred_bnetz(bnetz_storage.get_bnetz_in_range(start_ts, end_ts))
+
+
+def _enabled_module_ids():
+    loader = current_runtime().module_loader
+    return {module.id for module in loader.get_enabled_modules()} if loader else set()
+
+
+def connection_monitor_summaries(start_ts, end_ts, enabled=None):
+    """Connection Monitor summary per target for a report window, when the module is on and has data."""
+    if "docsight.connection_monitor" not in (_enabled_module_ids() if enabled is None else enabled):
+        return []
+    db_path = os.path.join(current_runtime().config_manager.data_dir, "connection_monitor.db")
+    if not os.path.exists(db_path):
+        return []
+    storage = current_runtime().derived_storage.get((ConnectionMonitorStorage, db_path), lambda: ConnectionMonitorStorage(db_path))
+    return storage.get_window_summaries(parse_utc(start_ts).timestamp(), parse_utc(end_ts).timestamp())
+
+
+def _report_evidence(start_ts, end_ts):
+    """Speedtests, BNetzA, Connection Monitor and journal entries of the report window, from enabled modules."""
+    enabled = _enabled_module_ids()
+    tz_name = get_tz_name(current_runtime().config_manager)
+    bnetz = _selected_bnetz(start_ts, end_ts)
+    return {
+        "speedtests": core_derived_storage(SpeedtestStorage).get_speedtest_in_range(start_ts, end_ts)
+        if "docsight.speedtest" in enabled else [],
+        "bnetz_list": [bnetz] if bnetz else [],
+        "cm_targets": connection_monitor_summaries(start_ts, end_ts, enabled),
+        # Journal days are local dates.
+        "entries": core_derived_storage(JournalStorage).get_entries_for_export(  # without attachments, see the case PDF
+            date_from=to_local(start_ts, tz_name)[:10], date_to=to_local(end_ts, tz_name)[:10], attachment_count=False)
+        if "docsight.journal" in enabled else [],
+    }
+
+
 @bp.route("/api/report")
 @require_auth
 def api_report():
@@ -155,6 +204,7 @@ def api_report():
         report_start=start_ts,
         report_end=end_ts,
         **_report_request_context(),
+        **(_report_evidence(start_ts, end_ts) if _storage else {}),
     )
 
     response = make_response(pdf_bytes)
@@ -179,25 +229,12 @@ def api_complaint():
         snapshots = _storage.get_range_data(start_ts, end_ts)
 
     lang = request.args.get("lang", get_lang())
-    include_bnetz = request.args.get("include_bnetz", "false") == "true"
-    bnetz_id = request.args.get("bnetz_id", None, type=int)
-
-    bnetz_data = None
-    if _storage and (include_bnetz or bnetz_id):
-        _bnetz_storage = core_derived_storage(BnetzStorage)
-        if bnetz_id:
-            all_bnetz = _bnetz_storage.get_bnetz_measurements(limit=100)
-            bnetz_data = next((m for m in all_bnetz if m["id"] == bnetz_id), None)
-        else:
-            in_range = _bnetz_storage.get_bnetz_in_range(start_ts, end_ts)
-            bnetz_data = select_preferred_bnetz(in_range)
-
     comparison_data = _get_comparison_data(_storage)
 
     text = generate_complaint_text(
         snapshots,
         lang=lang,
-        bnetz_data=bnetz_data,
+        bnetz_data=_selected_bnetz(start_ts, end_ts) if _storage else None,
         comparison_data=comparison_data,
         report_start=start_ts,
         report_end=end_ts,

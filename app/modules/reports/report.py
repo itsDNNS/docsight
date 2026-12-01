@@ -572,6 +572,10 @@ def generate_report(
     customer_address="",
     report_start=None,
     report_end=None,
+    speedtests=(),
+    bnetz_list=(),
+    cm_targets=(),
+    entries=(),
 ):
     """Generate a PDF incident report.
 
@@ -586,6 +590,8 @@ def generate_report(
         customer_address: Customer address for the embedded complaint letter
         report_start: Requested inclusive report-window start in canonical UTC
         report_end: Requested inclusive report-window end in canonical UTC
+        speedtests, bnetz_list, cm_targets, entries: Evidence of the report window; the first
+            BNetzA measurement is also cited in the letter
 
     Returns:
         bytes: PDF file content
@@ -701,6 +707,8 @@ def generate_report(
     if snapshots:
         _render_historical(pdf, s, period_aggregate, len(snapshots))
 
+    _render_evidence(pdf, s, speedtests, bnetz_list, cm_targets, entries)
+
     # --- Reference Thresholds ---
     pdf.add_page()
     pdf._section_title(s["section_thresholds"])
@@ -726,7 +734,9 @@ def generate_report(
     pdf.set_font("dejavu", "", 9)
 
     closing = _format_customer_closing(s, customer_name, customer_number, customer_address)
-    pdf.multi_cell(0, 4, _complaint_letter(s, isp, snapshots, period_aggregate, report_start, report_end, closing))
+    bnetz_section = _bnetz_complaint_section(s, bnetz_list[0], with_tariff=True) if bnetz_list else ""
+    pdf.multi_cell(0, 4, _complaint_letter(s, isp, snapshots, period_aggregate, report_start, report_end, closing,
+                                           bnetz_section=bnetz_section))
 
     # Output
     buf = io.BytesIO()
@@ -768,10 +778,121 @@ def _bnetz_complaint_section(s, m, with_tariff):
     return "\n".join(lines) + "\n\n"
 
 
+def _optional(value, suffix=""):
+    return "-" if value is None or value == "" else f"{value}{suffix}"
+
+
+def _render_speedtests(pdf, s, speedtests):
+    pdf.add_page()
+    pdf._section_title(s["section_speedtest"])
+    cols = [f"{s['speedtest_date']} (UTC)", f"{s['speedtest_download']} (Mbit/s)", f"{s['speedtest_upload']} (Mbit/s)",
+            f"{s['speedtest_ping']} (ms)", "Jitter (ms)", s["cm_packet_loss"]]
+    widths = [32, 32, 32, 24, 24, 30]
+    pdf._table_header(cols, widths)
+    values = {"download": [], "upload": []}
+    for st in speedtests:
+        speeds = {}
+        for direction in values:
+            speed = st.get(f"{direction}_mbps")
+            speeds[direction] = st.get(f"{direction}_human") if speed is None else speed
+            try:
+                values[direction].append(float(speeds[direction]))
+            except (TypeError, ValueError):
+                pass
+        pdf._table_row([(st.get("timestamp") or "")[:16].replace("T", " "), _optional(speeds["download"]),
+                        _optional(speeds["upload"]), _optional(st.get("ping_ms")), _optional(st.get("jitter_ms")),
+                        _optional(st.get("packet_loss_pct"), "%")], widths)
+    if values["download"] or values["upload"]:
+        pdf.ln(3)
+        for direction, measured in values.items():
+            if measured:
+                label = s[f"speedtest_{direction}"]
+                pdf._key_value(f"{s['speedtest_avg']} {label}", f"{round(sum(measured) / len(measured), 1)} Mbit/s")
+                pdf._key_value(f"{s['speedtest_min']} {label}", f"{round(min(measured), 1)} Mbit/s")
+
+
+def _render_bnetz(pdf, s, bnetz_list):
+    pdf.add_page()
+    pdf._section_title(s["section_bnetz"])
+    for m in bnetz_list:
+        pdf.set_font("dejavu", "B", 10)
+        pdf.multi_cell(0, 6, f"{m.get('date') or ''} - {m.get('tariff') or '-'} ({m.get('provider') or '-'})",
+                       new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("dejavu", "", 9)
+        for direction in _BNETZ_COMPLAINT_KEYS:
+            if ratio := _bnetz_ratio(m, direction):
+                pdf.cell(0, 5, f"  {direction.capitalize()}: {ratio['avg']} / {ratio['max']} Mbit/s ({ratio['pct']}%)",
+                         new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(0, 5, f"  {_bnetz_verdict_line(s, m)}", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+    if any("deviation" in (m.get("verdict_download"), m.get("verdict_upload")) for m in bnetz_list):
+        pdf.ln(2)
+        pdf.set_font("dejavu", "B", 9)
+        pdf.set_text_color(231, 76, 60)
+        pdf.multi_cell(0, 4, s["complaint_bnetz_legal"])
+        pdf.set_text_color(0, 0, 0)
+
+
+def _render_connection_monitor(pdf, s, cm_targets):
+    pdf.add_page()
+    pdf._section_title(s["section_connection_monitor"])
+    cols = [s["cm_target"], s["cm_samples"], s["cm_packet_loss"], s["cm_avg_latency"]]
+    widths = [70, 30, 40, 40]
+    pdf._table_header(cols, widths)
+    for target in cm_targets:
+        name = pdf._fit_text(f"{target['label']} ({target['host']})", widths[0] - 2)
+        pdf._table_row([name, str(target["sample_count"]), _optional(target["packet_loss_pct"], "%"),
+                        _optional(target["avg_latency_ms"], " ms")], widths)
+
+
+def _render_journal(pdf, s, entries, attachment_loader):
+    pdf.add_page()
+    pdf._section_title(s["section_journal"])
+    for entry in entries:
+        pdf.set_font("dejavu", "B", 10)
+        pdf.multi_cell(0, 6, f"{entry.get('date', '')}  -  {entry.get('title', '')}", new_x="LMARGIN", new_y="NEXT")
+        desc = entry.get("description", "")
+        if desc:
+            pdf.set_font("dejavu", "", 9)
+            pdf.multi_cell(0, 4, desc[:500] + "..." if len(desc) > 500 else desc)
+        if entry.get("attachment_count"):
+            pdf.set_font("dejavu", "I", 8)
+            pdf.set_text_color(128, 128, 128)
+            pdf.cell(0, 4, s["journal_attachments"].format(count=entry["attachment_count"]), new_x="LMARGIN", new_y="NEXT")
+            pdf.set_text_color(0, 0, 0)
+        # Embed image attachments if loader provided
+        for att_meta in entry.get("attachments", []) if attachment_loader else []:
+            if att_meta.get("mime_type", "") not in ("image/jpeg", "image/png"):
+                continue
+            try:
+                att = attachment_loader(att_meta["id"])
+                if not att or len(att.get("data", b"")) > 500 * 1024:
+                    continue
+                if pdf.get_y() > 220:  # Check remaining page space
+                    pdf.add_page()
+                pdf.image(io.BytesIO(att["data"]), x=pdf.l_margin, w=min(170, pdf.epw))
+                pdf.ln(3)
+            except Exception:
+                log.warning("Failed to embed attachment %d in incident report", att_meta.get("id", 0))
+        pdf.ln(3)
+
+
+def _render_evidence(pdf, s, speedtests, bnetz_list, cm_targets, entries, attachment_loader=None):
+    """Speedtest, BNetzA, Connection Monitor and journal pages, each only when it has data."""
+    if speedtests:
+        _render_speedtests(pdf, s, speedtests)
+    if bnetz_list:
+        _render_bnetz(pdf, s, bnetz_list)
+    if cm_targets:
+        _render_connection_monitor(pdf, s, cm_targets)
+    if entries:
+        _render_journal(pdf, s, entries, attachment_loader)
+
+
 def generate_incident_report(incident, entries, snapshots, speedtests, bnetz_list,
                               config=None, connection_info=None, lang="en",
                               customer_name="", customer_number="", customer_address="",
-                              attachment_loader=None):
+                              attachment_loader=None, cm_targets=()):
     """Generate PDF complaint report scoped to a specific incident.
 
     Args:
@@ -787,6 +908,7 @@ def generate_incident_report(incident, entries, snapshots, speedtests, bnetz_lis
         customer_number: Customer/contract number for the embedded complaint letter
         customer_address: Customer address for the embedded complaint letter
         attachment_loader: Optional callable(attachment_id) -> dict with 'data', 'mime_type'
+        cm_targets: Connection Monitor summaries per target for the incident window
 
     Returns:
         bytes: PDF file content
@@ -841,125 +963,7 @@ def generate_incident_report(incident, entries, snapshots, speedtests, bnetz_lis
     if snapshots:
         _render_historical(pdf, s, period_aggregate, len(snapshots))
 
-    # ── Page 3: Speedtest Results (if available) ──
-    if speedtests:
-        pdf.add_page()
-        pdf._section_title(s["section_speedtest"])
-
-        cols = [s["speedtest_date"], s["speedtest_download"], s["speedtest_upload"], s["speedtest_ping"], "Jitter", "Loss"]
-        widths = [35, 30, 30, 25, 25, 25]
-        pdf._table_header(cols, widths)
-
-        dl_vals = []
-        ul_vals = []
-        for st in speedtests:
-            ts = st.get("timestamp", "")[:16].replace("T", " ")
-            dl = st.get("download_mbps") or st.get("download_human", "")
-            ul = st.get("upload_mbps") or st.get("upload_human", "")
-            ping = st["ping_ms"] if st.get("ping_ms") is not None else "-"
-            jitter = st["jitter_ms"] if st.get("jitter_ms") is not None else "-"
-            loss = st["packet_loss_pct"] if st.get("packet_loss_pct") is not None else "-"
-            dl_display = f"{dl}" if dl else "-"
-            ul_display = f"{ul}" if ul else "-"
-            pdf._table_row([ts, dl_display, ul_display, str(ping), str(jitter), f"{loss}%"], widths)
-            try:
-                dl_vals.append(float(dl) if dl else 0)
-            except (ValueError, TypeError):
-                pass
-            try:
-                ul_vals.append(float(ul) if ul else 0)
-            except (ValueError, TypeError):
-                pass
-
-        # Summary
-        if dl_vals or ul_vals:
-            pdf.ln(3)
-            pdf.set_font("dejavu", "B", 10)
-            if dl_vals:
-                avg_dl = round(sum(dl_vals) / len(dl_vals), 1)
-                min_dl = round(min(dl_vals), 1)
-                pdf._key_value(f"{s['speedtest_avg']} {s['speedtest_download']}", f"{avg_dl} Mbit/s")
-                pdf._key_value(f"{s['speedtest_min']} {s['speedtest_download']}", f"{min_dl} Mbit/s")
-            if ul_vals:
-                avg_ul = round(sum(ul_vals) / len(ul_vals), 1)
-                min_ul = round(min(ul_vals), 1)
-                pdf._key_value(f"{s['speedtest_avg']} {s['speedtest_upload']}", f"{avg_ul} Mbit/s")
-                pdf._key_value(f"{s['speedtest_min']} {s['speedtest_upload']}", f"{min_ul} Mbit/s")
-
-    # ── Page 4: BNetzA Measurements (if available) ──
-    if bnetz_list:
-        pdf.add_page()
-        pdf._section_title(s["section_bnetz"])
-
-        has_deviation = False
-        for m in bnetz_list:
-            pdf.set_font("dejavu", "B", 10)
-            pdf.cell(0, 6, f"{m.get('date', '')} - {m.get('tariff', '')} ({m.get('provider', '')})", new_x="LMARGIN", new_y="NEXT")
-            pdf.set_font("dejavu", "", 9)
-
-            for direction in _BNETZ_COMPLAINT_KEYS:
-                if ratio := _bnetz_ratio(m, direction):
-                    pdf.cell(0, 5, f"  {direction.capitalize()}: {ratio['avg']} / {ratio['max']} Mbit/s ({ratio['pct']}%)",
-                             new_x="LMARGIN", new_y="NEXT")
-
-            pdf.cell(0, 5, f"  {_bnetz_verdict_line(s, m)}", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(2)
-
-            if "deviation" in (m.get("verdict_download"), m.get("verdict_upload")):
-                has_deviation = True
-
-        if has_deviation:
-            pdf.ln(2)
-            pdf.set_font("dejavu", "B", 9)
-            pdf.set_text_color(231, 76, 60)
-            pdf.multi_cell(0, 4, s["complaint_bnetz_legal"])
-            pdf.set_text_color(0, 0, 0)
-
-    # ── Page 5: Journal Entries ──
-    if entries:
-        pdf.add_page()
-        pdf._section_title(s["section_journal"])
-
-        for entry in entries:
-            pdf.set_font("dejavu", "B", 10)
-            date_str = entry.get("date", "")
-            title = entry.get("title", "")
-            pdf.cell(0, 6, f"{date_str}  -  {title}", new_x="LMARGIN", new_y="NEXT")
-
-            desc = entry.get("description", "")
-            if desc:
-                if len(desc) > 500:
-                    desc = desc[:500] + "..."
-                pdf.set_font("dejavu", "", 9)
-                pdf.multi_cell(0, 4, desc)
-
-            att_count = entry.get("attachment_count", 0)
-            if att_count:
-                pdf.set_font("dejavu", "I", 8)
-                pdf.set_text_color(128, 128, 128)
-                pdf.cell(0, 4, s["journal_attachments"].format(count=att_count), new_x="LMARGIN", new_y="NEXT")
-                pdf.set_text_color(0, 0, 0)
-
-            # Embed image attachments if loader provided
-            if attachment_loader and entry.get("attachments"):
-                for att_meta in entry["attachments"]:
-                    mime = att_meta.get("mime_type", "")
-                    if mime not in ("image/jpeg", "image/png"):
-                        continue
-                    try:
-                        att = attachment_loader(att_meta["id"])
-                        if not att or len(att.get("data", b"")) > 500 * 1024:
-                            continue
-                        img_buf = io.BytesIO(att["data"])
-                        # Check remaining page space
-                        if pdf.get_y() > 220:
-                            pdf.add_page()
-                        pdf.image(img_buf, x=pdf.l_margin, w=min(170, pdf.epw))
-                        pdf.ln(3)
-                    except Exception:
-                        log.warning("Failed to embed attachment %d in incident report", att_meta.get("id", 0))
-
-            pdf.ln(3)
+    _render_evidence(pdf, s, speedtests, bnetz_list, cm_targets, entries, attachment_loader)
 
     # ── Last Page: Complaint Template ──
     pdf.add_page()

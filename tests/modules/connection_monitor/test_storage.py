@@ -392,6 +392,28 @@ class TestSummary:
         assert abs(stats["packet_loss_pct"] - 25.0) < 0.01
 
 
+    def test_window_summaries_combine_raw_samples_with_older_buckets(self, storage, range_samples):
+        tid, now = range_samples
+        hour = (now - 10 * 86400) // 3600 * 3600
+        storage.save_samples([
+            # A pinned day keeps its raw samples next to its bucket; they must not count twice.
+            {"target_id": tid, "timestamp": hour + 60, "latency_ms": 500.0, "timeout": False, "probe_method": "tcp"},
+            # A sample that was never aggregated, for example while the module was off, still counts.
+            {"target_id": tid, "timestamp": now - 12 * 86400, "latency_ms": 30.0, "timeout": False, "probe_method": "tcp"},
+        ])
+        with storage._write() as conn:
+            storage._insert_buckets(conn, [(tid, hour, 3600, 40.0, 40.0, 40.0, 40.0, 10.0, 100)])
+        storage.create_target("Idle", "9.9.9.9")
+
+        summaries = storage.get_window_summaries(now - 20 * 86400, now)
+
+        assert summaries == [{"label": "Test", "host": "1.1.1.1", "sample_count": 105,
+                              "packet_loss_pct": round(100 * 11 / 105, 2), "avg_latency_ms": round(3690 / 94, 1)}]
+        # A window ending where the bucket starts leaves it out; one starting inside it counts the raw sample instead.
+        assert storage.get_window_summaries(now - 20 * 86400, hour)[0]["sample_count"] == 1
+        assert storage.get_window_summaries(hour + 30, hour + 90)[0]["avg_latency_ms"] == 500.0
+
+
 class TestOutages:
     def test_derive_outages(self, storage):
         tid = storage.create_target("Test", "1.1.1.1")

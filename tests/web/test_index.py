@@ -1792,6 +1792,7 @@ def test_report_dialog_lists_only_what_the_letter_and_pdf_contain(client, sample
 
     assert items == [
         "Signal summary",
-        "BNetzA measurement (letter) and before/after comparison (letter and PDF), if included",
+        "Speedtests, Connection Monitor and journal entries from the period, when available",
+        "BNetzA measurement and before/after comparison, if included",
         "Editable complaint letter text plus a PDF package",
     ]
