@@ -24,19 +24,18 @@ impl RawSockets {
     pub fn open_and_drop_privileges() -> io::Result<Self> {
         let v4 = Socket::new(Domain::IPV4, Type::RAW, Some(Protocol::ICMPV4));
         let v6 = Socket::new(Domain::IPV6, Type::RAW, Some(Protocol::ICMPV6));
-        let sockets = match (v4, v6) {
-            (Err(err), Err(_)) => return Err(err),
-            (v4, v6) => Self {
-                v4: v4.ok(),
-                v6: v6.ok(),
-            },
-        };
         // Setting real, effective and saved uid leaves no way back to root.
         let uid = unsafe { libc::getuid() };
         if unsafe { libc::setresuid(uid, uid, uid) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(sockets)
+        match (v4, v6) {
+            (Err(err), Err(_)) => Err(err),
+            (v4, v6) => Ok(Self {
+                v4: v4.ok(),
+                v6: v6.ok(),
+            }),
+        }
     }
 
     pub fn for_addr(&self, addr: &SocketAddr) -> Option<&Socket> {
@@ -145,7 +144,7 @@ pub fn probe(
 
 fn echo_request(v6: bool, ident: u16, seq: u16) -> [u8; 8 + PAYLOAD_SIZE] {
     let mut packet = [0u8; 8 + PAYLOAD_SIZE];
-    packet[0] = if v6 { 128 } else { 8 };
+    packet[0] = icmp_types(v6).0;
     packet[4..6].copy_from_slice(&ident.to_be_bytes());
     packet[6..8].copy_from_slice(&seq.to_be_bytes());
     // The kernel fills the ICMPv6 checksum on raw ICMPv6 sockets.
@@ -167,29 +166,33 @@ fn checksum(data: &[u8]) -> u16 {
     !(sum as u16)
 }
 
+/// ICMP message types (echo request, echo reply, time exceeded) per family.
+fn icmp_types(v6: bool) -> (u8, u8, u8) {
+    if v6 { (128, 129, 3) } else { (8, 0, 11) }
+}
+
 /// Match a received message against our request. Raw ICMPv4 sockets deliver
 /// the IPv4 header, raw ICMPv6 sockets only the ICMPv6 message. A Time
-/// Exceeded message quotes our request after its own 8-byte header.
+/// Exceeded message (code 0: hop limit) quotes our request after its own
+/// 8-byte header.
 fn classify(buf: &[u8], v6: bool, ident: u16, seq: u16) -> Option<Reply> {
-    let (echo_reply, time_exceeded) = if v6 { (129, 3) } else { (0, 11) };
-    let ours = |echo: &[u8]| {
-        echo.get(4..8) == Some(&[ident.to_be_bytes(), seq.to_be_bytes()].concat()[..])
-    };
+    let (echo_request, echo_reply, time_exceeded) = icmp_types(v6);
+    let ([i0, i1], [s0, s1]) = (ident.to_be_bytes(), seq.to_be_bytes());
+    let ours = |message: &[u8], kind: u8| matches!(message, [k, 0, _, _, a, b, c, d, ..] if *k == kind && [*a, *b, *c, *d] == [i0, i1, s0, s1]);
     let icmp = if v6 { buf } else { skip_ipv4_header(buf)? };
-    match icmp {
-        [kind, ..] if *kind == echo_reply && ours(icmp) => Some(Reply::Reached),
-        // Code 0: TTL / hop limit exceeded in transit.
-        [kind, 0, ..] if *kind == time_exceeded => {
-            let quoted = icmp.get(8..)?;
-            let request = if v6 {
-                quoted.get(40..)?
-            } else {
-                skip_ipv4_header(quoted)?
-            };
-            ours(request).then_some(Reply::Hop)
-        }
-        _ => None,
+    if ours(icmp, echo_reply) {
+        return Some(Reply::Reached);
     }
+    let quoted = match icmp {
+        [kind, 0, _, _, _, _, _, _, quoted @ ..] if *kind == time_exceeded => quoted,
+        _ => return None,
+    };
+    let request = if v6 {
+        quoted.get(40..)?
+    } else {
+        skip_ipv4_header(quoted)?
+    };
+    ours(request, echo_request).then_some(Reply::Hop)
 }
 
 fn skip_ipv4_header(packet: &[u8]) -> Option<&[u8]> {
@@ -222,7 +225,7 @@ mod tests {
 
     fn reply(v6: bool, ident: u16, seq: u16) -> Vec<u8> {
         let mut message = echo_request(v6, ident, seq).to_vec();
-        message[0] = if v6 { 129 } else { 0 };
+        message[0] = icmp_types(v6).1;
         message
     }
 
@@ -251,6 +254,18 @@ mod tests {
             (ipv4(20, &icmp(11, 1, &ipv4(20, &own))), None),
             (ipv4(20, &icmp(11, 0, &ipv4(20, &own[..6]))), None),
             (ipv4(20, &own), None),
+            (
+                ipv4(20, &{
+                    let mut r = reply(false, ID, SEQ);
+                    r[1] = 3;
+                    r
+                }),
+                None,
+            ),
+            (
+                ipv4(20, &icmp(11, 0, &ipv4(20, &reply(false, ID, SEQ)))),
+                None,
+            ),
             (vec![0x41, 0, 0, 0, 0, 0, 0, 0], None),
             (vec![], None),
         ];

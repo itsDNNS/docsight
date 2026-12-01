@@ -4,7 +4,7 @@
 //! Prints the round-trip time in ms (exit 0) or TIMEOUT (exit 1); exit 2 on error.
 //! Tries every resolved address within the overall timeout, like the TCP probe.
 
-use docsight_network_helpers::{Reply, format_ms, parse_timeout, probe, resolve, start};
+use docsight_network_helpers::{Reply, fail, format_ms, parse_timeout, probe, resolve, start};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -18,20 +18,25 @@ fn run() -> Result<ExitCode, ExitCode> {
         1,
     )?;
     let total = parse_timeout(extra.first())?;
+    // Only addresses with an open socket share the time budget.
     let addrs = resolve(&host)?;
+    let targets: Vec<_> = addrs
+        .iter()
+        .filter_map(|addr| Some((addr, sockets.for_addr(addr)?)))
+        .collect();
+    if targets.is_empty() {
+        return Err(fail("no usable address"));
+    }
 
     let start = Instant::now();
     let ident = std::process::id() as u16;
     let mut any_sent = false;
-    for (index, addr) in addrs.iter().enumerate() {
+    for (index, (addr, sock)) in targets.iter().enumerate() {
         let remaining = total.saturating_sub(start.elapsed());
         if remaining.is_zero() {
             break;
         }
-        let Some(sock) = sockets.for_addr(addr) else {
-            continue;
-        };
-        let deadline = Instant::now() + per_address_budget(remaining, addrs.len() - index);
+        let deadline = Instant::now() + per_address_budget(remaining, targets.len() - index);
         match probe(sock, addr, ident, index as u16 + 1, deadline) {
             Ok(Some((Reply::Reached, _, rtt))) => {
                 println!("{}", format_ms(rtt));
