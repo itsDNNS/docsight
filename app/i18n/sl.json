@@ -1061,6 +1061,8 @@
   "event_empty_action": "Nastavi obvestila",
   "gaming_speedtest_title": "Manjkajo podatki speedtesta",
   "gaming_speedtest_action": "Nastavi Speedtest Tracker",
+  "gaming_incomplete_title": "Zadnji speedtest je nepopoln",
+  "gaming_incomplete_detail": "Manjkajoče vrednosti v zadnjem rezultatu speedtesta: {metrics}. Ocena potrebuje vse tri meritve iz istega rezultata, nekateri strežniki pa ne sporočajo vseh vrednosti.",
   "bnetz_empty_text": "Naložite poročilo PDF ali CSV meritve z breitbandmessung.de, da ga primerjate s pogodbeno hitrostjo.",
   "seg_empty_action": "Odpri nastavitve razširitev",
   "setup_connection_question": "Kakšno internetno povezavo imate?",

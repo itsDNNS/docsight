@@ -1061,6 +1061,8 @@
   "event_empty_action": "Sett opp varsler",
   "gaming_speedtest_title": "Speedtest-data mangler",
   "gaming_speedtest_action": "Sett opp Speedtest Tracker",
+  "gaming_incomplete_title": "Siste speedtest er ufullstendig",
+  "gaming_incomplete_detail": "Manglende verdier i det siste speedtest-resultatet: {metrics}. Vurderingen trenger alle tre målingene fra samme resultat, og noen servere rapporterer ikke alle verdier.",
   "bnetz_empty_text": "Last opp PDF- eller CSV-rapporten fra en måling på breitbandmessung.de for å sammenligne den med avtalt hastighet.",
   "seg_empty_action": "Åpne utvidelsesinnstillinger",
   "setup_connection_question": "Hva slags internettforbindelse har du?",

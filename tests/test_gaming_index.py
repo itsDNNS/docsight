@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.gaming_index import compute_gaming_index
+from app.gaming_index import compute_gaming_index, missing_gaming_measurements
 
 
 GOOD = {"ping_ms": 15, "jitter_ms": 3, "packet_loss_pct": 0}
@@ -42,3 +42,15 @@ def test_invalid_measurements_are_unavailable(value):
 
 def test_no_speedtest_is_unavailable():
     assert compute_gaming_index(None) is None
+
+
+@pytest.mark.parametrize("speedtest,missing", [
+    (GOOD, []),
+    (None, []),  # no result at all is a different situation
+    ({}, []),
+    ({**GOOD, "packet_loss_pct": None}, ["packet_loss"]),
+    ({**GOOD, "jitter_ms": "bad"}, ["jitter"]),
+    ({"download_mbps": 100}, ["latency", "jitter", "packet_loss"]),
+])
+def test_missing_measurements_are_named(speedtest, missing):
+    assert missing_gaming_measurements(speedtest) == missing
