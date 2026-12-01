@@ -497,6 +497,39 @@ class TestAggregation:
         storage.aggregate_raw_to_buckets(tid, cutoff=base + 60, tz_name="UTC", bucket_seconds=60)
         assert storage.get_aggregated_samples(tid, bucket_seconds=60)[0]["p95_latency_ms"] == 19.0
 
+    @pytest.mark.parametrize("roll_up", [False, True])
+    def test_a_cutoff_inside_a_bucket_never_splits_it(self, storage, roll_up):
+        """Runs whose cutoff falls inside a bucket keep that bucket whole instead of overwriting it with a part."""
+        tid = storage.create_target("Test", "1.1.1.1")
+        base = 1700000100.0  # starts a minute and a five-minute bucket
+        storage.save_samples([
+            {"target_id": tid, "timestamp": base + i * 5, "latency_ms": 10.0 + i, "timeout": False, "probe_method": "tcp"}
+            for i in range(60)  # five minutes, twelve samples per minute
+        ])
+        if roll_up:
+            storage.aggregate_raw_to_buckets(tid, cutoff=base + 300, tz_name="UTC", bucket_seconds=60)
+            cuts, step = (base + 150, base + 300), lambda c: storage.reaggregate_buckets(tid, cutoff=c, source_seconds=60, target_seconds=300)
+            size, expected = 300, [(base, 60)]
+        else:
+            cuts, step = (base + 30, base + 90, base + 120), lambda c: storage.aggregate_raw_to_buckets(tid, cutoff=c, tz_name="UTC", bucket_seconds=60)
+            size, expected = 60, [(base, 12), (base + 60, 12)]
+        for cutoff in cuts:
+            step(cutoff)
+        agg = storage.get_aggregated_samples(tid, bucket_seconds=size)
+        assert [(b["bucket_start"], b["sample_count"]) for b in agg] == expected
+
+    def test_a_partial_rebuild_keeps_the_whole_bucket(self, storage):
+        """Aggregating fewer samples into an existing bucket (pinned raw data) leaves the whole bucket in place."""
+        tid = storage.create_target("Test", "1.1.1.1")
+        base = 1700000100.0
+        rows = [{"target_id": tid, "timestamp": base + i * 5, "latency_ms": 10.0, "timeout": False, "probe_method": "tcp"}
+                for i in range(12)]
+        storage.save_samples(rows)
+        storage.aggregate_raw_to_buckets(tid, cutoff=base + 60, tz_name="UTC", bucket_seconds=60)
+        storage.save_samples(rows[6:])
+        storage.aggregate_raw_to_buckets(tid, cutoff=base + 60, tz_name="UTC", bucket_seconds=60)
+        assert [b["sample_count"] for b in storage.get_aggregated_samples(tid, bucket_seconds=60)] == [12]
+
     def test_aggregate_all_timeout_bucket(self, storage):
         """A bucket with only timeouts should have null latencies and 100% loss."""
         tid = storage.create_target("Test", "1.1.1.1")

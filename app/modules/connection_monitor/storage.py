@@ -384,12 +384,19 @@ class ConnectionMonitorStorage(DatabaseAccess):
     @staticmethod
     def _insert_buckets(conn, buckets: list[tuple]) -> int:
         for bucket in buckets:
+            # Pinned raw samples are aggregated again on every run; a bucket only gives way to one
+            # built from at least as many samples, so a partial rebuild cannot replace a whole bucket.
             conn.execute(
-                """INSERT OR REPLACE INTO connection_samples_aggregated
+                """INSERT INTO connection_samples_aggregated
                    (target_id, bucket_start, bucket_seconds,
                     avg_latency_ms, min_latency_ms, max_latency_ms,
                     p95_latency_ms, packet_loss_pct, sample_count)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (target_id, bucket_start, bucket_seconds) DO UPDATE SET
+                    avg_latency_ms = excluded.avg_latency_ms, min_latency_ms = excluded.min_latency_ms,
+                    max_latency_ms = excluded.max_latency_ms, p95_latency_ms = excluded.p95_latency_ms,
+                    packet_loss_pct = excluded.packet_loss_pct, sample_count = excluded.sample_count
+                   WHERE excluded.sample_count >= connection_samples_aggregated.sample_count""",
                 bucket,
             )
         return len(buckets)
@@ -403,6 +410,8 @@ class ConnectionMonitorStorage(DatabaseAccess):
         per bucket. Deletes aggregated raw samples. Returns number of
         buckets created.
         """
+        # Only whole buckets: a later run would replace a bucket split at the cutoff with its rest.
+        cutoff -= cutoff % bucket_seconds
         with self._write() as conn:
             rows = conn.execute(
                 """SELECT timestamp, latency_ms, timeout
@@ -460,6 +469,7 @@ class ConnectionMonitorStorage(DatabaseAccess):
         p95 is approximated as MAX(p95) of constituent buckets.
         Returns number of target buckets created.
         """
+        cutoff -= cutoff % target_seconds  # only whole target buckets, as above
         with self._write() as conn:
             rows = conn.execute(
                 """SELECT bucket_start, avg_latency_ms, min_latency_ms,
