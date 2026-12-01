@@ -25,3 +25,6 @@ config.json
 # Editor files
 .vscode
 .idea
+
+# Local Rust build output
+tools/network-helpers/target

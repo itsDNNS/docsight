@@ -10,19 +10,44 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes --prefix=/install -r requirements.txt
-COPY tools/icmp_probe_helper.c /build/icmp_probe_helper.c
-COPY tools/traceroute_helper.c /build/traceroute_helper.c
-RUN mkdir -p /build/out && \
-    gcc -O2 -Wall -o /build/out/docsight-icmp-helper /build/icmp_probe_helper.c && \
-    gcc -O2 -Wall -o /build/out/docsight-traceroute-helper /build/traceroute_helper.c
+
+# --- helper stage: setuid network helpers (Rust) ---
+# Runs on the build platform and cross-compiles, so the arm images do not
+# build Rust under QEMU. Debian 13 matches the runtime glibc.
+FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS helpers
+ARG TARGETPLATFORM
+WORKDIR /src
+COPY tools/network-helpers/ .
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    set -eu; \
+    case "$TARGETPLATFORM" in \
+        linux/amd64) target=x86_64-unknown-linux-gnu arch=amd64 ;; \
+        linux/arm64) target=aarch64-unknown-linux-gnu arch=arm64 ;; \
+        linux/arm/v7) target=armv7-unknown-linux-gnueabihf arch=armhf ;; \
+        *) echo "unsupported platform: $TARGETPLATFORM" >&2; exit 1 ;; \
+    esac; \
+    linker=cc; \
+    if [ "$arch" != "$(dpkg --print-architecture)" ]; then \
+        gnu="$(echo "$target" | sed 's/-unknown//; s/^armv7/arm/')"; \
+        apt-get update; \
+        apt-get install -y --no-install-recommends \
+            "gcc-$(echo "$gnu" | tr _ -)" "libc6-dev-$arch-cross"; \
+        rm -rf /var/lib/apt/lists/*; \
+        rustup target add "$target"; \
+        linker="$gnu-gcc"; \
+    fi; \
+    cargo build --release --locked --target "$target" \
+        --config "target.$target.linker=\"$linker\""; \
+    mkdir /out; \
+    cp "target/$target/release/docsight-icmp-helper" \
+       "target/$target/release/docsight-traceroute-helper" /out/
 
 # --- runtime stage: slim final image ---
 FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
 WORKDIR /app
 
 COPY --from=builder /install /usr/local
-COPY --from=builder /build/out/docsight-icmp-helper /usr/local/bin/docsight-icmp-helper
-COPY --from=builder /build/out/docsight-traceroute-helper /usr/local/bin/docsight-traceroute-helper
+COPY --from=helpers /out/ /usr/local/bin/
 
 # Keep elevated privileges scoped to the dedicated ICMP helper.
 RUN apt-get update && apt-get install -y --no-install-recommends \

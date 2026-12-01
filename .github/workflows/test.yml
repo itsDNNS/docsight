@@ -202,6 +202,11 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
+      - name: Test network helpers
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --locked --manifest-path tools/network-helpers/Cargo.toml
+
       - name: Run tests
         run: python -m pytest tests/ -n auto --tb=short --ignore=tests/e2e -m "not wiki"
 
