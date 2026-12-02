@@ -112,7 +112,8 @@
         {% set eff_booked_dl = booked_download if (booked_download and booked_download > 0) else ((connection_info.max_downstream_kbps // 1000) if connection_info and connection_info.max_downstream_kbps else 0) %}
         {% set eff_booked_ul = booked_upload if (booked_upload and booked_upload > 0) else ((connection_info.max_upstream_kbps // 1000) if connection_info and connection_info.max_upstream_kbps else 0) %}
         {% if eff_booked_dl > 0 %}
-            {% set dl_ratio = speedtest_latest.download_mbps / eff_booked_dl %}
+            {# Rounded like the percentage shown on Home, so the number and its color agree. #}
+            {% set dl_ratio = (speedtest_latest.download_mbps / eff_booked_dl * 100)|round(0) / 100 %}
             {% if dl_ratio >= 0.8 %}
                 {% set speed_health = 'health-good' %}
                 {% set dl_val_class = 'val-good' %}
@@ -439,12 +440,16 @@
             <span class="home-kpi-label"><i data-lucide="rabbit"></i>{{ t.home_kpi_last_speedtest }}{% if speedtest_levels %} <span class="glossary-hint" data-glossary-term-id="speedtest" data-glossary-term-label="{{ t.glossary_page_title }}"><i data-lucide="info"></i><div class="glossary-popover">{{ speedtest_levels.get('eli5', '') }} {{ speedtest_levels.get('advanced', '') }}</div></span>{% endif %}</span>
             <a class="home-kpi-link" href="#speedtest">
                 <span class="home-kpi-trace">
-                    <span class="home-kpi-value"><strong class="num">{{ speedtest_latest.download_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.download_mbps|fmt_speed_unit }}</small> / <strong class="num">{{ speedtest_latest.upload_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.upload_mbps|fmt_speed_unit }}</small></span>
+                    <span class="home-kpi-value home-kpi-speeds">
+                        {% for dir, mbps in (('down', speedtest_latest.download_mbps), ('up', speedtest_latest.upload_mbps)) %}
+                        <span><i data-lucide="arrow-{{ dir }}" aria-hidden="true"></i><span class="sr-only">{{ t.download if dir == 'down' else t.upload }}</span> <strong class="num">{{ mbps|fmt_speed_value }}</strong> <small>{{ mbps|fmt_speed_unit }}</small></span>
+                        {% endfor %}
+                    </span>
                     {% if ',' in speedtest_trace %}{# a trace needs two results; otherwise no empty box #}
                     <canvas class="metric-spark home-source-micro" id="spark-speed" data-spark-key="speedtest_download" data-spark-values="{{ speedtest_trace }}" data-spark-color="--accent" aria-hidden="true" data-preserve-node></canvas>
                     {% endif %}
                 </span>
-                <span class="home-kpi-sub">{% if speedtest_latest.ping_ms is not none %}{{ t.ping }} {{ speedtest_latest.ping_ms|round(0)|int }} ms{% endif %}{% if kpi_contract_pct is not none %}{% if speedtest_latest.ping_ms is not none %} · {% endif %}{{ t.home_kpi_of_contract.replace('{pct}', kpi_contract_pct|string) }}{% endif %}</span>
+                <span class="home-kpi-sub">{% if speedtest_latest.ping_ms is not none %}{{ t.ping }} {{ speedtest_latest.ping_ms|round(0)|int }} ms{% endif %}{% if kpi_contract_pct is not none %}{% if speedtest_latest.ping_ms is not none %} · {% endif %}<span class="{{ dl_val_class }}">{{ t.home_kpi_of_contract.replace('{pct}', kpi_contract_pct|string) }}</span>{% endif %}</span>
             </a>
         </div>
         {% elif has_speedtest and speedtest_configured %}

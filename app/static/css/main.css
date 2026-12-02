@@ -1855,7 +1855,12 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .home-kpi-value strong { font-size: 1.9rem; font-weight: 650; line-height: 1.15; color: var(--text); letter-spacing: -0.01em; }
 .home-kpi-sub { font-size: var(--fs-min); color: var(--muted); }
 /* The latest speedtest and its trace stand together in the middle of the column. */
-.home-kpi-trace { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 12px; }
+/* Download above upload, each with its arrow, so two speeds in different units read at a glance. */
+.home-kpi-speeds { display: inline-grid; justify-items: start; row-gap: 2px; }
+.home-kpi-speeds > span { display: inline-flex; align-items: baseline; gap: 4px; }
+.home-kpi-speeds svg { width: 15px; height: 15px; align-self: center; color: var(--muted); }
+.home-kpi-speeds strong { font-size: 1.45rem; }
+.home-kpi-trace { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; }
 .home-kpi-empty .home-kpi-sub { color: var(--accent); }
 .home-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-xl, 32px); margin-bottom: var(--space-lg); }
 .home-findings h2, .home-events h2 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 650; color: var(--text); }
@@ -1899,9 +1904,10 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .home-source-meta:empty::before { display: none; }
 /* Until the monitor reports readings, its column says only that: no "live", no older trace. */
 #cm-source:not([data-cm-state="active"]) :is(.home-source-age, .home-source-micro) { visibility: hidden; }
-.home-source[data-cm-health="good"] .home-source-meta, .home-source[data-verdict="ok"] .home-source-meta { color: var(--good); }
-.home-source[data-cm-health="warn"] .home-source-meta { color: var(--warn); }
-.home-source[data-cm-health="crit"] .home-source-meta, .home-source[data-verdict="deviation"] .home-source-meta { color: var(--crit); }
+/* Small status text on Home: the status color mixed with the text color reaches 4.5:1 in every theme. */
+.home-source[data-cm-health="good"] .home-source-meta, .home-source[data-verdict="ok"] .home-source-meta, .home-kpi-sub .val-good { color: color-mix(in srgb, var(--good) 70%, var(--text)); }
+.home-source[data-cm-health="warn"] .home-source-meta, .home-kpi-sub .val-warn { color: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+.home-source[data-cm-health="crit"] .home-source-meta, .home-source[data-verdict="deviation"] .home-source-meta, .home-kpi-sub .val-bad { color: color-mix(in srgb, var(--crit) 70%, var(--text)); }
 .home-source[data-verdict="ok"] .home-source-bar i { background: color-mix(in srgb, var(--good) 70%, transparent); }
 .home-source[data-verdict="deviation"] .home-source-bar i { background: color-mix(in srgb, var(--crit) 70%, transparent); }
 @media (max-width: 900px) {
