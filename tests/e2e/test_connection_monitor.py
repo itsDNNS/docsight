@@ -474,14 +474,36 @@ def test_connection_monitor_settings_keep_the_list_retry_only_while_the_list_is_
     expect(error).to_have_text("Network error")
 
 
-def _drag(page, start, end):
+def _drag(page, start, end, release=True):
     """Drag across the chart between two fractions of its width."""
     box = page.locator("#cm-combined-chart .u-over").bounding_box()
     y = box["y"] + box["height"] / 2
     page.mouse.move(box["x"] + box["width"] * start, y)
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] * end, y, steps=8)
-    page.mouse.up()
+    if release:
+        page.mouse.up()
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_connection_monitor_shows_the_range_while_dragging(demo_page, theme):
+    """The range being dragged is shaded so the zoom is not picked blind."""
+    page = demo_page
+    _route_monitor(page, [PROBE], {1: _samples(time.time())}, {"1": {"avg_latency_ms": 12}}, {})
+    page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+    _drag(page, 0.3, 0.6, release=False)
+    try:
+        # A tint of the accent: wide, clearly opaque and not a dark veil (channels normalized to 0..1).
+        shade = page.evaluate("""() => {
+            const el = document.querySelector('#cm-combined-chart .u-select');
+            const color = getComputedStyle(el).backgroundColor;
+            const [r, g, b, a = 1] = (color.match(/[\\d.]+/g) || []).map(Number);
+            const scale = color.startsWith('color(') ? 1 : 255;
+            return {color, width: el.getBoundingClientRect().width, alpha: a, brightest: Math.max(r, g, b) / scale};
+        }""")
+    finally:
+        page.mouse.up()
+    assert shade["width"] > 50 and shade["alpha"] >= 0.15 and shade["brightest"] > 0.3, shade
 
 
 def _samples(now):
