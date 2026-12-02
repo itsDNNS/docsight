@@ -348,6 +348,15 @@ def test_recorded_hops_summarize_exactly_like_live_rounds_at_every_age(storage, 
     assert resolution == {0: 0, 2 * 86400: 300}.get(max(ages), 3600)
 
 
+def test_a_zoom_inside_one_bucket_shows_that_bucket(storage):
+    tid, start = storage.create_target("Test", "1.1.1.1"), 1_000_200.0
+    for i in range(3):
+        storage.save_hop_round(tid, start + 60 * i, _round(("1.1.1.1", 9.0 + i)))
+    storage.aggregate_hops(now=start + 2 * 86400)
+    hops, resolution = storage.hop_period(tid, start + 30, start + 90)
+    assert (hops[0]["sent"], hops[0]["avg_ms"], resolution) == (3, 10.0, 300)
+
+
 def test_deleting_a_target_deletes_its_recorded_hops(storage):
     tid = storage.create_target("Test", "1.1.1.1")
     storage.save_hop_round(tid, 1000.0, _round(("1.1.1.1", 9.0)))

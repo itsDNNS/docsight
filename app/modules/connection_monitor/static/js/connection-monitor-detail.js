@@ -449,9 +449,9 @@
 
                 var meta = allTargetData.length > 0 ? allTargetData[0].meta : null;
                 if (meta && meta.resolution) lastResolution = meta.resolution;
+                lastWindow = {start: start, end: end};
                 hideNoData();
                 lastTargetData = allTargetData;
-                lastWindow = {start: start, end: end};
                 if (!chartView) renderNumbers(allTargetData);
                 var outages = renderOutages(groupOutages(allOutageData));
                 var chartRange = pinnedDayView ? 86400 : currentRange;
@@ -520,8 +520,8 @@
     /* The chart reports its visible period after a zoom; the numbers follow it. A restored zoom
        can be reported twice for one load; it is fetched once. */
     function showChartView(view) {
-        var key = view ? view.start + ':' + view.end + ':' + loadSeq : null;
-        if (key && key === shownViewKey) return;
+        var key = (view ? view.start + ':' + view.end : 'all') + ':' + loadSeq;
+        if (key === shownViewKey) return;
         shownViewKey = key;
         var seq = ++viewSeq;
         var wasZoomed = !!chartView;
@@ -572,7 +572,9 @@
         var expert = document.getElementById('cm-expert-switch');
         var panel = document.getElementById('cm-traceroute-panel');
         if (expert) expert.setAttribute('aria-checked', String(on));
-        if (panel) panel.hidden = !on;
+        // Only a change of what is shown starts or stops the hops; loads and zooms reach them through the chart.
+        if (!panel || panel.hidden === !on) return;
+        panel.hidden = !on;
         syncHops();
     }
 

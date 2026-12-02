@@ -28,15 +28,16 @@ HOP_300S_MAX_AGE = 30 * 86400
 # change between neighbouring summaries in time order, as merge() does. The lower bound keeps the index in
 # use: no bucket is longer than an hour.
 _HOP_PERIOD_SQL = """
-WITH parts AS MATERIALIZED (
+WITH parts AS (
     SELECT timestamp AS ts, 0 AS seq, bucket_seconds, hop_index, sent, answered, rtt_sum, rtt_min, rtt_max,
            jitter_sum, jitter_pairs, first_ms, last_ms, addresses
     FROM hop_buckets
     WHERE target_id = :target AND timestamp > :start - 3600 AND timestamp < :end AND timestamp + bucket_seconds > :start
     UNION ALL
-    SELECT timestamp, id, 0, hop_index, 1, rtt_ms IS NOT NULL, IFNULL(rtt_ms, 0), rtt_ms, rtt_ms, 0, 0, rtt_ms, rtt_ms,
-           CASE WHEN hop_ip IS NULL OR rtt_ms IS NULL THEN '{}' ELSE json_object(hop_ip, hop_host) END
-    FROM hop_samples WHERE target_id = :target AND timestamp >= :start AND timestamp < :end
+    SELECT timestamp, id, 0, hop_index, 1, rtt IS NOT NULL, IFNULL(rtt, 0), rtt, rtt, 0, 0, rtt, rtt,
+           CASE WHEN rtt IS NULL THEN '{}' ELSE json_object(hop_ip, hop_host) END
+    FROM (SELECT *, CASE WHEN hop_ip IS NOT NULL THEN rtt_ms END AS rtt FROM hop_samples
+          WHERE target_id = :target AND timestamp >= :start AND timestamp < :end)
 ), sums AS (
     SELECT hop_index, SUM(sent) AS sent, SUM(answered) AS answered, SUM(rtt_sum) AS rtt_sum, MIN(rtt_min) AS rtt_min,
            MAX(rtt_max) AS rtt_max, SUM(jitter_sum) AS jitter_sum, SUM(jitter_pairs) AS jitter_pairs,
@@ -48,8 +49,9 @@ WITH parts AS MATERIALIZED (
         FROM parts WHERE answered > 0
     ) GROUP BY hop_index
 ), seen AS (
-    -- Addresses in the order they first answered.
-    SELECT q.hop_index, j.key AS ip, MAX(j.value) AS host, MIN(printf('%020.6f %015d %06d', q.ts, q.seq, j.id)) AS first
+    -- Addresses in the order they first answered, each with its first known host name.
+    SELECT q.hop_index, j.key AS ip, MIN(printf('%020.6f %015d %06d', q.ts, q.seq, j.id)) AS first,
+           substr(MIN(CASE WHEN j.value IS NOT NULL THEN printf('%020.6f %015d %06d ', q.ts, q.seq, j.id) || j.value END), 45) AS host
     FROM parts q, json_each(q.addresses) j GROUP BY q.hop_index, j.key
 ), addrs AS (
     SELECT hop_index, json_group_array(json_array(ip, host)) AS addresses FROM (SELECT * FROM seen ORDER BY hop_index, first)

@@ -691,6 +691,14 @@ def test_connection_monitor_hops_of_the_shown_period(demo_page, recording):
     calls = _route_hops(page, lambda request: {"json": period if request.method == "GET" else HOPS})
     _open_cm(page, expert=True)
     expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    # The page handles the answers on timers; three seconds of the paused clock let the load finish.
+    range_change = lambda value: (len(calls), page.locator(f'#cm-range-tabs [data-cm-range="{value}"]').click(),
+                                  page.wait_for_load_state("networkidle"), page.clock.run_for(3000),
+                                  page.wait_for_load_state("networkidle"))[0]
+    # A new range neither restarts nor asks the live measurement again.
+    asked = range_change(86400)
+    page.wait_for_timeout(500)
+    assert calls[asked:] == []
     with page.expect_request(_hop_request("DELETE")), page.expect_request(_hop_request("GET")) as whole:
         page.locator('#cm-hops-mode [data-hops-mode="period"]').click()
     expect(page.locator('#cm-hops-mode [data-hops-mode="period"]')).to_have_attribute("aria-pressed", "true")
@@ -703,10 +711,15 @@ def test_connection_monitor_hops_of_the_shown_period(demo_page, recording):
     expect(unrecorded).to_be_hidden()
     expect(page.locator("#cm-hops-status")).to_have_text("")
     expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    # One question per new range, for that range.
+    with page.expect_request(_hop_request("GET")) as ranged:
+        asked = range_change(604800)
+    page.wait_for_timeout(500)
+    assert [m for m, _ in calls[asked:]] == ["GET"]
     with page.expect_request(_hop_request("GET")) as zoomed:
         _drag(page, 0.4, 0.6)
     span = lambda url: float(re.search(r"end=([\d.]+)", url)[1]) - float(re.search(r"start=([\d.]+)", url)[1])
-    assert span(zoomed.value.url) < span(whole.value.url) / 2
+    assert span(zoomed.value.url) < span(ranged.value.url) / 2 and span(ranged.value.url) > span(whole.value.url)
     assert [m for m, _ in calls].count("POST") == 1
 
 
