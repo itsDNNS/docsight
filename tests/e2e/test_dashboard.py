@@ -13,6 +13,15 @@ SPARK_DRAWN = """() => {
 }"""
 
 
+def test_home_traces_follow_a_theme_switched_on_another_view(demo_page):
+    """A theme changed while Home is hidden repaints the traces once Home is shown again."""
+    demo_page.wait_for_function(SPARK_DRAWN)
+    open_view(demo_page, "events")
+    demo_page.evaluate("document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light')")
+    open_view(demo_page, "live")
+    demo_page.wait_for_function(SPARK_DRAWN)
+
+
 class TestDashboardLoad:
     """Basic page load and structure."""
 
@@ -396,7 +405,7 @@ class TestDashboardSections:
         for count, change in ((3, f"{source}.after({source}.cloneNode(true))"), (2, f"{source}.nextElementSibling.remove()"), (1, f"{source}.remove()")):
             demo_page.evaluate(change)
             row = demo_page.evaluate(measure)
-            rows = count if width < 640 else 1
+            rows = count if width <= 640 else 1
             assert (row["count"], row["widths"], row["rows"]) == (count, 1, rows) and row["offset"] <= 1 and row["overflow"] <= 0, row
 
     def test_sources_show_age_reading_trace_and_state(self, demo_page):
@@ -409,8 +418,8 @@ class TestDashboardSections:
         assert "--home-source-fill" in bnetz.locator(".home-source-bar").get_attribute("style")
         expect(demo_page.locator(".home-sources a[href='#speedtest']")).to_have_count(0)
 
-    @pytest.mark.parametrize("answer", [{"json": {}}, {"status": 503}])
-    def test_a_quiet_connection_monitor_shows_no_live_age_trace_or_lone_dot(self, demo_page, answer):
+    @pytest.mark.parametrize("answer, meta", [({"json": {}}, "text"), ({"status": 503}, "none")])
+    def test_a_quiet_connection_monitor_shows_no_live_age_trace_or_lone_dot(self, demo_page, answer, meta):
         demo_page.route("**/api/connection-monitor/summary", lambda route: route.fulfill(**answer))
         demo_page.reload(wait_until="networkidle")
         source = demo_page.locator("#cm-source")
@@ -418,7 +427,7 @@ class TestDashboardSections:
         for part in (".home-source-age", ".home-source-micro"):
             assert source.locator(part).evaluate("el => getComputedStyle(el).visibility") == "hidden"
         dot = source.locator(".home-source-meta").evaluate("el => el.textContent ? 'text' : getComputedStyle(el, '::before').display")
-        assert dot in ("text", "none")
+        assert dot == meta
 
     def test_the_bnetza_date_keeps_its_day_west_of_utc(self, demo_page):
         context = demo_page.context.browser.new_context(timezone_id="America/Los_Angeles", locale="en-US")

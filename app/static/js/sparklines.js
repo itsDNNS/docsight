@@ -37,7 +37,8 @@
     }
 
     function drawSparkline(canvas, values, color) {
-        if (!canvas || values.length < 2) return;
+        // A canvas in a hidden view has no size; keep its last drawing until it is shown again.
+        if (!canvas || values.length < 2 || !canvas.clientWidth) return;
 
         var dpr = window.devicePixelRatio || 1;
         var w = canvas.clientWidth;
