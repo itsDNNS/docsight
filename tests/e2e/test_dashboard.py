@@ -593,7 +593,7 @@ class TestCalmRefresh:
         assert demo_page.evaluate("window.before === document.getElementById('cm-source') && before.textContent === beforeValue")
         assert demo_page.locator("#view-dashboard svg.lucide").count() > 0
         expect(demo_page.locator("#snapshot-age .snapshot-age-text")).to_have_text("Last reading 5 min ago")
-        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).not_to_be_empty()
+        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).to_have_text("5m")
 
     @pytest.mark.parametrize("answer", ["redirect", "no-home"])
     def test_an_answer_without_home_changes_nothing(self, demo_page, answer):

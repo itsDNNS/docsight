@@ -353,7 +353,7 @@
                         <span class="hero-meta-tail">
                             {% if snapshot_at %}
                             <time class="hero-meta-item" id="snapshot-age" data-snapshot-at="{{ snapshot_at|int }}">
-                                <i data-lucide="history" aria-hidden="true"></i><span class="snapshot-age-time" aria-hidden="true"></span><span class="sr-only snapshot-age-text"></span>
+                                <span class="snapshot-age-time" aria-hidden="true"></span><span class="sr-only snapshot-age-text"></span>
                             </time>
                             {% endif %}
                             <button type="button" class="hero-meta-item desktop-only hero-refresh-button" title="{{ t.refresh }}" aria-label="{{ t.refresh }}"

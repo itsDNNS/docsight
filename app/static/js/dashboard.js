@@ -257,16 +257,18 @@ formatDocsightTimes(document);
         refreshData();
     });
 
-    /* The time of the reading in the Home meta row; screen readers and the tooltip get "Last reading N min ago". */
+    /* The age of the reading in the Home meta row, short like the uptime next to it ("4m", "1h 5m", "2d 3h");
+       screen readers and the tooltip get "Last reading N min ago". */
     function updateSnapshotAge() {
         var el = document.getElementById('snapshot-age');
         var at = el ? Number(el.getAttribute('data-snapshot-at')) * 1000 : NaN;
         if (!at || !isFinite(at)) return;
         var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
         var age = minutes === 0 ? T.settings_status_last_poll_now : T.settings_status_last_poll.replace('{minutes}', minutes);
+        var h = Math.floor(minutes / 60), d = Math.floor(h / 24);
         el.dateTime = new Date(at).toISOString();
         var visible = el.querySelector('.snapshot-age-time');
-        visible.textContent = formatDocsightTime(el.dateTime, 'time');
+        visible.textContent = d ? d + 'd ' + (h % 24) + 'h' : h ? h + 'h ' + (minutes % 60) + 'm' : Math.max(1, minutes) + 'm';
         visible.title = age;  // On the part screen readers skip, so the sentence is read once
         el.querySelector('.snapshot-age-text').textContent = age;
     }
