@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "expected_total": 733,
+  "expected_total": 738,
   "baseline_cpu_seconds": 1767.127,
   "baseline_cases": 696,
   "baseline_calibration_seconds": 0.058163,
@@ -84,7 +84,7 @@
     },
     {
       "id": 6,
-      "collected_cases": 150,
+      "collected_cases": 155,
       "files": [
         "test_community_drivers.py",
         "test_comparison.py",

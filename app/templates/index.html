@@ -772,18 +772,19 @@
     <nav class="home-sources" aria-label="{{ t.home_sources_label }}">
         {% if show_cm_source %}
         <a class="home-source" id="cm-source" href="#connection-monitor" data-cm-state="unknown" data-preserve-node>
-            <span class="home-source-head"><i data-lucide="satellite-dish"></i>{{ t.get('docsight.connection_monitor.connection_monitor', 'Connection Monitor') }}<span class="home-source-age">{{ t.home_source_live }}</span></span>
+            <span class="home-source-head"><i data-lucide="satellite-dish"></i>{{ t.get('docsight.connection_monitor.connection_monitor', 'Connection Monitor') }} <span class="home-source-age">{{ t.home_source_live }}</span></span>
             <strong class="home-source-value num" id="cm-source-value">&ndash;</strong>
-            <canvas class="metric-spark home-source-micro" id="spark-cm-source" data-spark-key="connection_monitor_latency_ms" data-spark-color="#38bdf8" aria-hidden="true"></canvas>
+            <canvas class="metric-spark home-source-micro" id="spark-cm-source" data-spark-key="connection_monitor_latency_ms" data-spark-color="--accent" aria-hidden="true"></canvas>
             <span class="home-source-meta" id="cm-source-state"></span>
         </a>
         {% endif %}
         {% if show_bnetz_source %}
-        {% set bnetz_dl_pct = ((bnetz_latest.download_measured_avg / bnetz_latest.download_max_tariff * 100)|round(0)|int) if bnetz_latest.download_max_tariff and bnetz_latest.download_measured_avg else 0 %}
+        {# A share needs both a measured average and a booked maximum; without them the reading stays open. #}
+        {% set bnetz_dl_pct = ((bnetz_latest.download_measured_avg / bnetz_latest.download_max_tariff * 100)|round(0)|int) if bnetz_latest.download_measured_avg is not none and (bnetz_latest.download_max_tariff or 0) > 0 else none %}
         <a class="home-source" id="bnetz-source" href="#bnetz" data-verdict="{{ bnetz_latest.verdict }}">
-            <span class="home-source-head"><i data-lucide="file-check"></i>BNetzA{% if bnetz_latest.date %}<time class="home-source-age" datetime="{{ bnetz_latest.date }}" data-docsight-time="date">{{ bnetz_latest.date }}</time>{% endif %}</span>
-            <strong class="home-source-value num">{% if bnetz_latest.download_measured_avg is none %}&ndash;{% else %}{{ bnetz_dl_pct }}<small>{{ t.home_source_of_tariff }}</small>{% endif %}</strong>
-            <span class="home-source-bar" style="--home-source-fill: {{ bnetz_dl_pct }}%" aria-hidden="true"><i></i></span>
+            <span class="home-source-head"><i data-lucide="file-check"></i>BNetzA{% if bnetz_latest.date %} <time class="home-source-age" datetime="{{ bnetz_latest.date }}" data-docsight-time="date">{{ bnetz_latest.date }}</time>{% endif %}</span>
+            <strong class="home-source-value num">{% if bnetz_dl_pct is none %}&ndash;{% else %}{{ bnetz_dl_pct }} <small>{{ t.home_source_of_tariff }}</small>{% endif %}</strong>
+            {% if bnetz_dl_pct is not none %}<span class="home-source-bar" style="--home-source-fill: {{ bnetz_dl_pct }}%" aria-hidden="true"><i></i></span>{% endif %}
             <span class="home-source-meta">{{ t['bnetz_verdict_' ~ bnetz_latest.verdict] }}</span>
         </a>
         {% endif %}

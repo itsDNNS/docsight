@@ -6,6 +6,12 @@ import pytest
 from playwright.sync_api import expect
 from tests.e2e.support.navigation import open_channel_families, open_view
 
+# The Home source trace has painted pixels.
+SPARK_DRAWN = """() => {
+    const c = document.getElementById('spark-cm-source');
+    return !!c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v);
+}"""
+
 
 class TestDashboardLoad:
     """Basic page load and structure."""
@@ -365,7 +371,7 @@ class TestDashboardSections:
         demo_page.reload(wait_until="networkidle")
 
         source = demo_page.locator("#cm-source")
-        expect(demo_page.locator("#cm-source-value")).to_have_text("39.9ms")
+        expect(demo_page.locator("#cm-source-value")).to_have_text("39.9 ms")
         expect(demo_page.locator("#cm-source-state")).to_have_text("1/1 reachable")
         expect(source).to_have_attribute("data-cm-state", "active")
         expect(source).to_have_attribute("data-cm-health", "good")
@@ -373,38 +379,58 @@ class TestDashboardSections:
         source.click()
         expect(demo_page.locator("#view-connection-monitor")).to_be_visible()
 
-    @pytest.mark.parametrize("width", [1280, 390])
+    @pytest.mark.parametrize("width", [768, 900, 1280, 390])
     def test_sources_stand_as_a_centered_group_of_equal_columns(self, demo_page, width):
-        """Two sources or one: equal columns centered under Home, nothing wider than the page."""
+        """One to three sources share one width, stay centered on one row and only stack on phones."""
         demo_page.set_viewport_size({"width": width, "height": 900})
         measure = """() => {
             const nav = document.querySelector('.home-sources').getBoundingClientRect();
             const cols = [...document.querySelectorAll('.home-sources .home-source')].map(el => el.getBoundingClientRect());
             const left = Math.min(...cols.map(r => r.left)), right = Math.max(...cols.map(r => r.right));
-            return {count: cols.length, widths: cols.map(r => Math.round(r.width)),
+            return {count: cols.length, widths: new Set(cols.map(r => Math.round(r.width))).size,
+                    rows: new Set(cols.map(r => Math.round(r.top))).size,
                     offset: Math.abs((left + right) / 2 - (nav.left + nav.right) / 2),
                     overflow: document.documentElement.scrollWidth - innerWidth};
         }"""
-        for count in (2, 1):
-            if count == 1:
-                demo_page.evaluate("document.getElementById('bnetz-source').remove()")
+        source = "document.getElementById('bnetz-source')"
+        for count, change in ((3, f"{source}.after({source}.cloneNode(true))"), (2, f"{source}.nextElementSibling.remove()"), (1, f"{source}.remove()")):
+            demo_page.evaluate(change)
             row = demo_page.evaluate(measure)
-            assert row["count"] == count and len(set(row["widths"])) == 1 and row["offset"] <= 1 and row["overflow"] <= 0, row
+            rows = count if width < 640 else 1
+            assert (row["count"], row["widths"], row["rows"]) == (count, 1, rows) and row["offset"] <= 1 and row["overflow"] <= 0, row
 
     def test_sources_show_age_reading_trace_and_state(self, demo_page):
         """Connection Monitor: live, latency, 24 h trace, reachable targets; BNetzA: date, share of the tariff, bar, verdict."""
         expect(demo_page.locator("#cm-source")).to_have_attribute("data-cm-state", "active", timeout=15000)
-        expect(demo_page.locator("#cm-source .home-source-age")).to_have_text("live")
-        demo_page.wait_for_function("""() => {
-            const c = document.getElementById('spark-cm-source');
-            return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v);
-        }""")
+        expect(demo_page.locator("#cm-source")).to_have_accessible_name(re.compile(r"^Connection Monitor live [\d.]+ ms \d+/\d+ reachable$"))
+        demo_page.wait_for_function(SPARK_DRAWN)
         bnetz = demo_page.locator("#bnetz-source")
-        expect(bnetz.locator("time.home-source-age")).not_to_have_text(bnetz.locator("time").get_attribute("datetime"))
-        expect(bnetz.locator(".home-source-value small")).to_have_text("% of tariff")
+        expect(bnetz).to_have_accessible_name(re.compile(r"^BNetzA \S+ \d+ % of tariff \S"))
         assert "--home-source-fill" in bnetz.locator(".home-source-bar").get_attribute("style")
-        expect(bnetz.locator(".home-source-meta")).not_to_be_empty()
         expect(demo_page.locator(".home-sources a[href='#speedtest']")).to_have_count(0)
+
+    @pytest.mark.parametrize("answer", [{"json": {}}, {"status": 503}])
+    def test_a_quiet_connection_monitor_shows_no_live_age_trace_or_lone_dot(self, demo_page, answer):
+        demo_page.route("**/api/connection-monitor/summary", lambda route: route.fulfill(**answer))
+        demo_page.reload(wait_until="networkidle")
+        source = demo_page.locator("#cm-source")
+        expect(source).not_to_have_attribute("data-cm-state", "active")
+        for part in (".home-source-age", ".home-source-micro"):
+            assert source.locator(part).evaluate("el => getComputedStyle(el).visibility") == "hidden"
+        dot = source.locator(".home-source-meta").evaluate("el => el.textContent ? 'text' : getComputedStyle(el, '::before').display")
+        assert dot in ("text", "none")
+
+    def test_the_bnetza_date_keeps_its_day_west_of_utc(self, demo_page):
+        context = demo_page.context.browser.new_context(timezone_id="America/Los_Angeles", locale="en-US")
+        page = context.new_page()
+        try:
+            page.goto(demo_page.url.split("#")[0], wait_until="networkidle")
+            day = page.locator("#bnetz-source time")
+            iso = day.get_attribute("datetime")
+            expected = page.evaluate("iso => new Intl.DateTimeFormat('en-US', {year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC'}).format(new Date(iso + 'T00:00:00Z'))", iso)
+            expect(day).to_have_text(expected)
+        finally:
+            context.close()
 
     def test_speedtest_row_toggles_are_named_and_expose_their_state(self, demo_page):
         demo_page.evaluate("switchView('speedtest')")
@@ -621,6 +647,9 @@ class TestCalmRefresh:
         _serve_fragment(demo_page, '"newer"', lambda body: re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{ago}"', body))
         assert _check_for_new_data(demo_page).status == 200
         demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
+        demo_page.wait_for_function(SPARK_DRAWN)
+        day = demo_page.locator("#bnetz-source time")
+        expect(day).to_have_text(demo_page.evaluate("iso => formatDocsightTime(iso, 'date')", day.get_attribute("datetime")))
         expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)
         expect(demo_page.locator(".ls-detail:not([hidden])")).to_have_count(1)
         demo_page.wait_for_function("focus => document.activeElement.matches(focus)", arg=focus)

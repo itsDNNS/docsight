@@ -119,18 +119,18 @@ function idle(state, badge, hint, badgeClass) {
     };
 }
 
-const HEALTHY = {source: {state: 'active', health: 'good', value: '20ms', meta: '1/1 reachable'}, card: active('good', 1, 1, 0)};
+const HEALTHY = {source: {state: 'active', health: 'good', value: '20 ms', meta: '1/1 reachable'}, card: active('good', 1, 1, 0)};
 
 for (const [name, data, status, source, card] of [
     ['two reachable targets and a disabled one', {1: healthy, 2: {...healthy, avg_latency_ms: 30, max_latency_ms: 40}, 3: {...healthy, enabled: false}}, 200,
-        {state: 'active', health: 'good', value: '25ms', meta: '2/2 reachable'},
+        {state: 'active', health: 'good', value: '25 ms', meta: '2/2 reachable'},
         active('good', 2, 2, 0, {latency: '25ms', range: [16.7, 6.7, 20, 'var(--good)'], context: '10 – 40 ms'})],
     ['a target without samples', {1: healthy, 2: unobserved}, 200,
-        {state: 'active', health: 'muted', value: '20ms', meta: '1/2 reachable'}, active('muted', 1, 2, 0)],
+        {state: 'active', health: 'muted', value: '20 ms', meta: '1/2 reachable'}, active('muted', 1, 2, 0)],
     ['50% loss next to a target without samples', {1: {...healthy, packet_loss_pct: 50}, 2: unobserved}, 200,
-        {state: 'active', health: 'warn', value: '20ms', meta: '0/2 reachable · 50% Packet Loss'}, active('warn', 0, 2, 50)],
+        {state: 'active', health: 'warn', value: '20 ms', meta: '0/2 reachable · 50% Packet Loss'}, active('warn', 0, 2, 50)],
     ['100% loss next to a target without samples', {1: {...healthy, packet_loss_pct: 100}, 2: unobserved}, 200,
-        {state: 'active', health: 'crit', value: '20ms', meta: '0/2 reachable · 100% Packet Loss'}, active('crit', 0, 2, 100)],
+        {state: 'active', health: 'crit', value: '20 ms', meta: '0/2 reachable · 100% Packet Loss'}, active('crit', 0, 2, 100)],
     ['no samples', {1: unobserved}, 200,
         {state: 'starting', health: 'muted', value: '–', meta: 'Starting · Collecting first measurements…'},
         idle('starting', 'Starting', 'Collecting first measurements…', 'info')],
@@ -138,8 +138,8 @@ for (const [name, data, status, source, card] of [
         {state: 'off', health: 'muted', value: '–', meta: 'Off · Turn on in Settings'}, idle('off', 'Off', 'Turn on in Settings', 'muted')],
     ['disabled module', {}, 200,
         {state: 'off', health: 'muted', value: '–', meta: 'Off · Turn on in Settings'}, idle('off', 'Off', 'Turn on in Settings', 'muted')],
-    ['network failure', new Error('offline'), 200, {state: 'unknown', health: 'muted', value: '–', meta: '–'}, idle('unknown', '–', '', 'info')],
-    ['HTTP failure', {1: healthy}, 503, {state: 'unknown', health: 'muted', value: '–', meta: '–'}, idle('unknown', '–', '', 'info')],
+    ['network failure', new Error('offline'), 200, {state: 'unknown', health: 'muted', value: '–', meta: ''}, idle('unknown', '–', '', 'info')],
+    ['HTTP failure', {1: healthy}, 503, {state: 'unknown', health: 'muted', value: '–', meta: ''}, idle('unknown', '–', '', 'info')],
 ]) {
     for (const [kind, expected] of Object.entries({source, card})) {
         test(`${kind} replaces a healthy reading on ${name} and recovers`, async () => {

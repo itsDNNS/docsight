@@ -1383,8 +1383,10 @@ class TestIndexRoute:
 
     @pytest.mark.parametrize("analysis, changes, shown, hidden", [
         ("sample_analysis", _NO_AVERAGES, [], ['id="bnetz-source"']),
-        ("sample_analysis", {"download_measured_avg": None}, ['id="bnetz-source"', 'home-source-value num">&ndash;</strong>'], []),
-        ("sample_analysis", {"download_max": None}, ['home-source-value num">0<small>% of tariff</small></strong>'], []),
+        # A share needs a measured average and a booked maximum; otherwise "–" and no bar.
+        ("sample_analysis", {"download_measured_avg": None}, ['id="bnetz-source"', 'home-source-value num">&ndash;</strong>'], ['home-source-bar']),
+        ("sample_analysis", {"download_max": None}, ['home-source-value num">&ndash;</strong>'], ['home-source-bar']),
+        ("sample_analysis", {}, ['<small>% of tariff</small>', 'class="home-source-bar"'], []),
         ("no_docsis_analysis", _NO_AVERAGES, [], [_BNETZ_CARD]),
         ("no_docsis_analysis", {"upload_measured_avg": None}, [_BNETZ_CARD, "748 / 1000"], ["0 / 50 Mbit/s"]),
         ("no_docsis_analysis", {"download_measured_avg": None}, [_BNETZ_CARD, "8 / 50 Mbit/s (16%)"], ["0 / 1000"]),

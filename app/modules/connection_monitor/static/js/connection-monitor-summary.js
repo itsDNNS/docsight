@@ -62,7 +62,8 @@
 
     function renderSource(s) {
         var active = s.state === 'active';
-        var state = s.hint ? s.label + ' · ' + s.hint : s.label;
+        // Without a reading the column stays quiet: no state line until the summary answers.
+        var state = s.state === 'unknown' ? '' : s.hint ? s.label + ' · ' + s.hint : s.label;
         if (active) {
             state = T.home_source_reachable.replace('{ok}', s.ok).replace('{total}', s.total);
             if (s.loss) state += ' · ' + fmtNumber(s.loss) + '% ' + T.packet_loss;
@@ -71,7 +72,7 @@
         var value = document.getElementById('cm-source-value');
         el.setAttribute('data-cm-state', s.state);
         el.setAttribute('data-cm-health', s.health);
-        value.textContent = active && s.avg != null ? fmtNumber(s.avg) : '–';
+        value.textContent = active && s.avg != null ? fmtNumber(s.avg) + ' ' : '–';
         if (active && s.avg != null) appendText(value, 'ms', '');
         document.getElementById('cm-source-state').textContent = state;
     }
