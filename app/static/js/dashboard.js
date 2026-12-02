@@ -252,23 +252,22 @@ formatDocsightTimes(document);
     }
     // A tab that comes back checks at once instead of waiting for the next minute.
     document.addEventListener('visibilitychange', function() {
-        if (!document.hidden && currentView === 'live') refreshData();
+        if (document.hidden || currentView !== 'live') return;
+        updateSnapshotAge();
+        refreshData();
     });
 
-    /* "Last reading N min ago", from the snapshot time the Home markup carries. The top bar has
-       room for the sentence; the Home meta row shows the time of the reading and names it. */
+    /* The time of the reading in the Home meta row; screen readers and the tooltip get "Last reading N min ago". */
     function updateSnapshotAge() {
-        var source = document.querySelector('#view-dashboard [data-snapshot-at]');
-        var at = source ? Number(source.getAttribute('data-snapshot-at')) * 1000 : 0;
+        var el = document.getElementById('snapshot-age');
+        var at = el ? Number(el.getAttribute('data-snapshot-at')) * 1000 : NaN;
+        if (!at || !isFinite(at)) return;
         var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
-        var age = !at ? '' : minutes === 0 ? T.settings_status_last_poll_now
-            : T.settings_status_last_poll.replace('{minutes}', minutes);
-        var topbar = document.getElementById('topbar-snapshot-age');
-        if (topbar) topbar.textContent = age;
-        if (!source) return;
-        source.textContent = formatDocsightTime(new Date(at).toISOString(), 'time');
-        source.title = age;
-        source.setAttribute('aria-label', age);
+        var age = minutes === 0 ? T.settings_status_last_poll_now : T.settings_status_last_poll.replace('{minutes}', minutes);
+        el.dateTime = new Date(at).toISOString();
+        el.title = age;
+        el.querySelector('.snapshot-age-time').textContent = formatDocsightTime(el.dateTime, 'time');
+        el.querySelector('.snapshot-age-text').textContent = age;
     }
     updateSnapshotAge();
     setInterval(updateSnapshotAge, 30000);
@@ -278,11 +277,14 @@ formatDocsightTimes(document);
         if (!el || !el.closest) return null;
         if (el.id) return '#' + CSS.escape(el.id);
         var seg = el.closest('.ls-seg[data-selector]');
-        if (seg) return '.line-status .ls-seg[data-direction="' + CSS.escape(seg.dataset.direction) + '"][data-selector="' + CSS.escape(seg.dataset.selector) + '"]';
+        if (seg) {
+            if (!seg.dataset.direction || !seg.dataset.selector) return null;
+            return '.line-status .ls-seg[data-direction="' + CSS.escape(seg.dataset.direction) + '"][data-selector="' + CSS.escape(seg.dataset.selector) + '"]';
+        }
         var panel = el.closest('.ls-detail[id]');
-        if (panel && el.dataset.step) return '#' + panel.id + ' .ls-detail-step[data-step="' + CSS.escape(el.dataset.step) + '"]';
-        if (panel && el.classList.contains('ls-detail-close')) return '#' + panel.id + ' .ls-detail-close';
-        return null;
+        if (!panel) return null;
+        if (el.dataset.step) return '#' + CSS.escape(panel.id) + ' .ls-detail-step[data-step="' + CSS.escape(el.dataset.step) + '"]';
+        return el.classList.contains('ls-detail-close') ? '#' + CSS.escape(panel.id) + ' .ls-detail-close' : null;
     }
 
     var htmlRefreshId = 0;
@@ -300,10 +302,14 @@ formatDocsightTimes(document);
         return url.toString();
     }
 
-    /* force skips the ETag, for a refresh the user asked for. */
+    /* force skips the ETag, for a refresh the user asked for; a routine check never cancels it. */
+    var forcedRefresh = false;
     function refreshData(force) {
+        if (forcedRefresh && !force) return;
+        forcedRefresh = !!force;
         var refreshId = ++htmlRefreshId;
         var generation = null;
+        var newEtag = '';
         function current() {
             if (refreshId !== htmlRefreshId) throw new Error('Stale dashboard HTML');
         }
@@ -317,8 +323,9 @@ formatDocsightTimes(document);
                     throw new Error('Offline shell fallback');
                 }
                 if (r.status === 304) return null;  // Nothing Home shows has changed.
-                if (!r.ok) throw new Error('Dashboard refresh failed: ' + r.status);
-                fragmentEtag = r.headers.get('ETag') || '';
+                // An expired session redirects to the login page, which is no Home.
+                if (!r.ok || r.redirected) throw new Error('Dashboard refresh failed: ' + r.status);
+                newEtag = r.headers.get('ETag') || '';
                 return r.text();
             })
             .then(function(html) {
@@ -333,9 +340,13 @@ formatDocsightTimes(document);
             .then(function(doc) {
                 current();
                 if (!doc) return null;
+                var freshDash = doc.querySelector('#view-dashboard');
+                var currentDash = document.querySelector('#view-dashboard');
+                if (!freshDash || !currentDash) throw new Error('No Home in the dashboard refresh');
                 generation = window.DOCSightSignalSeries.invalidate();
                 var scrollY = window.scrollY;
-                var focusKey = nodeKey(document.activeElement);
+                var focused = document.activeElement;
+                var focusKey = nodeKey(focused);
                 var openSegments = Array.from(document.querySelectorAll('.line-status .ls-seg[aria-expanded="true"]'), nodeKey);
 
                 // Save expanded channel groups by label text
@@ -346,19 +357,16 @@ formatDocsightTimes(document);
                 });
 
                 // Replace dashboard content
-                var freshDash = doc.querySelector('#view-dashboard');
-                var currentDash = document.querySelector('#view-dashboard');
-                if (freshDash && currentDash) {
-                    // Parts the client fills (charts, the Connection Monitor summary, recent events) move
-                    // into the new tree as they are, so they never show up empty or lose a canvas bitmap.
-                    // The server markup marks them; the client may have rebuilt one (the Hero chart) under the same id.
-                    freshDash.querySelectorAll('[data-preserve-node][id]').forEach(function(fresh) {
-                        var node = currentDash.querySelector('#' + CSS.escape(fresh.id));
-                        if (node) fresh.replaceWith(node);
-                    });
-                    currentDash.replaceChildren.apply(currentDash, Array.from(freshDash.childNodes));
-                    swapped.push(currentDash);
-                }
+                // Parts the client fills (charts, the Connection Monitor summary, recent events) move
+                // into the new tree as they are, so they never show up empty or lose a canvas bitmap.
+                // The server markup marks them; the client may have rebuilt one (the Hero chart) under the same id.
+                freshDash.querySelectorAll('[data-preserve-node][id]').forEach(function(fresh) {
+                    var node = currentDash.querySelector('#' + CSS.escape(fresh.id));
+                    if (node) fresh.replaceWith(node);
+                });
+                currentDash.replaceChildren.apply(currentDash, Array.from(freshDash.childNodes));
+                swapped.push(currentDash);
+                fragmentEtag = newEtag;  // Only a Home that really shows this answer takes its tag.
 
                 // The Channels page shows the same snapshot's tables and family readings.
                 var freshValues = doc.querySelector('#channel-current-values');
@@ -382,14 +390,16 @@ formatDocsightTimes(document);
                     }
                 });
 
-                // An open channel day opens again with the new readings; focus and scroll stay where they were.
-                openSegments.forEach(function(key) {
+                // An open channel day opens again with the new readings (a channel that is gone stays closed);
+                // focus and scroll come back once those days are drawn.
+                Promise.all(openSegments.map(function(key) {
                     var seg = key && document.querySelector(key);
-                    if (seg) seg.click();
+                    return seg && window.DOCSightLineStatus ? window.DOCSightLineStatus.open(seg) : null;
+                })).catch(function() {}).then(function() {
+                    var focus = focused && focused.isConnected ? focused : focusKey && document.querySelector(focusKey);
+                    if (focus) focus.focus({preventScroll: true});
+                    window.scrollTo(window.scrollX, scrollY);
                 });
-                var focus = focusKey && document.querySelector(focusKey);
-                if (focus) focus.focus({preventScroll: true});
-                window.scrollTo(window.scrollX, scrollY);
 
                 // Lucide icons, glossary keyboard access and local times are lost with the replaced nodes
                 if (swapped.length) lucide.createIcons({nodes: swapped});
@@ -416,6 +426,9 @@ formatDocsightTimes(document);
             .catch(function(err) {
                 if (refreshId !== htmlRefreshId) return;
                 console.warn('Auto-refresh failed:', err);
+            })
+            .then(function() {
+                if (refreshId === htmlRefreshId) forcedRefresh = false;
             });
     }
 

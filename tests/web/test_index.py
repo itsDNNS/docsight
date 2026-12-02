@@ -1806,9 +1806,13 @@ def test_dashboard_fragment_answers_304_until_what_it_shows_changes(client, samp
     first = client.get("/?fragment=dashboard&lang=en")
     etag = first.headers["ETag"]
     assert first.status_code == 200 and "no-cache" in first.headers["Cache-Control"]
-    assert f'data-etag="{etag.removeprefix("W/").strip(chr(34))}"' in client.get("/?lang=en").get_data(as_text=True)
-    unchanged = client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag})
-    assert unchanged.status_code == 304 and not unchanged.data
+    page = client.get("/?lang=en").get_data(as_text=True)
+    assert unescape(re.search(r'data-etag="([^"]+)"', page).group(1)) == etag  # quoted like the header
+    gzipped = client.get("/?fragment=dashboard&lang=en", headers={"Accept-Encoding": "gzip"}).headers["ETag"]
+    assert gzipped == "W/" + etag  # compression weakens the tag, the comparison stays weak
+    for tag, encoding in ((etag, "identity"), (etag, "gzip"), (gzipped, "gzip")):
+        unchanged = client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": tag, "Accept-Encoding": encoding})
+        assert unchanged.status_code == 304 and not unchanged.data
     lang = "en"
     if change == "error":
         current_runtime().update_state(error="Modem unreachable")

@@ -66,7 +66,7 @@
 .hero-meta-item.hero-meta-hint { cursor: help; }
 .hero-meta-item .hero-gaming-icon { width: 14px; height: 14px; }
 .hero-meta-item .hero-gaming-grade { margin-left: 2px; }
-#desktop-snapshot-age, #topbar-snapshot-age { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#snapshot-age { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .hero-refresh-button {
   border: 0;
@@ -544,12 +544,13 @@ body:has(#view-dashboard.active) .app-main {
   white-space: nowrap;
 }
 
-.dashboard-view .insights-meta #desktop-snapshot-age {
+.dashboard-view .insights-meta #snapshot-age {
   flex: 0 0 auto;
 }
 
-/* Countdown and refresh button wrap together. */
+/* Reading time and refresh button wrap together. */
 .dashboard-view .insights-meta .hero-meta-tail {
+  display: flex;
   flex: 0 0 auto;
   align-items: center;
 }

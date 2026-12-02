@@ -68,7 +68,7 @@
 <!-- ═══ View: Dashboard ═══ -->
 <div class="main-content">
 {% endif %}
-<div id="view-dashboard" class="view active dashboard-view"{% if dashboard_etag %} data-etag="{{ dashboard_etag }}"{% endif %}>
+<div id="view-dashboard" class="view active dashboard-view"{% if dashboard_etag %} data-etag="&quot;{{ dashboard_etag }}&quot;"{% endif %}>
 
 {% include 'demo_banner.html' %}
 
@@ -349,9 +349,13 @@
                             <span class="glossary-popover">{{ gaming_index.score }}/100 — {{ t['gaming_grade_' ~ gaming_index.grade|lower] }}</span>
                         </span>
                         {% endif %}
-                        {# Reading age and refresh wrap as one unit, so the refresh button never ends up alone on a line. #}
-                        <span class="hero-meta-tail desktop-only">
-                            <span class="hero-meta-item desktop-only" id="desktop-snapshot-age"{% if snapshot_at %} data-snapshot-at="{{ snapshot_at|int }}"{% endif %}></span>
+                        {# Reading time and refresh wrap as one unit, so the refresh button never ends up alone on a line. #}
+                        <span class="hero-meta-tail">
+                            {% if snapshot_at %}
+                            <time class="hero-meta-item" id="snapshot-age" data-snapshot-at="{{ snapshot_at|int }}">
+                                <i data-lucide="history" aria-hidden="true"></i><span class="snapshot-age-time" aria-hidden="true"></span><span class="sr-only snapshot-age-text"></span>
+                            </time>
+                            {% endif %}
                             <button type="button" class="hero-meta-item desktop-only hero-refresh-button" title="{{ t.refresh }}" aria-label="{{ t.refresh }}"
                                 data-click-target="#refresh-btn">
                                 <i data-lucide="refresh-cw"></i>

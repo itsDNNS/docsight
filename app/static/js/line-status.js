@@ -79,7 +79,7 @@
         panel.appendChild(head);
         panel.appendChild(track);
         panel.hidden = false;
-        window.DOCSightStatusTrack.loadChannelDay(track, seg.dataset.direction, seg.dataset.selector);
+        return window.DOCSightStatusTrack.loadChannelDay(track, seg.dataset.direction, seg.dataset.selector);
     }
 
     /* Moves the open detail to another segment and keeps the roving tab stop on it. */
@@ -113,6 +113,11 @@
         var seg = event.target.closest ? event.target.closest('.line-status .ls-seg[data-selector]') : null;
         if (seg) show(seg);
     });
+
+    // A Home refresh opens the same channel day again once the new markup is in place.
+    window.DOCSightLineStatus = {open: function(seg) {
+        return seg.getAttribute('aria-expanded') === 'true' ? Promise.resolve() : Promise.resolve(show(seg));
+    }};
 
     document.addEventListener('keydown', function(event) {
         var target = event.target;

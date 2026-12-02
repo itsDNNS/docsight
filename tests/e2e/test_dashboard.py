@@ -536,17 +536,33 @@ class TestSignalRefresh:
 
 
 def _check_for_new_data(page):
-    """Coming back to the tab checks the fragment at once."""
+    """Coming back to the tab checks the fragment at once; waits until the page has handled the answer."""
     with page.expect_response(lambda r: "fragment=dashboard" in r.url) as response:
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_load_state("networkidle")
     return response.value
 
 
-def _open_channel_day(page):
-    seg = page.locator(".line-status .ls-seg[data-selector]").nth(1)
+def _open_channel_day(page, index=1):
+    seg = page.locator(".line-status .ls-seg[data-selector]").nth(index)
     seg.click()
     expect(seg).to_have_attribute("aria-expanded", "true")
     return seg
+
+
+def _serve_fragment(page, etag, change=lambda body: body, status=200, headers=None):
+    """Answers the next fragment requests from the real fragment, changed, under a new ETag; returns the
+    If-None-Match headers the page sent."""
+    sent = []
+
+    def serve(route):
+        sent.append(route.request.headers.get("if-none-match"))
+        real = {k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"}
+        body = change(route.fetch(headers=real).text())
+        route.fulfill(status=status, body=body, headers=headers or {"ETag": etag, "Content-Type": "text/html"})
+
+    page.route("**/?fragment=dashboard*", serve)
+    return sent
 
 
 class TestCalmRefresh:
@@ -559,32 +575,75 @@ class TestCalmRefresh:
         expect(seg).to_have_attribute("aria-expanded", "true")
         assert demo_page.evaluate("window.before === document.getElementById('cm-source')")
 
-    def test_new_reading_reopens_the_detail_and_keeps_focus_and_sources(self, demo_page):
+    def test_new_reading_reopens_the_detail_and_keeps_focus_scroll_and_sources(self, demo_page):
         seg = _open_channel_day(demo_page)
         seg.focus()
         demo_page.wait_for_function("() => document.getElementById('cm-source').dataset.cmState !== 'unknown'")
         demo_page.evaluate("window.before = document.getElementById('cm-source'); window.beforeValue = before.textContent;"
-                           "window.oldStrip = document.querySelector('.line-status-strip')")
-
-        five_minutes_ago = demo_page.evaluate("Math.floor(Date.now() / 1000) - 300")
-
-        def newer(route):
-            headers = {k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"}
-            body = route.fetch(headers=headers).text()
-            body = re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{five_minutes_ago}"', body)
-            route.fulfill(status=200, headers={"ETag": '"newer"', "Content-Type": "text/html"}, body=body)
-
-        demo_page.route("**/?fragment=dashboard*", newer)
+                           "window.oldStrip = document.querySelector('.line-status-strip'); window.scrollTo(0, 240)")
+        ago = demo_page.evaluate("Math.floor(Date.now() / 1000) - 300")
+        _serve_fragment(demo_page, '"newer"', lambda body: re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{ago}"', body))
         assert _check_for_new_data(demo_page).status == 200
         demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
-        detail = demo_page.locator("#" + seg.get_attribute("aria-controls"))
         expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)
-        expect(detail).to_be_visible()
-        assert demo_page.evaluate("document.activeElement.matches('.ls-seg[aria-expanded=\"true\"]')")
+        expect(demo_page.locator("#" + seg.get_attribute("aria-controls"))).to_be_visible()
+        demo_page.wait_for_function("() => document.activeElement.matches('.ls-seg[aria-expanded=\"true\"]')")
+        assert demo_page.evaluate("Math.abs(window.scrollY - 240) <= 2")
         assert demo_page.evaluate("window.before === document.getElementById('cm-source') && before.textContent === beforeValue")
         assert demo_page.locator("#view-dashboard svg.lucide").count() > 0
-        expect(demo_page.locator("#topbar-snapshot-age")).to_have_text("Last reading 5 min ago")
-        expect(demo_page.locator("#desktop-snapshot-age")).to_have_attribute("aria-label", "Last reading 5 min ago")
+        expect(demo_page.locator("#snapshot-age .snapshot-age-text")).to_have_text("Last reading 5 min ago")
+        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).not_to_be_empty()
+
+    @pytest.mark.parametrize("answer", ["redirect", "no-home"])
+    def test_an_answer_without_home_changes_nothing(self, demo_page, answer):
+        seg = _open_channel_day(demo_page)
+        etag = demo_page.evaluate("document.getElementById('view-dashboard').dataset.etag")
+        if answer == "redirect":
+            sent = _serve_fragment(demo_page, None, status=302, headers={"Location": "/static/manifest.json"})
+        else:
+            sent = _serve_fragment(demo_page, '"other"', lambda body: "<p>Signed out</p>")
+        _check_for_new_data(demo_page)
+        expect(seg).to_have_attribute("aria-expanded", "true")
+        _check_for_new_data(demo_page)
+        assert sent[-1] == etag  # The page still holds the tag of what it shows.
+
+    def test_overlapping_checks_end_on_the_newest_reading(self, demo_page):
+        held, sent = [], []
+
+        def serve(route):
+            sent.append(route.request.headers.get("if-none-match"))
+            if not held:
+                held.append(route)
+                return
+            real = {k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"}
+            body = route.fetch(headers=real).text().replace("</section>", "<p id='newest-reading'></p></section>", 1)
+            route.fulfill(status=200, body=body, headers={"ETag": '"two"', "Content-Type": "text/html"})
+
+        demo_page.route("**/?fragment=dashboard*", serve)
+        demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        demo_page.wait_for_function("() => true")
+        while not held:
+            demo_page.wait_for_timeout(20)
+        _check_for_new_data(demo_page)
+        expect(demo_page.locator("#newest-reading")).to_have_count(1)
+        held[0].fulfill(status=200, body="<div id='view-dashboard'>stale</div>", headers={"ETag": '"one"', "Content-Type": "text/html"})
+        demo_page.wait_for_timeout(200)
+        expect(demo_page.locator("#newest-reading")).to_have_count(1)
+        demo_page.unroute("**/?fragment=dashboard*")
+        sent_next = _serve_fragment(demo_page, '"three"')
+        _check_for_new_data(demo_page)
+        assert sent_next == ['"two"']
+
+    def test_a_channel_that_is_gone_stays_closed(self, demo_page):
+        seg = _open_channel_day(demo_page)
+        selector = seg.get_attribute("data-selector")
+        _serve_fragment(demo_page, '"gone"', lambda body: body.replace(f'data-selector="{selector}"', 'data-selector="gone"'))
+        assert _check_for_new_data(demo_page).status == 200
+        expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(0)
+
+    def test_phones_show_the_reading_time(self, demo_page):
+        demo_page.set_viewport_size({"width": 390, "height": 844})
+        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).to_be_visible()
 
 
 class TestHomeOverview:
@@ -798,7 +857,7 @@ class TestStatusFirst:
             """() => {
                 const items = [...document.querySelectorAll('.insights-meta .hero-meta-item')].filter(el => el.offsetParent);
                 const grow = items[1];
-                const age = document.getElementById('desktop-snapshot-age');
+                const age = document.getElementById('snapshot-age');
                 const refresh = document.querySelector('.insights-meta .hero-refresh-button');
                 const top = el => el.getBoundingClientRect().top;
                 const bad = [];
