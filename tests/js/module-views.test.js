@@ -260,6 +260,9 @@ for (const hash of ['#journal', '#bqm', '#speedtest', '#unknown?mode=timeline'])
 
 test('routing accepts optional hooks, repeated activation, deactivated views and browser back', () => {
     const {context, elements, listeners} = browser(['topnav', 'topnav-backdrop', 'theme-toggle-sidebar', 'view-dashboard', 'view-speedtest']);
+    const checks = [];
+    Object.assign(context, {URL, fetch: url => { checks.push(new URL(url).searchParams.get('fragment')); return new Promise(() => {}); }});
+    context.location.href = 'http://docsight.test/docsight/?lang=en';
     run(context, 'app/static/js/topnav.js');
     run(context, 'app/static/js/dashboard.js');
     context.switchView('speedtest');
@@ -276,6 +279,7 @@ test('routing accepts optional hooks, repeated activation, deactivated views and
     assert.equal(context.location.hash, '');
     assert.equal(calls, 2);
     assert.equal(elements['view-dashboard'].classList.contains('active'), true);
+    assert.deepEqual(checks, ['dashboard'], 'coming back to Home checks for a new reading once');
 });
 
 test('BQM repeated activation retains one timer and fixed listeners, leaving cancels it', () => {

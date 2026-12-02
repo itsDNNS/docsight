@@ -535,6 +535,58 @@ class TestSignalRefresh:
         assert spark_pixels(page, '#spark-errors')
 
 
+def _check_for_new_data(page):
+    """Coming back to the tab checks the fragment at once."""
+    with page.expect_response(lambda r: "fragment=dashboard" in r.url) as response:
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    return response.value
+
+
+def _open_channel_day(page):
+    seg = page.locator(".line-status .ls-seg[data-selector]").nth(1)
+    seg.click()
+    expect(seg).to_have_attribute("aria-expanded", "true")
+    return seg
+
+
+class TestCalmRefresh:
+    """The minute check leaves Home alone until what it shows changes; then the user's place survives."""
+
+    def test_unchanged_reading_leaves_open_details_and_sources_alone(self, demo_page):
+        seg = _open_channel_day(demo_page)
+        demo_page.evaluate("window.before = document.getElementById('cm-source')")
+        assert _check_for_new_data(demo_page).status == 304
+        expect(seg).to_have_attribute("aria-expanded", "true")
+        assert demo_page.evaluate("window.before === document.getElementById('cm-source')")
+
+    def test_new_reading_reopens_the_detail_and_keeps_focus_and_sources(self, demo_page):
+        seg = _open_channel_day(demo_page)
+        seg.focus()
+        demo_page.wait_for_function("() => document.getElementById('cm-source').dataset.cmState !== 'unknown'")
+        demo_page.evaluate("window.before = document.getElementById('cm-source'); window.beforeValue = before.textContent;"
+                           "window.oldStrip = document.querySelector('.line-status-strip')")
+
+        five_minutes_ago = demo_page.evaluate("Math.floor(Date.now() / 1000) - 300")
+
+        def newer(route):
+            headers = {k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"}
+            body = route.fetch(headers=headers).text()
+            body = re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{five_minutes_ago}"', body)
+            route.fulfill(status=200, headers={"ETag": '"newer"', "Content-Type": "text/html"}, body=body)
+
+        demo_page.route("**/?fragment=dashboard*", newer)
+        assert _check_for_new_data(demo_page).status == 200
+        demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
+        detail = demo_page.locator("#" + seg.get_attribute("aria-controls"))
+        expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)
+        expect(detail).to_be_visible()
+        assert demo_page.evaluate("document.activeElement.matches('.ls-seg[aria-expanded=\"true\"]')")
+        assert demo_page.evaluate("window.before === document.getElementById('cm-source') && before.textContent === beforeValue")
+        assert demo_page.locator("#view-dashboard svg.lucide").count() > 0
+        expect(demo_page.locator("#topbar-snapshot-age")).to_have_text("Last reading 5 min ago")
+        expect(demo_page.locator("#desktop-snapshot-age")).to_have_attribute("aria-label", "Last reading 5 min ago")
+
+
 class TestHomeOverview:
     """Calm Home: key figures, findings, recent events, and the source row."""
 
@@ -739,14 +791,14 @@ class TestStatusFirst:
 
     def test_meta_row_never_wraps_refresh_alone(self, demo_page):
         # Longer real-world values push the row past one line. Grow an earlier item step by
-        # step: whenever the row wraps, the refresh button stays next to the countdown.
+        # step: whenever the row wraps, the refresh button stays next to the reading age.
         demo_page.set_viewport_size({"width": 1280, "height": 800})
         expect(demo_page.locator(".hero-refresh-button")).to_be_visible()
         orphaned = demo_page.evaluate(
             """() => {
                 const items = [...document.querySelectorAll('.insights-meta .hero-meta-item')].filter(el => el.offsetParent);
                 const grow = items[1];
-                const countdown = document.getElementById('desktop-countdown');
+                const age = document.getElementById('desktop-snapshot-age');
                 const refresh = document.querySelector('.insights-meta .hero-refresh-button');
                 const top = el => el.getBoundingClientRect().top;
                 const bad = [];
@@ -755,7 +807,7 @@ class TestStatusFirst:
                     grow.style.paddingLeft = px + 'px';
                     grow.style.maxWidth = 'none';
                     if (top(refresh) - top(items[0]) > 8) wrapped = true;
-                    if (Math.abs(top(countdown) - top(refresh)) >= 8) bad.push(px);
+                    if (Math.abs(top(age) - top(refresh)) >= 8) bad.push(px);
                 }
                 grow.style.paddingLeft = '';
                 grow.style.maxWidth = '';

@@ -66,7 +66,7 @@
 .hero-meta-item.hero-meta-hint { cursor: help; }
 .hero-meta-item .hero-gaming-icon { width: 14px; height: 14px; }
 .hero-meta-item .hero-gaming-grade { margin-left: 2px; }
-#desktop-countdown, #topbar-countdown { min-width: 3ch; font-variant-numeric: tabular-nums; }
+#desktop-snapshot-age, #topbar-snapshot-age { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .hero-refresh-button {
   border: 0;
@@ -544,13 +544,8 @@ body:has(#view-dashboard.active) .app-main {
   white-space: nowrap;
 }
 
-.dashboard-view .insights-meta #desktop-countdown {
-  flex: 0 0 4.5ch;
-  width: 4.5ch;
-  min-width: 4.5ch;
-  max-width: 4.5ch;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+.dashboard-view .insights-meta #desktop-snapshot-age {
+  flex: 0 0 auto;
 }
 
 /* Countdown and refresh button wrap together. */
