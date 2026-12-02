@@ -158,14 +158,23 @@
 
 .cm-calm[hidden] { display: none; }
 
+/* On wide screens the range navigation sits centered under the title; phones keep the shared layout. */
+@media (width > 768px) {
+    .view-page-header.cm-page-header { flex-direction: column; align-items: stretch; }
+    .view-page-actions.cm-header-actions { justify-content: center; }
+}
+
+/* One centered group: two or three numbers stand together in the middle, a wrapped row stays centered too. */
 .cm-numbers {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: var(--space-md) var(--space-xl);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-md) var(--space-2xl);
 }
 
 .cm-number {
     display: grid;
+    flex: 0 1 260px;
     gap: 6px;
     min-width: 0;
     padding: 0;
@@ -174,7 +183,8 @@
     background: none;
     color: var(--text);
     font: inherit;
-    text-align: left;
+    justify-items: center;
+    text-align: center;
     cursor: pointer;
     transition: background 0.2s ease, box-shadow 0.2s ease;
 }
@@ -189,8 +199,10 @@
 .cm-number-label {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
     min-width: 0;
+    max-width: 100%;
     color: var(--text-secondary);
     font-size: 0.88rem;
     font-weight: 500;
@@ -597,7 +609,7 @@
 .cm-more-item:hover,
 .cm-more-item:focus-visible { background: color-mix(in srgb, var(--info) 12%, transparent); outline: none; }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
     .cm-capability {
         justify-content: flex-start;
     }
@@ -631,7 +643,7 @@
         justify-content: center;
     }
 
-    .cm-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cm-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-xl); }
     /* An odd count lets the first number take the full row. */
     .cm-number:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
     .cm-expert-switch,
