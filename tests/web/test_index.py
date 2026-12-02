@@ -1607,6 +1607,9 @@ class TestHomeOverview:
 
         kpi = _kpi(home, "home-kpi-speedtest")
         assert "<strong class=\"num\">812</strong>" in kpi and "<strong class=\"num\">54</strong>" in kpi and "Ping 12 ms" in kpi
+        # Download above upload, each with its arrow and a name for screen readers.
+        assert kpi.index('data-lucide="arrow-down"') < kpi.index("812") < kpi.index('data-lucide="arrow-up"') < kpi.index(">54<")
+        assert '<span class="sr-only">Download</span>' in kpi and '<span class="sr-only">Upload</span>' in kpi
         assert 'data-glossary-term-id="speedtest"' in kpi
         # The figure above is the speedtest's place on Home; the source row no longer repeats it.
         assert 'class="home-source" href="#speedtest"' not in home
@@ -1627,6 +1630,15 @@ class TestHomeOverview:
         assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 304
         SpeedtestStorage(storage.db_path).save_speedtest_results([{"id": 26, "timestamp": "2026-11-26T12:00:00Z", "download_mbps": 300}])
         assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 200
+
+    @pytest.mark.parametrize("download, status", [(90, "val-good"), (79.6, "val-good"), (60, "val-warn"), (30, "val-bad")])
+    def test_share_of_contract_is_colored_like_the_speedtest_card(self, client, config_mgr, sample_analysis, download, status):
+        _configure_speedtest(config_mgr)
+        config_mgr.save({"booked_download": 100, "booked_upload": 50})
+        latest = {**_latest_speedtest(), "download_mbps": download}
+        kpi = _kpi(_dashboard_html(self._render(client, sample_analysis, speedtest_latest=latest)), "home-kpi-speedtest")
+
+        assert f'<span class="{status}">{round(download)}% of contract</span>' in kpi
 
     def test_a_single_speedtest_leaves_no_empty_trace(self, client, config_mgr, sample_analysis, tmp_path):
         _configure_speedtest(config_mgr)
