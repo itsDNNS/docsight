@@ -398,7 +398,8 @@ formatDocsightTimes(document);
                     var seg = key && document.querySelector(key);
                     return seg && window.DOCSightLineStatus ? window.DOCSightLineStatus.open(seg) : null;
                 })).catch(function() {}).then(function() {
-                    if (refreshId !== htmlRefreshId) return;  // A newer refresh owns the page now.
+                    // A newer refresh owns the page now, or the user left Home meanwhile.
+                    if (refreshId !== htmlRefreshId || currentView !== 'live') return;
                     // Only what the swap took away comes back: not a focus or scroll the user changed since.
                     var focus = focused && focused.isConnected ? focused : focusKey && document.querySelector(focusKey);
                     if (focus && (!document.activeElement || document.activeElement === document.body)) focus.focus({preventScroll: true});

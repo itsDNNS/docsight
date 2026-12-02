@@ -651,14 +651,15 @@ class TestCalmRefresh:
         demo_page.route("**/api/poll", lambda route: route.fulfill(json={"success": True}))
         held = []
         demo_page.route("**/?fragment=dashboard*", lambda route: held.append(route))
-        demo_page.locator(".hero-refresh-button").click()
-        demo_page.wait_for_function("() => true")
-        while not held:
-            demo_page.wait_for_timeout(20)
-        demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        demo_page.wait_for_timeout(300)
-        assert len(held) == 1 and "if-none-match" not in held[0].request.headers
-        held[0].continue_()
+        try:
+            with demo_page.expect_request("**/?fragment=dashboard*"):
+                demo_page.locator(".hero-refresh-button").click()
+            demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            demo_page.wait_for_timeout(300)
+            assert len(held) == 1 and "if-none-match" not in held[0].request.headers
+        finally:
+            for route in held:
+                route.continue_()
 
 
 class TestHomeOverview:
