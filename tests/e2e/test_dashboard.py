@@ -52,9 +52,10 @@ def test_home_speedtest_trace_shows_the_recent_tests(demo_page):
     assert len(trace.get_attribute("data-spark-values").split(",")) > 2
     demo_page.wait_for_function(SPARK_DRAWN, arg=["spark-speed"])
     # Download above upload: figures end and units start at the same edge.
-    edges = demo_page.evaluate("""() => ['strong', 'small'].map(tag => Array.from(
-        document.querySelectorAll('#home-kpi-speedtest .home-kpi-speeds ' + tag), node => Math.round(node.getBoundingClientRect()[tag === 'strong' ? 'right' : 'left'])))""")
-    assert [len(set(column)) for column in edges] == [1, 1]
+    rows = demo_page.evaluate("""() => Array.from(document.querySelectorAll('#home-kpi-speedtest .home-kpi-speeds strong'), node => {
+        const figure = node.getBoundingClientRect(), unit = node.nextElementSibling.getBoundingClientRect();
+        return [Math.round(figure.top), Math.round(figure.right), Math.round(unit.left)]; })""")
+    assert len(rows) == 2 and rows[0][0] < rows[1][0] and rows[0][1:] == rows[1][1:]
 
 
 class TestDashboardLoad:
