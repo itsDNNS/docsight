@@ -51,6 +51,10 @@ def test_home_speedtest_trace_shows_the_recent_tests(demo_page):
     trace = demo_page.locator("#spark-speed")
     assert len(trace.get_attribute("data-spark-values").split(",")) > 2
     demo_page.wait_for_function(SPARK_DRAWN, arg=["spark-speed"])
+    # Download above upload: figures end and units start at the same edge.
+    edges = demo_page.evaluate("""() => ['strong', 'small'].map(tag => Array.from(
+        document.querySelectorAll('#home-kpi-speedtest .home-kpi-speeds ' + tag), node => Math.round(node.getBoundingClientRect()[tag === 'strong' ? 'right' : 'left'])))""")
+    assert [len(set(column)) for column in edges] == [1, 1]
 
 
 class TestDashboardLoad:
