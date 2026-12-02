@@ -116,7 +116,9 @@
 
     // A Home refresh opens the same channel day again once the new markup is in place.
     window.DOCSightLineStatus = {open: function(seg) {
-        return seg.getAttribute('aria-expanded') === 'true' ? Promise.resolve() : Promise.resolve(show(seg));
+        return Promise.resolve().then(function() {
+            if (seg.getAttribute('aria-expanded') !== 'true') return show(seg);
+        });
     }};
 
     document.addEventListener('keydown', function(event) {

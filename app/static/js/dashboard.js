@@ -265,8 +265,9 @@ formatDocsightTimes(document);
         var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
         var age = minutes === 0 ? T.settings_status_last_poll_now : T.settings_status_last_poll.replace('{minutes}', minutes);
         el.dateTime = new Date(at).toISOString();
-        el.title = age;
-        el.querySelector('.snapshot-age-time').textContent = formatDocsightTime(el.dateTime, 'time');
+        var visible = el.querySelector('.snapshot-age-time');
+        visible.textContent = formatDocsightTime(el.dateTime, 'time');
+        visible.title = age;  // On the part screen readers skip, so the sentence is read once
         el.querySelector('.snapshot-age-text').textContent = age;
     }
     updateSnapshotAge();
@@ -390,15 +391,18 @@ formatDocsightTimes(document);
                     }
                 });
 
+                var swappedY = window.scrollY;
                 // An open channel day opens again with the new readings (a channel that is gone stays closed);
                 // focus and scroll come back once those days are drawn.
                 Promise.all(openSegments.map(function(key) {
                     var seg = key && document.querySelector(key);
                     return seg && window.DOCSightLineStatus ? window.DOCSightLineStatus.open(seg) : null;
                 })).catch(function() {}).then(function() {
+                    if (refreshId !== htmlRefreshId) return;  // A newer refresh owns the page now.
+                    // Only what the swap took away comes back: not a focus or scroll the user changed since.
                     var focus = focused && focused.isConnected ? focused : focusKey && document.querySelector(focusKey);
-                    if (focus) focus.focus({preventScroll: true});
-                    window.scrollTo(window.scrollX, scrollY);
+                    if (focus && (!document.activeElement || document.activeElement === document.body)) focus.focus({preventScroll: true});
+                    if (window.scrollY === swappedY) window.scrollTo(window.scrollX, scrollY);
                 });
 
                 // Lucide icons, glossary keyboard access and local times are lost with the replaced nodes

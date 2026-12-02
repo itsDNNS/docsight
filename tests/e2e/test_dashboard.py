@@ -575,9 +575,10 @@ class TestCalmRefresh:
         expect(seg).to_have_attribute("aria-expanded", "true")
         assert demo_page.evaluate("window.before === document.getElementById('cm-source')")
 
-    def test_new_reading_reopens_the_detail_and_keeps_focus_scroll_and_sources(self, demo_page):
-        seg = _open_channel_day(demo_page)
-        seg.focus()
+    @pytest.mark.parametrize("focus", [".ls-seg[aria-expanded='true']", ".ls-detail-step[data-step='1']"])
+    def test_new_reading_reopens_the_detail_and_keeps_focus_scroll_and_sources(self, demo_page, focus):
+        _open_channel_day(demo_page)
+        demo_page.locator(".line-status " + focus).focus()
         demo_page.wait_for_function("() => document.getElementById('cm-source').dataset.cmState !== 'unknown'")
         demo_page.evaluate("window.before = document.getElementById('cm-source'); window.beforeValue = before.textContent;"
                            "window.oldStrip = document.querySelector('.line-status-strip'); window.scrollTo(0, 240)")
@@ -586,8 +587,8 @@ class TestCalmRefresh:
         assert _check_for_new_data(demo_page).status == 200
         demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
         expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)
-        expect(demo_page.locator("#" + seg.get_attribute("aria-controls"))).to_be_visible()
-        demo_page.wait_for_function("() => document.activeElement.matches('.ls-seg[aria-expanded=\"true\"]')")
+        expect(demo_page.locator(".ls-detail:not([hidden])")).to_have_count(1)
+        demo_page.wait_for_function("focus => document.activeElement.matches(focus)", arg=focus)
         assert demo_page.evaluate("Math.abs(window.scrollY - 240) <= 2")
         assert demo_page.evaluate("window.before === document.getElementById('cm-source') && before.textContent === beforeValue")
         assert demo_page.locator("#view-dashboard svg.lucide").count() > 0
@@ -643,7 +644,21 @@ class TestCalmRefresh:
 
     def test_phones_show_the_reading_time(self, demo_page):
         demo_page.set_viewport_size({"width": 390, "height": 844})
-        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).to_be_visible()
+        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).to_be_in_viewport()
+
+    @pytest.mark.usefixtures("navigator_online")
+    def test_a_routine_check_waits_for_a_refresh_the_user_asked_for(self, demo_page):
+        demo_page.route("**/api/poll", lambda route: route.fulfill(json={"success": True}))
+        held = []
+        demo_page.route("**/?fragment=dashboard*", lambda route: held.append(route))
+        demo_page.locator(".hero-refresh-button").click()
+        demo_page.wait_for_function("() => true")
+        while not held:
+            demo_page.wait_for_timeout(20)
+        demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        demo_page.wait_for_timeout(300)
+        assert len(held) == 1 and "if-none-match" not in held[0].request.headers
+        held[0].continue_()
 
 
 class TestHomeOverview:

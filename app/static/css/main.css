@@ -554,6 +554,10 @@ body:has(#view-dashboard.active) .app-main {
   flex: 0 0 auto;
   align-items: center;
 }
+/* Without the refresh button the strip scrolls sideways; the reading time leads it so it stays in view. */
+@media (max-width: 1023px) {
+  .dashboard-view .insights-meta .hero-meta-tail { order: -1; }
+}
 
 .dashboard-view .insights-meta .hero-meta-item:last-child {
   margin-right: 0;
