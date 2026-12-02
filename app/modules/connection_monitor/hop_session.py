@@ -91,7 +91,9 @@ class HopSession:
                 target_id = None
         with self._lock:
             if target_id is None:
-                self._record = None
+                if self._record is not None:
+                    self._record = None
+                    self._wake.set()  # the runner need not sleep until the next recording is due
                 return
             if self._record is None or (self._record.target_id, self._record.host) != (target_id, host):
                 self._record = SimpleNamespace(target_id=target_id, host=host, save=save, due=0.0)
@@ -125,14 +127,17 @@ class HopSession:
         self._session.polled = self._clock()
         return summarize(self._session)
 
-    def _check_available(self) -> None:
-        """The helper check runs a process, so it stays outside the lock and its answer is remembered for a while."""
+    def available(self) -> bool:
+        """Whether the helper can run here; the check runs a process, so it stays outside the lock and its answer is remembered for a while."""
         until, usable = self._available_state
         now = self._clock()
         if now >= until:
             usable = bool(self._available())
             self._available_state = (now + AVAILABLE_CACHE_S, usable)
-        if not usable:
+        return usable
+
+    def _check_available(self) -> None:
+        if not self.available():
             raise HopsUnavailable
 
     def _run(self) -> None:
@@ -219,7 +224,7 @@ def round_replies(result):
 
 def request_part(ip, host, latency) -> dict:
     """One request as a summary of its own; merge() combines summaries in time order."""
-    if ip is None:
+    if ip is None or latency is None:
         return dict.fromkeys(PART_FIELDS, None) | {"sent": 1, "answered": 0, "rtt_sum": 0.0, "jitter_sum": 0.0,
                                                    "jitter_pairs": 0, "addresses": {}}
     return {"sent": 1, "answered": 1, "rtt_sum": latency, "rtt_min": latency, "rtt_max": latency,
@@ -252,7 +257,7 @@ def hop_summary(parts) -> list[dict]:
     by_hop: dict[int, list] = {}
     for index, part in parts:
         by_hop.setdefault(index, []).append(part)
-    return [_hop_stats(index, merge(by_hop[index])) for index in sorted(by_hop)]
+    return [hop_stats(index, merge(by_hop[index])) for index in sorted(by_hop)]
 
 
 def summarize(session: _Session) -> dict:
@@ -275,7 +280,8 @@ def bucket_part(row) -> dict:
     return {field: row[field] for field in PART_FIELDS} | {"addresses": json.loads(row["addresses"])}
 
 
-def _hop_stats(index: int, m: dict) -> dict:
+def hop_stats(index: int, m: dict) -> dict:
+    """The per-hop figures from a merged summary."""
     sent, answered = m["sent"], m["answered"]
     return {
         "hop_index": index,

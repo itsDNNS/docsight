@@ -72,6 +72,7 @@ _HOP_RECORDING = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_hop_samples_target_ts ON hop_samples (target_id, timestamp)",
+    "CREATE INDEX IF NOT EXISTS idx_hop_samples_ts ON hop_samples (timestamp)",
     """
     CREATE TABLE IF NOT EXISTS hop_buckets (
         target_id INTEGER NOT NULL, timestamp REAL NOT NULL, bucket_seconds INTEGER NOT NULL,
@@ -82,6 +83,9 @@ _HOP_RECORDING = (
         FOREIGN KEY (target_id) REFERENCES connection_targets(id) ON DELETE CASCADE
     )
     """,
+    # Aggregation reads one bucket size by age, retention all buckets by age.
+    "CREATE INDEX IF NOT EXISTS idx_hop_buckets_size_ts ON hop_buckets (bucket_seconds, timestamp)",
+    "CREATE INDEX IF NOT EXISTS idx_hop_buckets_ts ON hop_buckets (timestamp)",
 )
 
 

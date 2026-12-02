@@ -53,7 +53,8 @@
                 {# The targets are filled in with the target list; the saved choice stays until then. #}
                 <select class="form-input form-select" id="connection_monitor_hop_record_target" name="connection_monitor_hop_record_target">
                     <option value="0">{{ t['docsight.connection_monitor.cm_hop_record_off'] }}</option>
-                    {% if config.connection_monitor_hop_record_target %}<option value="{{ config.connection_monitor_hop_record_target }}" selected>#{{ config.connection_monitor_hop_record_target }}</option>{% endif %}
+                    {% set recorded = config.connection_monitor_hop_record_target|int(0) %}
+                    {% if recorded %}<option value="{{ recorded }}" selected>#{{ recorded }}</option>{% endif %}
                 </select>
                 <span class="form-hint">{{ t['docsight.connection_monitor.cm_hop_record_hint'] }}</span>
             </div>

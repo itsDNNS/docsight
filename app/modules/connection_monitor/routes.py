@@ -18,7 +18,7 @@ from app.tz import epoch_to_utc, local_today, to_local_display, valid_date
 from app.web_auth import require_auth
 from app.runtime import current_runtime
 
-from .collector import configured_probe_interval_ms
+from .collector import configured_probe_interval_ms, recorded_hop_target
 from . import hop_session
 from .hop_session import HopsUnavailable
 from .probe import ProbeEngine
@@ -685,15 +685,20 @@ def api_hop_history(target_id):
     """Recorded per-hop summary of this target for [start, end), in the shape of the live one."""
     start = request.args.get("start", type=float)
     end = request.args.get("end", type=float)
-    if start is None or end is None or end <= start:
+    if start is None or end is None or not (math.isfinite(start) and math.isfinite(end)) or end <= start:
         return jsonify({"error": "start and end are required"}), 400
     storage = _get_cm_storage()
     if not storage.get_target(target_id):
         return jsonify({"error": "Target not found"}), 404
+    hops, resolution = storage.hop_period(target_id, start, end)
+    recording = recorded_hop_target(current_runtime().config_manager) == target_id
     return jsonify({
         "target_id": target_id,
-        "recording": current_runtime().config_manager.get("connection_monitor_hop_record_target", 0) == target_id,
-        "hops": hop_session.hop_summary(storage.hop_parts(target_id, start, end)),
+        "recording": recording,
+        # A chosen target cannot be recorded without the helper.
+        "available": not recording or _get_hop_session().available(),
+        "resolution": resolution,
+        "hops": hops,
     })
 
 

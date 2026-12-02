@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from app.storage.migrations import run_migrations
 from app.storage.sqlite import DatabaseAccess, bulk_write
 from app.tz import local_to_utc, parse_utc
-from .hop_session import PART_FIELDS, bucket_part, merge, request_part, round_replies
+from .hop_session import PART_FIELDS, bucket_part, hop_stats, merge, request_part, round_replies
 from .migrations import MIGRATIONS
 import time
 
@@ -23,6 +23,42 @@ AGG_300S_MAX_AGE = 90 * 86400
 # Recorded hops: requests for a day, then 300 s buckets until HOP_300S_MAX_AGE, 3600 s after that.
 HOP_RAW_MAX_AGE = 86400
 HOP_300S_MAX_AGE = 30 * 86400
+
+# Recorded hops of a period, summed in SQL. Requests and buckets are summaries of their own; jitter adds the
+# change between neighbouring summaries in time order, as merge() does. The lower bound keeps the index in
+# use: no bucket is longer than an hour.
+_HOP_PERIOD_SQL = """
+WITH parts AS MATERIALIZED (
+    SELECT timestamp AS ts, 0 AS seq, bucket_seconds, hop_index, sent, answered, rtt_sum, rtt_min, rtt_max,
+           jitter_sum, jitter_pairs, first_ms, last_ms, addresses
+    FROM hop_buckets
+    WHERE target_id = :target AND timestamp > :start - 3600 AND timestamp < :end AND timestamp + bucket_seconds > :start
+    UNION ALL
+    SELECT timestamp, id, 0, hop_index, 1, rtt_ms IS NOT NULL, IFNULL(rtt_ms, 0), rtt_ms, rtt_ms, 0, 0, rtt_ms, rtt_ms,
+           CASE WHEN hop_ip IS NULL OR rtt_ms IS NULL THEN '{}' ELSE json_object(hop_ip, hop_host) END
+    FROM hop_samples WHERE target_id = :target AND timestamp >= :start AND timestamp < :end
+), sums AS (
+    SELECT hop_index, SUM(sent) AS sent, SUM(answered) AS answered, SUM(rtt_sum) AS rtt_sum, MIN(rtt_min) AS rtt_min,
+           MAX(rtt_max) AS rtt_max, SUM(jitter_sum) AS jitter_sum, SUM(jitter_pairs) AS jitter_pairs,
+           MAX(bucket_seconds) AS resolution
+    FROM parts GROUP BY hop_index
+), edges AS (
+    SELECT hop_index, SUM(edge) AS edge_sum, COUNT(edge) AS edge_count FROM (
+        SELECT hop_index, ABS(first_ms - LAG(last_ms) OVER (PARTITION BY hop_index ORDER BY ts, seq)) AS edge
+        FROM parts WHERE answered > 0
+    ) GROUP BY hop_index
+), seen AS (
+    -- Addresses in the order they first answered.
+    SELECT q.hop_index, j.key AS ip, MAX(j.value) AS host, MIN(printf('%020.6f %015d %06d', q.ts, q.seq, j.id)) AS first
+    FROM parts q, json_each(q.addresses) j GROUP BY q.hop_index, j.key
+), addrs AS (
+    SELECT hop_index, json_group_array(json_array(ip, host)) AS addresses FROM (SELECT * FROM seen ORDER BY hop_index, first)
+    GROUP BY hop_index
+)
+SELECT s.hop_index, s.sent, s.answered, s.rtt_sum, s.rtt_min, s.rtt_max, s.jitter_sum + IFNULL(e.edge_sum, 0) AS jitter_sum,
+       s.jitter_pairs + IFNULL(e.edge_count, 0) AS jitter_pairs, s.resolution, IFNULL(a.addresses, '[]') AS addresses
+FROM sums s LEFT JOIN edges e USING (hop_index) LEFT JOIN addrs a USING (hop_index) ORDER BY s.hop_index
+"""
 
 
 def p95_index(count: int) -> int:
@@ -532,34 +568,39 @@ class ConnectionMonitorStorage(DatabaseAccess):
     # --- Recorded hops ---
 
     def save_hop_round(self, target_id: int, timestamp: float, result) -> None:
+        # The target may have been deleted while the trace ran.
         bulk_write(
             self.db_path,
-            "INSERT INTO hop_samples (target_id, timestamp, hop_index, hop_ip, hop_host, rtt_ms) VALUES (?, ?, ?, ?, ?, ?)",
-            [(target_id, timestamp, *reply) for reply in round_replies(result)],
+            "INSERT INTO hop_samples (target_id, timestamp, hop_index, hop_ip, hop_host, rtt_ms)"
+            " SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM connection_targets WHERE id = ?)",
+            [(target_id, timestamp, *reply, target_id) for reply in round_replies(result)],
         )
 
-    def hop_parts(self, target_id: int, start: float, end: float) -> list[tuple[int, dict]]:
-        """(hop index, summary) in time order for [start, end): buckets first, they are older than any request row."""
-        span = "target_id = ? AND timestamp >= ? AND timestamp < ?"
+    def hop_period(self, target_id: int, start: float, end: float) -> tuple[list[dict], int]:
+        """Per-hop summary of [start, end) in the shape of the live one, and the largest bucket used (0: requests only).
+
+        One query, so one snapshot. Buckets that overlap the period count whole.
+        """
         with self._read() as conn:
-            buckets = conn.execute(f"SELECT * FROM hop_buckets WHERE {span} ORDER BY timestamp", (target_id, start, end)).fetchall()
-            requests = conn.execute(f"SELECT * FROM hop_samples WHERE {span} ORDER BY timestamp, id", (target_id, start, end)).fetchall()
-        return ([(row["hop_index"], bucket_part(row)) for row in buckets]
-                + [(row["hop_index"], request_part(row["hop_ip"], row["hop_host"], row["rtt_ms"])) for row in requests])
+            rows = conn.execute(_HOP_PERIOD_SQL, {"target": target_id, "start": start, "end": end}).fetchall()
+        hops = [hop_stats(row["hop_index"], dict(row) | {"addresses": dict(json.loads(row["addresses"]))}) for row in rows]
+        return hops, max((row["resolution"] for row in rows), default=0)
 
     def aggregate_hops(self, now: float | None = None) -> None:
-        """Requests older than a day become 300 s buckets, those older than 30 days 3600 s buckets.
+        """Requests older than a day become 300 s buckets, those older than 30 days 3600 s buckets, in one transaction.
 
         As for samples, only whole buckets are built, and a bucket only gives way to one built from at least
         as many requests.
         """
         now = time.time() if now is None else now
         steps = (("hop_samples", "1 = 1", HOP_RAW_MAX_AGE, 300), ("hop_buckets", "bucket_seconds = 300", HOP_300S_MAX_AGE, 3600))
-        for table, kind, age, size in steps:
-            cutoff = now - age
-            cutoff -= cutoff % size
-            with self._write() as conn:
+        with self._write() as conn:
+            for table, kind, age, size in steps:
+                cutoff = now - age
+                cutoff -= cutoff % size
                 rows = conn.execute(f"SELECT * FROM {table} WHERE {kind} AND timestamp < ? ORDER BY timestamp, rowid", (cutoff,)).fetchall()
+                if not rows:
+                    continue
                 buckets: dict[tuple, list] = {}
                 for row in rows:
                     part = bucket_part(row) if table == "hop_buckets" else request_part(row["hop_ip"], row["hop_host"], row["rtt_ms"])

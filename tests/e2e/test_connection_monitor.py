@@ -691,10 +691,10 @@ def test_connection_monitor_hops_of_the_shown_period(demo_page, recording):
     calls = _route_hops(page, lambda request: {"json": period if request.method == "GET" else HOPS})
     _open_cm(page, expert=True)
     expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
-    with page.expect_request(_hop_request("GET")) as whole:
+    with page.expect_request(_hop_request("DELETE")), page.expect_request(_hop_request("GET")) as whole:
         page.locator('#cm-hops-mode [data-hops-mode="period"]').click()
     expect(page.locator('#cm-hops-mode [data-hops-mode="period"]')).to_have_attribute("aria-pressed", "true")
-    assert ("DELETE" in [m for m, _ in calls]) and "start=" in whole.value.url
+    assert "start=" in whole.value.url
     unrecorded = page.locator("#cm-hops-unrecorded")
     if not recording:
         expect(unrecorded).to_be_visible()
@@ -708,6 +708,15 @@ def test_connection_monitor_hops_of_the_shown_period(demo_page, recording):
     span = lambda url: float(re.search(r"end=([\d.]+)", url)[1]) - float(re.search(r"start=([\d.]+)", url)[1])
     assert span(zoomed.value.url) < span(whole.value.url) / 2
     assert [m for m, _ in calls].count("POST") == 1
+
+
+def test_connection_monitor_hop_recording_offers_the_enabled_targets(demo_page):
+    """Settings list the enabled targets to record, after "Off"."""
+    page = demo_page
+    page.goto(page.url.split("#", 1)[0] + "settings#mod-docsight_connection_monitor", wait_until="networkidle")
+    choice = page.locator("#connection_monitor_hop_record_target")
+    expect(choice.locator("option")).to_have_text(["Off", "Gateway", "Cloudflare DNS", "Google DNS"])
+    expect(choice).to_have_value("0")
 
 
 def test_connection_monitor_expert_mode_shows_traceroutes_and_is_remembered(demo_page):

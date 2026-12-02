@@ -298,8 +298,12 @@
             document.getElementById('cm-hops-continue').addEventListener('click', function() { syncHops(true); });
             document.querySelectorAll('#cm-hops-mode [data-hops-mode]').forEach(function(button) {
                 button.addEventListener('click', function() {
+                    if (button.dataset.hopsMode === hopMode) return;
                     hopMode = button.dataset.hopsMode;
                     selectSegment(button);
+                    // The other view's table is not shown while this one loads.
+                    document.getElementById('cm-hops-table').hidden = true;
+                    document.getElementById('cm-hops-status').textContent = '';
                     syncHops();
                 });
             });
@@ -449,7 +453,6 @@
                 lastTargetData = allTargetData;
                 lastWindow = {start: start, end: end};
                 if (!chartView) renderNumbers(allTargetData);
-                if (hopMode === 'period') syncHops();
                 var outages = renderOutages(groupOutages(allOutageData));
                 var chartRange = pinnedDayView ? 86400 : currentRange;
                 CMCharts.renderCombinedChart('cm-combined-chart', allTargetData, chartRange, outages, {
@@ -523,6 +526,7 @@
         var seq = ++viewSeq;
         var wasZoomed = !!chartView;
         chartView = view;
+        // Every chart draw reports its view once, so the recorded hops follow each load and zoom.
         if (hopMode === 'period') syncHops();
         var line = document.getElementById('cm-view-line');
         if (!view) {
@@ -893,6 +897,12 @@
             stopHops();
             return;
         }
+        if (document.hidden) {
+            // A hidden tab only pauses; the server ends the measurement if nobody asks for a minute.
+            ++hopSeq;
+            clearTimeout(hopTimer);
+            return;
+        }
         if (hopMode === 'period') {
             stopHops(); // nothing needs to be measured live meanwhile
             var view = chartView || lastWindow;
@@ -901,12 +911,6 @@
             docsightJson('/api/connection-monitor/hops/' + trSelectedTargetId + '?start=' + view.start + '&end=' + view.end)
                 .then(function(data) { return data; }, function() { return {failure: true}; })
                 .then(function(data) { if (periodSeq === hopSeq) renderHops(data); });
-            return;
-        }
-        if (document.hidden) {
-            // A hidden tab only pauses; the server ends the measurement if nobody asks for a minute.
-            ++hopSeq;
-            clearTimeout(hopTimer);
             return;
         }
         clearTimeout(hopTimer);
@@ -933,12 +937,17 @@
         var target = targets.find(function(t) { return t.id === trSelectedTargetId; });
         var ok = !data.failure;
         document.getElementById('cm-hops-title').textContent = box.dataset.lTitle.replace('{target}', target ? target.label : '');
-        document.getElementById('cm-hops-note').hidden = data.failure !== 409;
+        var period = ok && !data.started;
+        var none = period && !data.hops.length;
+        document.getElementById('cm-hops-note').hidden = !(data.failure === 409 || (none && data.available === false));
         document.getElementById('cm-hops-ended').hidden = !data.expired;
-        document.getElementById('cm-hops-unrecorded').hidden = !(ok && data.recording === false && !data.hops.length);
+        document.getElementById('cm-hops-unrecorded').hidden = !(none && !data.recording);
+        document.getElementById('cm-hops-period-empty').hidden = !(none && data.recording && data.available !== false);
         var status = [];
-        if (ok && !data.started) {
-            if (data.recording && !data.hops.length) status.push(box.dataset.lPeriodEmpty);
+        if (period) {
+            // Buckets that overlap a short zoom count whole; the status says how coarse the values are.
+            var resolution = document.getElementById('cm-resolution-indicator').dataset;
+            if (data.hops.length && data.resolution) status.push(data.resolution >= 3600 ? resolution.label1hr : resolution.label5min);
         } else if (ok && !data.expired) {
             status.push(box.dataset.lStatus.replace('{time}', formatDocsightTime(data.started, 'time')).replace('{rounds}', data.rounds));
             if (data.failed) status.push(box.dataset.lFailed.replace('{count}', data.failed));
