@@ -68,7 +68,7 @@
 <!-- ═══ View: Dashboard ═══ -->
 <div class="main-content">
 {% endif %}
-<div id="view-dashboard" class="view active dashboard-view">
+<div id="view-dashboard" class="view active dashboard-view"{% if dashboard_etag %} data-etag="&quot;{{ dashboard_etag }}&quot;"{% endif %}>
 
 {% include 'demo_banner.html' %}
 
@@ -349,9 +349,13 @@
                             <span class="glossary-popover">{{ gaming_index.score }}/100 — {{ t['gaming_grade_' ~ gaming_index.grade|lower] }}</span>
                         </span>
                         {% endif %}
-                        {# Countdown and refresh wrap as one unit, so the refresh button never ends up alone on a line. #}
-                        <span class="hero-meta-tail desktop-only">
-                            <span class="hero-meta-item desktop-only" id="desktop-countdown"></span>
+                        {# Reading time and refresh wrap as one unit, so the refresh button never ends up alone on a line. #}
+                        <span class="hero-meta-tail">
+                            {% if snapshot_at %}
+                            <time class="hero-meta-item" id="snapshot-age" data-snapshot-at="{{ snapshot_at|int }}">
+                                <span class="snapshot-age-time" aria-hidden="true"></span><span class="sr-only snapshot-age-text"></span>
+                            </time>
+                            {% endif %}
                             <button type="button" class="hero-meta-item desktop-only hero-refresh-button" title="{{ t.refresh }}" aria-label="{{ t.refresh }}"
                                 data-click-target="#refresh-btn">
                                 <i data-lucide="refresh-cw"></i>
@@ -535,7 +539,7 @@
                     <span>{{ t.dashboard_signal_trend }}</span>
                     <span>{{ t.dashboard_signal_scope }}</span>
                 </div>
-                <canvas id="hero-trend-chart" role="img" aria-label="{{ t.dashboard_signal_trend }}"></canvas>
+                <canvas id="hero-trend-chart" role="img" aria-label="{{ t.dashboard_signal_trend }}" data-preserve-node></canvas>
             </div>
         </div>
     </section>
@@ -758,7 +762,7 @@
                 <h2 id="home-events-title">{{ t.home_recent_events }}</h2>
                 <a class="home-link" href="#events">{{ t.home_all_events }} <i data-lucide="arrow-right"></i></a>
             </div>
-            <ol class="home-events-list" id="home-events-list" data-empty="{{ t.home_events_empty }}" aria-live="polite"></ol>
+            <ol class="home-events-list" id="home-events-list" data-empty="{{ t.home_events_empty }}" aria-live="polite" data-preserve-node></ol>
         </section>
     </div>
 
@@ -773,7 +777,7 @@
         </a>
         {% endif %}
         {% if show_cm_source %}
-        <a class="home-source" id="cm-source" href="#connection-monitor" data-cm-state="unknown">
+        <a class="home-source" id="cm-source" href="#connection-monitor" data-cm-state="unknown" data-preserve-node>
             <i data-lucide="satellite-dish"></i><span>{{ t.get('docsight.connection_monitor.connection_monitor', 'Connection Monitor') }}</span>
             <strong class="num" id="cm-source-value">&ndash;</strong>
             <i data-lucide="arrow-right" class="home-source-arrow"></i>
@@ -816,7 +820,7 @@
             </div>
             <div class="metric-value-row">
                 <div class="metric-value val-{{ speed_health_key }}">{{ speedtest_latest.download_mbps|fmt_speed_value }}<span class="unit">{{ speedtest_latest.download_mbps|fmt_speed_unit }} {{ t.download }}</span></div>
-                <canvas class="metric-spark" id="spark-speed" data-spark-key="speedtest_download" data-spark-color="#10b981" width="144" height="56" aria-hidden="true"></canvas>
+                <canvas class="metric-spark" id="spark-speed" data-spark-key="speedtest_download" data-spark-color="#10b981" width="144" height="56" aria-hidden="true" data-preserve-node></canvas>
             </div>
             <div class="metric-sub metric-average-row">
                 <span class="range metric-average-copy">{{ t.speedtest_latest_result }}</span>

@@ -1796,3 +1796,29 @@ def test_report_dialog_lists_only_what_the_letter_and_pdf_contain(client, sample
         "BNetzA measurement and before/after comparison, if included",
         "Editable complaint letter text plus a PDF package",
     ]
+
+
+@pytest.mark.parametrize("change", ["error", "analysis", "lang"])
+def test_dashboard_fragment_answers_304_until_what_it_shows_changes(client, sample_analysis, change):
+    """The refresh fragment carries an ETag over its own markup: unchanged it answers 304, anything
+    Home shows differently gives a new ETag, and the full page names the ETag of its fragment."""
+    current_runtime().update_state(analysis=sample_analysis)
+    first = client.get("/?fragment=dashboard&lang=en")
+    etag = first.headers["ETag"]
+    assert first.status_code == 200 and "no-cache" in first.headers["Cache-Control"]
+    page = client.get("/?lang=en").get_data(as_text=True)
+    assert unescape(re.search(r'data-etag="([^"]+)"', page).group(1)) == etag  # quoted like the header
+    gzipped = client.get("/?fragment=dashboard&lang=en", headers={"Accept-Encoding": "gzip"}).headers["ETag"]
+    assert gzipped == "W/" + etag  # compression weakens the tag, the comparison stays weak
+    for tag, encoding in ((etag, "identity"), (etag, "gzip"), (gzipped, "gzip")):
+        unchanged = client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": tag, "Accept-Encoding": encoding})
+        assert unchanged.status_code == 304 and not unchanged.data
+    lang = "en"
+    if change == "error":
+        current_runtime().update_state(error="Modem unreachable")
+    elif change == "analysis":
+        current_runtime().update_state(analysis={**sample_analysis, "summary": {**sample_analysis["summary"], "ds_total": 32}})
+    else:
+        lang = "de"
+    changed = client.get(f"/?fragment=dashboard&lang={lang}", headers={"If-None-Match": etag})
+    assert changed.status_code == 200 and changed.headers["ETag"] != etag

@@ -535,6 +535,133 @@ class TestSignalRefresh:
         assert spark_pixels(page, '#spark-errors')
 
 
+def _check_for_new_data(page):
+    """Coming back to the tab checks the fragment at once; waits until the page has handled the answer."""
+    with page.expect_response(lambda r: "fragment=dashboard" in r.url) as response:
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_load_state("networkidle")
+    return response.value
+
+
+def _open_channel_day(page, index=1):
+    seg = page.locator(".line-status .ls-seg[data-selector]").nth(index)
+    seg.click()
+    expect(seg).to_have_attribute("aria-expanded", "true")
+    return seg
+
+
+def _serve_fragment(page, etag, change=lambda body: body, status=200, headers=None):
+    """Answers the next fragment requests from the real fragment, changed, under a new ETag; returns the
+    If-None-Match headers the page sent."""
+    sent = []
+
+    def serve(route):
+        sent.append(route.request.headers.get("if-none-match"))
+        real = {k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"}
+        body = change(route.fetch(headers=real).text())
+        route.fulfill(status=status, body=body, headers=headers or {"ETag": etag, "Content-Type": "text/html"})
+
+    page.route("**/?fragment=dashboard*", serve)
+    return sent
+
+
+class TestCalmRefresh:
+    """The minute check leaves Home alone until what it shows changes; then the user's place survives."""
+
+    def test_unchanged_reading_leaves_open_details_and_sources_alone(self, demo_page):
+        seg = _open_channel_day(demo_page)
+        demo_page.evaluate("window.before = document.getElementById('cm-source')")
+        assert _check_for_new_data(demo_page).status == 304
+        expect(seg).to_have_attribute("aria-expanded", "true")
+        assert demo_page.evaluate("window.before === document.getElementById('cm-source')")
+
+    @pytest.mark.parametrize("focus", [".ls-seg[aria-expanded='true']", ".ls-detail-step[data-step='1']"])
+    def test_new_reading_reopens_the_detail_and_keeps_focus_scroll_and_sources(self, demo_page, focus):
+        _open_channel_day(demo_page)
+        demo_page.locator(".line-status " + focus).focus()
+        demo_page.wait_for_function("() => document.getElementById('cm-source').dataset.cmState !== 'unknown'")
+        demo_page.evaluate("window.before = document.getElementById('cm-source'); window.beforeValue = before.textContent;"
+                           "window.oldStrip = document.querySelector('.line-status-strip'); window.scrollTo(0, 240)")
+        ago = demo_page.evaluate("Math.floor(Date.now() / 1000) - 300")
+        _serve_fragment(demo_page, '"newer"', lambda body: re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{ago}"', body))
+        assert _check_for_new_data(demo_page).status == 200
+        demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
+        expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)
+        expect(demo_page.locator(".ls-detail:not([hidden])")).to_have_count(1)
+        demo_page.wait_for_function("focus => document.activeElement.matches(focus)", arg=focus)
+        assert demo_page.evaluate("Math.abs(window.scrollY - 240) <= 2")
+        assert demo_page.evaluate("window.before === document.getElementById('cm-source') && before.textContent === beforeValue")
+        assert demo_page.locator("#view-dashboard svg.lucide").count() > 0
+        expect(demo_page.locator("#snapshot-age .snapshot-age-text")).to_have_text("Last reading 5 min ago")
+        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).to_have_text("5m")
+
+    @pytest.mark.parametrize("answer", ["redirect", "no-home"])
+    def test_an_answer_without_home_changes_nothing(self, demo_page, answer):
+        seg = _open_channel_day(demo_page)
+        etag = demo_page.evaluate("document.getElementById('view-dashboard').dataset.etag")
+        if answer == "redirect":
+            sent = _serve_fragment(demo_page, None, status=302, headers={"Location": "/static/manifest.json"})
+        else:
+            sent = _serve_fragment(demo_page, '"other"', lambda body: "<p>Signed out</p>")
+        _check_for_new_data(demo_page)
+        expect(seg).to_have_attribute("aria-expanded", "true")
+        _check_for_new_data(demo_page)
+        assert sent[-1] == etag  # The page still holds the tag of what it shows.
+
+    def test_overlapping_checks_end_on_the_newest_reading(self, demo_page):
+        held, sent = [], []
+
+        def serve(route):
+            sent.append(route.request.headers.get("if-none-match"))
+            if not held:
+                held.append(route)
+                return
+            real = {k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"}
+            body = route.fetch(headers=real).text().replace("</section>", "<p id='newest-reading'></p></section>", 1)
+            route.fulfill(status=200, body=body, headers={"ETag": '"two"', "Content-Type": "text/html"})
+
+        demo_page.route("**/?fragment=dashboard*", serve)
+        demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        demo_page.wait_for_function("() => true")
+        while not held:
+            demo_page.wait_for_timeout(20)
+        _check_for_new_data(demo_page)
+        expect(demo_page.locator("#newest-reading")).to_have_count(1)
+        held[0].fulfill(status=200, body="<div id='view-dashboard'>stale</div>", headers={"ETag": '"one"', "Content-Type": "text/html"})
+        demo_page.wait_for_timeout(200)
+        expect(demo_page.locator("#newest-reading")).to_have_count(1)
+        demo_page.unroute("**/?fragment=dashboard*")
+        sent_next = _serve_fragment(demo_page, '"three"')
+        _check_for_new_data(demo_page)
+        assert sent_next == ['"two"']
+
+    def test_a_channel_that_is_gone_stays_closed(self, demo_page):
+        seg = _open_channel_day(demo_page)
+        selector = seg.get_attribute("data-selector")
+        _serve_fragment(demo_page, '"gone"', lambda body: body.replace(f'data-selector="{selector}"', 'data-selector="gone"'))
+        assert _check_for_new_data(demo_page).status == 200
+        expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(0)
+
+    def test_phones_show_the_reading_time(self, demo_page):
+        demo_page.set_viewport_size({"width": 390, "height": 844})
+        expect(demo_page.locator("#snapshot-age .snapshot-age-time")).to_be_in_viewport()
+
+    @pytest.mark.usefixtures("navigator_online")
+    def test_a_routine_check_waits_for_a_refresh_the_user_asked_for(self, demo_page):
+        demo_page.route("**/api/poll", lambda route: route.fulfill(json={"success": True}))
+        held = []
+        demo_page.route("**/?fragment=dashboard*", lambda route: held.append(route))
+        try:
+            with demo_page.expect_request("**/?fragment=dashboard*"):
+                demo_page.locator(".hero-refresh-button").click()
+            demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            demo_page.wait_for_timeout(300)
+            assert len(held) == 1 and "if-none-match" not in held[0].request.headers
+        finally:
+            for route in held:
+                route.continue_()
+
+
 class TestHomeOverview:
     """Calm Home: key figures, findings, recent events, and the source row."""
 
@@ -739,14 +866,14 @@ class TestStatusFirst:
 
     def test_meta_row_never_wraps_refresh_alone(self, demo_page):
         # Longer real-world values push the row past one line. Grow an earlier item step by
-        # step: whenever the row wraps, the refresh button stays next to the countdown.
+        # step: whenever the row wraps, the refresh button stays next to the reading age.
         demo_page.set_viewport_size({"width": 1280, "height": 800})
         expect(demo_page.locator(".hero-refresh-button")).to_be_visible()
         orphaned = demo_page.evaluate(
             """() => {
                 const items = [...document.querySelectorAll('.insights-meta .hero-meta-item')].filter(el => el.offsetParent);
                 const grow = items[1];
-                const countdown = document.getElementById('desktop-countdown');
+                const age = document.getElementById('snapshot-age');
                 const refresh = document.querySelector('.insights-meta .hero-refresh-button');
                 const top = el => el.getBoundingClientRect().top;
                 const bad = [];
@@ -755,7 +882,7 @@ class TestStatusFirst:
                     grow.style.paddingLeft = px + 'px';
                     grow.style.maxWidth = 'none';
                     if (top(refresh) - top(items[0]) > 8) wrapped = true;
-                    if (Math.abs(top(countdown) - top(refresh)) >= 8) bad.push(px);
+                    if (Math.abs(top(age) - top(refresh)) >= 8) bad.push(px);
                 }
                 grow.style.paddingLeft = '';
                 grow.style.maxWidth = '';

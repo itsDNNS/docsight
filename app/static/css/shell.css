@@ -99,7 +99,6 @@
 .topnav-toggle[aria-expanded="true"] .topnav-caret { transform: rotate(180deg); }
 .topnav-dest .nav-badge { margin-left: 2px; }
 .topnav-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.topnav-countdown { font-size: var(--fs-min); color: var(--muted); font-variant-numeric: tabular-nums; }
 .topnav-icon-button {
   position: relative;
   display: inline-flex;
@@ -123,7 +122,6 @@
 /* Small phones: every action keeps its touch size. */
 @media (max-width: 479px) {
   .topnav-inner { gap: var(--space-sm); }
-  .topnav-countdown { display: none; }
   .topnav-actions { gap: 2px; }
 }
 .topnav-dot {
@@ -393,7 +391,7 @@ body.nav-sheet-open { overflow: hidden; }
   .topnav-inner { min-height: 60px; padding: 0 var(--space-xl); gap: var(--space-lg); }
   .topnav-nav { flex: 1; display: flex; justify-content: center; }
   .topnav-list { display: flex; align-items: center; gap: 4px; }
-  .topnav-countdown, .topnav-refresh { display: none; }
+  .topnav-refresh { display: none; }
 }
 /* Narrow desktops: long labels (French, Romanian) need the room the wide layout spends on
    spacing and on the menu carets; the toggles still announce their menus. */

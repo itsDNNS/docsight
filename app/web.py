@@ -1,5 +1,6 @@
 """Flask web UI for DOCSight – DOCSIS channel monitoring."""
 
+import hashlib
 import json
 import logging
 import os
@@ -11,7 +12,7 @@ from datetime import datetime
 from collections.abc import Callable
 from urllib.parse import urlsplit, urlencode
 
-from flask import current_app, render_template, request, jsonify, redirect, session, send_from_directory, url_for
+from flask import current_app, make_response, render_template, request, jsonify, redirect, session, send_from_directory, url_for
 from markupsafe import Markup
 from zoneinfo import available_timezones
 
@@ -565,12 +566,10 @@ def index():
         except sqlite3.Error as exc:
             log.warning("Latest BNetzA measurement unavailable (%s)", type(exc).__name__)
 
-    return render_template(
-        "index.html",
-        # The dashboard refresh only needs the Home view and the current channel values
-        fragment=request.args.get("fragment") == "dashboard",
+    context = dict(
         analysis=analysis,
         last_update=state["last_update"],
+        snapshot_at=state.get("last_update_at"),
         poll_interval=state["poll_interval"],
         error=state["error"],
         theme=theme,
@@ -604,6 +603,16 @@ def index():
         **_build_glossary_context(lang, request.args.get("term")),
         **nav,
     )
+    # The dashboard refresh only needs the Home view and the current channel values. Their hash is
+    # the ETag, so a refresh while the snapshot is unchanged costs a 304 and leaves the page alone.
+    fragment_html = render_template("index.html", fragment=True, **context)
+    etag = hashlib.sha256(fragment_html.encode()).hexdigest()[:32]
+    if request.args.get("fragment") == "dashboard":
+        response = make_response(fragment_html)
+        response.set_etag(etag)
+        response.headers["Cache-Control"] = "private, no-cache"
+        return response.make_conditional(request)
+    return render_template("index.html", fragment=False, dashboard_etag=etag, **context)
 
 
 def health():

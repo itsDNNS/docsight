@@ -25,10 +25,14 @@ function docsightParseTime(value) {
     return DOCSightBrowserContracts.parseTimestamp(value, DOCSIGHT_TIME_ZONE);
 }
 
-document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
-    var formatted = formatDocsightTime(el.getAttribute('datetime'), el.getAttribute('data-docsight-time'));
-    if (formatted) el.textContent = formatted;
-});
+/* Server-rendered times show in the UI language and zone; a refreshed Home section runs this again. */
+function formatDocsightTimes(root) {
+    root.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
+        var formatted = formatDocsightTime(el.getAttribute('datetime'), el.getAttribute('data-docsight-time'));
+        if (formatted) el.textContent = formatted;
+    });
+}
+formatDocsightTimes(document);
 
 (function() {
     var LAST_KNOWN_STORAGE_KEY = 'docsight:last-known-dashboard-shell';
@@ -154,6 +158,7 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
             history.replaceState(null, '', location.pathname + location.search);
             skipHash = true;
         }
+        var backToHome = view === 'live' && currentView !== 'live';
         currentView = view;
         if (!skipHash) location.hash = view === 'live' ? '' : view;
         DOCSightNav.sync(view);
@@ -170,6 +175,7 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
         // View-specific init callbacks
         if (view === 'live') {
             startAutoRefresh();
+            if (backToHome) refreshData();  // Coming back to Home shows what changed meanwhile.
         } else if (view === 'bqm') {
             if (typeof window.initBqmView === 'function') window.initBqmView();
         } else if (view === 'smokeping') {
@@ -230,33 +236,58 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
         if (v !== currentView || !document.getElementById(targetId)) switchView(v, true);
     });
 
-    /* ── Auto Refresh with Countdown ── */
-    var countdownTimer = null;
-    var countdownSeconds = 60;
-    var REFRESH_INTERVAL = 60;
-    function updateCountdown() {
-        var countdownEl = document.getElementById('topbar-countdown');
-        var desktopCountdownEl = document.getElementById('desktop-countdown');
-        if (countdownEl) countdownEl.textContent = countdownSeconds + 's';
-        if (desktopCountdownEl) desktopCountdownEl.textContent = countdownSeconds + 's';
-    }
+    /* ── Auto refresh: a cheap check every minute; Home only changes when what it shows did ── */
+    var refreshTimer = null;
+    var REFRESH_MS = 60000;
+    var fragmentEtag = document.getElementById('view-dashboard').getAttribute('data-etag') || '';
 
     function startAutoRefresh() {
         stopAutoRefresh();
-        countdownSeconds = REFRESH_INTERVAL;
-        updateCountdown();
-        countdownTimer = setInterval(function() {
-            if (currentView !== 'live' || document.hidden) return;
-            countdownSeconds--;
-            if (countdownSeconds <= 0) {
-                countdownSeconds = REFRESH_INTERVAL;
-                refreshData();
-            }
-            updateCountdown();
-        }, 1000);
+        refreshTimer = setInterval(function() {
+            if (currentView === 'live' && !document.hidden) refreshData();
+        }, REFRESH_MS);
     }
     function stopAutoRefresh() {
-        if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+        if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    }
+    // A tab that comes back checks at once instead of waiting for the next minute.
+    document.addEventListener('visibilitychange', function() {
+        if (document.hidden || currentView !== 'live') return;
+        updateSnapshotAge();
+        refreshData();
+    });
+
+    /* The age of the reading in the Home meta row, short like the uptime next to it ("4m", "1h 5m", "2d 3h");
+       screen readers and the tooltip get "Last reading N min ago". */
+    function updateSnapshotAge() {
+        var el = document.getElementById('snapshot-age');
+        var at = el ? Number(el.getAttribute('data-snapshot-at')) * 1000 : NaN;
+        if (!at || !isFinite(at)) return;
+        var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+        var age = minutes === 0 ? T.settings_status_last_poll_now : T.settings_status_last_poll.replace('{minutes}', minutes);
+        var h = Math.floor(minutes / 60), d = Math.floor(h / 24);
+        el.dateTime = new Date(at).toISOString();
+        var visible = el.querySelector('.snapshot-age-time');
+        visible.textContent = d ? d + 'd ' + (h % 24) + 'h' : h ? h + 'h ' + (minutes % 60) + 'm' : minutes ? minutes + 'm' : '<1m';
+        visible.title = age;  // On the part screen readers skip, so the sentence is read once
+        el.querySelector('.snapshot-age-text').textContent = age;
+    }
+    updateSnapshotAge();
+    setInterval(updateSnapshotAge, 30000);
+
+    /* A stable selector for an element the user is on, so it can be found again in the new markup. */
+    function nodeKey(el) {
+        if (!el || !el.closest) return null;
+        if (el.id) return '#' + CSS.escape(el.id);
+        var seg = el.closest('.ls-seg[data-selector]');
+        if (seg) {
+            if (!seg.dataset.direction || !seg.dataset.selector) return null;
+            return '.line-status .ls-seg[data-direction="' + CSS.escape(seg.dataset.direction) + '"][data-selector="' + CSS.escape(seg.dataset.selector) + '"]';
+        }
+        var panel = el.closest('.ls-detail[id]');
+        if (!panel) return null;
+        if (el.dataset.step) return '#' + CSS.escape(panel.id) + ' .ls-detail-step[data-step="' + CSS.escape(el.dataset.step) + '"]';
+        return el.classList.contains('ls-detail-close') ? '#' + CSS.escape(panel.id) + ' .ls-detail-close' : null;
     }
 
     var htmlRefreshId = 0;
@@ -274,14 +305,19 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
         return url.toString();
     }
 
-    function refreshData() {
+    /* force skips the ETag, for a refresh the user asked for; a routine check never cancels it. */
+    var forcedRefresh = false;
+    function refreshData(force) {
+        if (forcedRefresh && !force) return;
+        forcedRefresh = !!force;
         var refreshId = ++htmlRefreshId;
-        var generation = window.DOCSightSignalSeries.invalidate();
+        var generation = null;
+        var newEtag = '';
         function current() {
             if (refreshId !== htmlRefreshId) throw new Error('Stale dashboard HTML');
         }
         var swapped = [];
-        fetch(dashboardFragmentUrl())
+        fetch(dashboardFragmentUrl(), {cache: 'no-store', headers: fragmentEtag && !force ? {'If-None-Match': fragmentEtag} : {}})
             .then(function(r) {
                 current();
                 if (r.headers && r.headers.get('X-DOCSight-Offline-Shell') === 'true') {
@@ -289,20 +325,32 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
                     if (typeof window.updateOfflineStatus === 'function') window.updateOfflineStatus();
                     throw new Error('Offline shell fallback');
                 }
-                if (!r.ok) throw new Error('Dashboard refresh failed: ' + r.status);
+                if (r.status === 304) return null;  // Nothing Home shows has changed.
+                // An expired session redirects to the login page, which is no Home.
+                if (!r.ok || r.redirected) throw new Error('Dashboard refresh failed: ' + r.status);
+                newEtag = r.headers.get('ETag') || '';
                 return r.text();
             })
             .then(function(html) {
                 current();
-                return yieldToMain().then(function() { return html; });
+                return html && yieldToMain().then(function() { return html; });
             })
             .then(function(html) {
                 current();
-                var doc = new DOMParser().parseFromString(docsightHTML(html), 'text/html');
-                return yieldToMain().then(function() { return doc; });
+                var doc = html && new DOMParser().parseFromString(docsightHTML(html), 'text/html');
+                return doc && yieldToMain().then(function() { return doc; });
             })
             .then(function(doc) {
                 current();
+                if (!doc) return null;
+                var freshDash = doc.querySelector('#view-dashboard');
+                var currentDash = document.querySelector('#view-dashboard');
+                if (!freshDash || !currentDash) throw new Error('No Home in the dashboard refresh');
+                generation = window.DOCSightSignalSeries.invalidate();
+                var scrollY = window.scrollY;
+                var focused = document.activeElement;
+                var focusKey = nodeKey(focused);
+                var openSegments = Array.from(document.querySelectorAll('.line-status .ls-seg[aria-expanded="true"]'), nodeKey);
 
                 // Save expanded channel groups by label text
                 var openGroupLabels = [];
@@ -312,17 +360,16 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
                 });
 
                 // Replace dashboard content
-                var freshDash = doc.querySelector('#view-dashboard');
-                var currentDash = document.querySelector('#view-dashboard');
-                if (freshDash && currentDash) {
-                    // Move the actual rendered Hero node into the new tree.
-                    // Serializing innerHTML would discard the canvas bitmap.
-                    var hero = currentDash.querySelector('#hero-trend-chart');
-                    var freshHero = freshDash.querySelector('#hero-trend-chart');
-                    if (hero && freshHero) freshHero.replaceWith(hero);
-                    currentDash.replaceChildren.apply(currentDash, Array.from(freshDash.childNodes));
-                    swapped.push(currentDash);
-                }
+                // Parts the client fills (charts, the Connection Monitor summary, recent events) move
+                // into the new tree as they are, so they never show up empty or lose a canvas bitmap.
+                // The server markup marks them; the client may have rebuilt one (the Hero chart) under the same id.
+                freshDash.querySelectorAll('[data-preserve-node][id]').forEach(function(fresh) {
+                    var node = currentDash.querySelector('#' + CSS.escape(fresh.id));
+                    if (node) fresh.replaceWith(node);
+                });
+                currentDash.replaceChildren.apply(currentDash, Array.from(freshDash.childNodes));
+                swapped.push(currentDash);
+                fragmentEtag = newEtag;  // Only a Home that really shows this answer takes its tag.
 
                 // The Channels page shows the same snapshot's tables and family readings.
                 var freshValues = doc.querySelector('#channel-current-values');
@@ -335,10 +382,6 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
                     swapped.push(currentValues);
                 }
 
-                // Reset countdown after refresh
-                countdownSeconds = REFRESH_INTERVAL;
-                updateCountdown();
-
                 // Restore expanded channel groups
                 document.querySelectorAll('details.channel-group, .docsis-group').forEach(function(el) {
                     var s = el.querySelector('summary, .docsis-group-header');
@@ -350,21 +393,34 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
                     }
                 });
 
-                // Lucide icons and glossary keyboard access are lost with the replaced nodes
+                var swappedY = window.scrollY;
+                // An open channel day opens again with the new readings (a channel that is gone stays closed);
+                // focus and scroll come back once those days are drawn.
+                Promise.all(openSegments.map(function(key) {
+                    var seg = key && document.querySelector(key);
+                    return seg && window.DOCSightLineStatus ? window.DOCSightLineStatus.open(seg) : null;
+                })).catch(function() {}).then(function() {
+                    // A newer refresh owns the page now, or the user left Home meanwhile.
+                    if (refreshId !== htmlRefreshId || currentView !== 'live') return;
+                    // Only what the swap took away comes back: not a focus or scroll the user changed since.
+                    var focus = focused && focused.isConnected ? focused : focusKey && document.querySelector(focusKey);
+                    if (focus && (!document.activeElement || document.activeElement === document.body)) focus.focus({preventScroll: true});
+                    if (window.scrollY === swappedY) window.scrollTo(window.scrollX, scrollY);
+                });
+
+                // Lucide icons, glossary keyboard access and local times are lost with the replaced nodes
                 if (swapped.length) lucide.createIcons({nodes: swapped});
+                swapped.forEach(formatDocsightTimes);
                 if (typeof window.initGlossaryHints === 'function') window.initGlossaryHints();
+                updateSnapshotAge();
                 return yieldToMain();
             })
             .then(function() {
                 current();
-                // Fetch current signals while preserving the rendered Hero
-                if (typeof window.refreshHeroChart === 'function') {
-                    window.refreshHeroChart(generation);
-                }
-
-                // Re-init sparklines (canvas lost on innerHTML replace)
-                if (typeof window.refreshSparklines === 'function') {
-                    window.refreshSparklines(generation);
+                if (generation !== null) {
+                    // Fetch current signals while preserving the rendered Hero, and redraw the sparklines
+                    if (typeof window.refreshHeroChart === 'function') window.refreshHeroChart(generation);
+                    if (typeof window.refreshSparklines === 'function') window.refreshSparklines(generation);
                 }
 
                 if (typeof window.loadHomeEvents === 'function') window.loadHomeEvents();
@@ -377,6 +433,9 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
             .catch(function(err) {
                 if (refreshId !== htmlRefreshId) return;
                 console.warn('Auto-refresh failed:', err);
+            })
+            .then(function() {
+                if (refreshId === htmlRefreshId) forcedRefresh = false;
             });
     }
 
@@ -410,7 +469,7 @@ document.querySelectorAll('time[data-docsight-time]').forEach(function(el) {
                 .then(function(res) {
                     if (res.data.success) {
                         showToast(T.refresh_success, 'success');
-                        refreshData();
+                        refreshData(true);
                     } else {
                         showToast(res.data.error || 'Error', 'error');
                     }
