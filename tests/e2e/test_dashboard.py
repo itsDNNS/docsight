@@ -365,12 +365,46 @@ class TestDashboardSections:
         demo_page.reload(wait_until="networkidle")
 
         source = demo_page.locator("#cm-source")
-        expect(demo_page.locator("#cm-source-value")).to_have_text("1/1 OK · 39.9 ms")
+        expect(demo_page.locator("#cm-source-value")).to_have_text("39.9ms")
+        expect(demo_page.locator("#cm-source-state")).to_have_text("1/1 reachable")
         expect(source).to_have_attribute("data-cm-state", "active")
         expect(source).to_have_attribute("data-cm-health", "good")
 
         source.click()
         expect(demo_page.locator("#view-connection-monitor")).to_be_visible()
+
+    @pytest.mark.parametrize("width", [1280, 390])
+    def test_sources_stand_as_a_centered_group_of_equal_columns(self, demo_page, width):
+        """Two sources or one: equal columns centered under Home, nothing wider than the page."""
+        demo_page.set_viewport_size({"width": width, "height": 900})
+        measure = """() => {
+            const nav = document.querySelector('.home-sources').getBoundingClientRect();
+            const cols = [...document.querySelectorAll('.home-sources .home-source')].map(el => el.getBoundingClientRect());
+            const left = Math.min(...cols.map(r => r.left)), right = Math.max(...cols.map(r => r.right));
+            return {count: cols.length, widths: cols.map(r => Math.round(r.width)),
+                    offset: Math.abs((left + right) / 2 - (nav.left + nav.right) / 2),
+                    overflow: document.documentElement.scrollWidth - innerWidth};
+        }"""
+        for count in (2, 1):
+            if count == 1:
+                demo_page.evaluate("document.getElementById('bnetz-source').remove()")
+            row = demo_page.evaluate(measure)
+            assert row["count"] == count and len(set(row["widths"])) == 1 and row["offset"] <= 1 and row["overflow"] <= 0, row
+
+    def test_sources_show_age_reading_trace_and_state(self, demo_page):
+        """Connection Monitor: live, latency, 24 h trace, reachable targets; BNetzA: date, share of the tariff, bar, verdict."""
+        expect(demo_page.locator("#cm-source")).to_have_attribute("data-cm-state", "active", timeout=15000)
+        expect(demo_page.locator("#cm-source .home-source-age")).to_have_text("live")
+        demo_page.wait_for_function("""() => {
+            const c = document.getElementById('spark-cm-source');
+            return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v);
+        }""")
+        bnetz = demo_page.locator("#bnetz-source")
+        expect(bnetz.locator("time.home-source-age")).not_to_have_text(bnetz.locator("time").get_attribute("datetime"))
+        expect(bnetz.locator(".home-source-value small")).to_have_text("% of tariff")
+        assert "--home-source-fill" in bnetz.locator(".home-source-bar").get_attribute("style")
+        expect(bnetz.locator(".home-source-meta")).not_to_be_empty()
+        expect(demo_page.locator(".home-sources a[href='#speedtest']")).to_have_count(0)
 
     def test_speedtest_row_toggles_are_named_and_expose_their_state(self, demo_page):
         demo_page.evaluate("switchView('speedtest')")
@@ -392,7 +426,7 @@ class TestDashboardSections:
             "data-cm-state", "active", timeout=15000
         )
         expect(demo_page.locator("#cm-source-value")).to_contain_text("ms")
-        expect(demo_page.locator("#cm-source-value")).to_contain_text("OK")
+        expect(demo_page.locator("#cm-source-state")).to_contain_text("reachable")
 
     def test_disabled_connection_monitor_source_explains_state_and_opens_settings(self, demo_page):
         demo_page.route("**/api/connection-monitor/summary", lambda route: route.fulfill(json={}))
@@ -400,7 +434,8 @@ class TestDashboardSections:
 
         source = demo_page.locator("#cm-source")
         expect(source).to_have_attribute("data-cm-state", "off")
-        expect(demo_page.locator("#cm-source-value")).to_have_text("Off · Turn on in Settings")
+        expect(demo_page.locator("#cm-source-value")).to_have_text("–")
+        expect(demo_page.locator("#cm-source-state")).to_have_text("Off · Turn on in Settings")
 
         source.focus()
         source.press("Enter")

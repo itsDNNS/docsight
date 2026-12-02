@@ -2,7 +2,7 @@
     'use strict';
 
     /* Fills the Connection Monitor summary on Home: the entry in the source
-       row ("2/3 OK · 9.3 ms") or, without DOCSIS data, the module card. */
+       row (large "9.3 ms", below "2/3 reachable") or, without DOCSIS data, the module card. */
     var REFRESH_INTERVAL = 10000; // 10s
     var LATENCY_RANGE_MAX_MS = 150;
     var BADGES = {good: 'health_good', warn: 'health_marginal', crit: 'health_critical', muted: 'cm_card_partial'};
@@ -61,17 +61,19 @@
     }
 
     function renderSource(s) {
-        var text = s.hint ? s.label + ' · ' + s.hint : s.label;
-        if (s.state === 'active') {
-            var parts = [s.ok + '/' + s.total + ' OK'];
-            if (s.avg != null) parts.push(fmtNumber(s.avg) + ' ms');
-            if (s.loss) parts.push(fmtNumber(s.loss) + '% ' + T.packet_loss);
-            text = parts.join(' · ');
+        var active = s.state === 'active';
+        var state = s.hint ? s.label + ' · ' + s.hint : s.label;
+        if (active) {
+            state = T.home_source_reachable.replace('{ok}', s.ok).replace('{total}', s.total);
+            if (s.loss) state += ' · ' + fmtNumber(s.loss) + '% ' + T.packet_loss;
         }
         var el = document.getElementById('cm-source');
+        var value = document.getElementById('cm-source-value');
         el.setAttribute('data-cm-state', s.state);
         el.setAttribute('data-cm-health', s.health);
-        document.getElementById('cm-source-value').textContent = text;
+        value.textContent = active && s.avg != null ? fmtNumber(s.avg) : '–';
+        if (active && s.avg != null) appendText(value, 'ms', '');
+        document.getElementById('cm-source-state').textContent = state;
     }
 
     function appendText(el, text, className) {
