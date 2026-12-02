@@ -41,9 +41,9 @@ def test_home_kpis_stand_centered_in_their_columns(demo_page, width):
     assert demo_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_home_speedtest_trace_shows_the_recent_tests_and_no_empty_box_without_them(demo_page):
+def test_home_speedtest_trace_shows_the_recent_tests(demo_page):
     """The trace draws the downloads of the recent speedtests without asking the speedtest API (that syncs
-    with Speedtest Tracker); fewer than two leave no empty box."""
+    with Speedtest Tracker)."""
     asked = []
     demo_page.on("request", lambda request: asked.append(request.url))
     demo_page.reload(wait_until="networkidle")
@@ -51,9 +51,6 @@ def test_home_speedtest_trace_shows_the_recent_tests_and_no_empty_box_without_th
     trace = demo_page.locator("#spark-speed")
     assert len(trace.get_attribute("data-spark-values").split(",")) > 2
     demo_page.wait_for_function(SPARK_DRAWN, arg=["spark-speed"])
-    demo_page.evaluate("document.getElementById('spark-speed').dataset.sparkValues = '240'; redrawSparklines()")
-    expect(demo_page.locator("#home-kpi-speedtest .home-kpi-value")).to_be_visible()
-    expect(trace).to_be_hidden()
 
 
 class TestDashboardLoad:

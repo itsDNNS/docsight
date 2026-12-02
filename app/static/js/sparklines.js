@@ -112,10 +112,8 @@
             var values = canvas.dataset.sparkValues !== undefined
                 ? canvas.dataset.sparkValues.split(',').filter(Boolean).map(Number)
                 : filtered.map(function(row) { return row[s.key]; }).filter(function(v) { return v != null; });
-            // Without a trace there is no empty box next to the value.
-            canvas.hidden = values.length < 2;
             canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
-            if (!canvas.hidden) drawSparkline(canvas, values, s.color);
+            if (values.length >= 2) drawSparkline(canvas, values, s.color);
         });
     }
 

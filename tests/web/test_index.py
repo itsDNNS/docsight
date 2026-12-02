@@ -1628,6 +1628,15 @@ class TestHomeOverview:
         SpeedtestStorage(storage.db_path).save_speedtest_results([{"id": 26, "timestamp": "2026-11-26T12:00:00Z", "download_mbps": 300}])
         assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 200
 
+    def test_a_single_speedtest_leaves_no_empty_trace(self, client, config_mgr, sample_analysis, tmp_path):
+        _configure_speedtest(config_mgr)
+        storage = SnapshotStorage(str(tmp_path / "docsight.db"))
+        current_runtime().storage = storage
+        SpeedtestStorage(storage.db_path).save_speedtest_results([{"id": 1, "timestamp": "2026-11-01T12:00:00Z", "download_mbps": 240}])
+        kpi = _kpi(_dashboard_html(self._render(client, sample_analysis, speedtest_latest=_latest_speedtest())), "home-kpi-speedtest")
+
+        assert "<strong class=\"num\">812</strong>" in kpi and 'id="spark-speed"' not in kpi
+
     def test_without_speedtest_there_is_no_speedtest_figure_or_source(self, client, sample_analysis):
         home = _dashboard_html(self._render(client, sample_analysis, speedtest_latest=None))
 
