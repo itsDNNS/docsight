@@ -21,7 +21,8 @@
     "connection_monitor_probe_method": "auto",
     "connection_monitor_retention_days": 0,
     "connection_monitor_outage_threshold": 5,
-    "connection_monitor_loss_warning_pct": 2.0
+    "connection_monitor_loss_warning_pct": 2.0,
+    "connection_monitor_hop_record_target": 0
   },
   "menu": {
     "label_key": "docsight.connection_monitor.connection_monitor",

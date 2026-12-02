@@ -1,12 +1,17 @@
 """Live hop measurement: per-hop statistics, session lifecycle, one runner, and its API."""
 
 import os
+import sqlite3
+import time
 import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.modules.connection_monitor import hop_session as hs
+from app.modules.connection_monitor.migrations import MIGRATIONS
+from app.modules.connection_monitor.storage import ConnectionMonitorStorage
+from app.storage.migrations import run_migrations
 from app.modules.connection_monitor.probe import helper_usable
 from app.modules.connection_monitor.traceroute_probe import TracerouteHop, TracerouteResult
 
@@ -44,13 +49,13 @@ def session():
 
 
 def _tick(hop, result):
-    """One runner step: trace the due session with this result (an exception for a failed run)."""
+    """One runner step with this trace result (an exception for a failed run); returns the live session it traced."""
     hop._probe.run.side_effect = [result]
     with hop._lock:
-        due = hop._due()
-    if due:
-        hop._trace(due)
-    return due
+        job = hop._next()
+    if job:
+        hop._trace(*job)
+    return job[1] if job else None
 
 
 def test_statistics_per_hop_are_exact():
@@ -235,16 +240,165 @@ def test_the_runner_waits_between_traces_and_ends_with_the_measurement():
     assert not runner.is_alive() and probe.run.call_count == 1
 
 
-def test_stopping_the_module_ends_the_measurement():
+def _collector(hop, chosen=0):
+    """A collector whose runtime already holds this hop measurement; chosen is the target to record."""
     from app.modules.connection_monitor.collector import ConnectionMonitorCollector
 
-    hop, web = MagicMock(), MagicMock()
+    web = MagicMock()
     web.derived_storage.value.side_effect = lambda key, default: hop if key == hs.RUNTIME_KEY else default
+    config = MagicMock(data_dir="/tmp")
+    config.get.side_effect = lambda key, default=None: chosen if key == "connection_monitor_hop_record_target" else default
     with patch("app.modules.connection_monitor.collector.ProbeEngine"), \
          patch("app.modules.connection_monitor.collector.ConnectionMonitorStorage"):
-        collector = ConnectionMonitorCollector(config_mgr=MagicMock(data_dir="/tmp"), storage=MagicMock(), web=web)
-    collector.stop()
+        return ConnectionMonitorCollector(config_mgr=config, storage=MagicMock(), web=web)
+
+
+def test_stopping_the_module_ends_the_measurement():
+    hop = MagicMock()
+    _collector(hop).stop()
     hop.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("chosen,expected", [(2, (2, "8.8.8.8")), (3, (None, None)), (4, (None, None)), (0, (None, None)), ("x", (None, None))])
+def test_the_collector_renews_the_recording_of_the_chosen_target(chosen, expected):
+    """Only an existing enabled target with a host is recorded; otherwise, or for an unreadable choice, the recording ends."""
+    hop = MagicMock()
+    collector = _collector(hop, chosen)
+    targets = [{"id": 2, "host": "8.8.8.8", "enabled": 1}, {"id": 3, "host": " ", "enabled": 1}, {"id": 4, "host": "9.9.9.9", "enabled": 0}]
+    with patch.object(hs, "shared", return_value=hop):
+        collector._sync_hop_recording(targets)
+    hop.record.assert_called_once_with(*expected, collector._cm_storage.save_hop_round)
+
+
+def test_upkeep_runs_while_no_target_is_probed():
+    """With every target off, recorded hops are still aggregated and cleaned up."""
+    collector = _collector(MagicMock())
+    collector._cm_storage.get_targets.return_value = [{"id": 1, "host": "1.1.1.1", "enabled": 0, "poll_interval_ms": 5000}]
+    with patch.object(hs, "shared"), patch("app.modules.connection_monitor.collector.configured_probe_interval_ms", return_value=5000):
+        collector.collect()
+    collector._cm_storage.aggregate.assert_called_once()
+    collector._cm_storage.cleanup.assert_called_once()
+
+
+def test_recording_traces_every_minute_and_takes_the_live_rounds_of_its_target(session):
+    hop, probe, clock, _ = session
+    save, traced = MagicMock(), _round(("1.1.1.1", 9.0))
+    hop.record(1, "1.1.1.1", save)
+    _tick(hop, traced)
+    assert save.call_args.args[0] == 1 and save.call_args.args[2] is traced
+    _tick(hop, traced)
+    assert save.call_count == 1 and probe.run.call_count == 1
+    clock.now += hs.RECORD_INTERVAL_S
+    hop.record(1, "1.1.1.1", save)
+    _tick(hop, traced)
+    assert save.call_count == 2
+    # A live measurement of the same target is recorded, not traced twice.
+    hop.poll(1, "1.1.1.1")
+    assert _tick(hop, traced) is hop._session and save.call_count == 3 and probe.run.call_count == 3
+
+
+def test_live_and_recording_of_different_targets_take_turns_in_one_runner(session):
+    hop, probe, _, _ = session
+    save, traced = MagicMock(), _round(("1.1.1.1", 9.0))
+    hop.poll(1, "1.1.1.1")
+    hop.record(2, "8.8.8.8", save)
+    assert _tick(hop, traced) is None and save.call_args.args[0] == 2
+    assert _tick(hop, traced) is hop._session and save.call_count == 1
+    assert [c.args[0] for c in probe.run.call_args_list] == ["8.8.8.8", "1.1.1.1"]
+
+
+def test_recording_ends_without_renewal_without_helper_and_with_the_module(session):
+    hop, _, clock, available = session
+    hop.record(1, "1.1.1.1", MagicMock())
+    clock.now += hs.IDLE_S
+    with hop._lock:
+        assert hop._next() is None and hop._record is None
+    hop.record(1, "1.1.1.1", MagicMock())
+    hop._wake.clear()
+    hop.record(None)
+    assert hop._record is None and hop._wake.is_set()  # the runner wakes up and ends
+    hop.record(1, "1.1.1.1", MagicMock())
+    hop.stop()
+    assert hop._record is None
+    available.return_value = False
+    clock.now += hs.AVAILABLE_CACHE_S
+    hop.record(1, "1.1.1.1", MagicMock())
+    assert hop._record is None
+
+
+def _recorded_rounds(count=12):
+    """Rounds with a hop that does not always answer, two addresses at hop 2, a target lost once,
+    a hop that never answers and one shorter route."""
+    rounds = [_round(("10.0.0.1", 1.0 + i % 3), ("192.0.2.1", 8.0 + i) if i % 2 else ("192.0.2.9", 20.0 - i),
+                     None if i % 4 == 2 else ("1.1.1.1", 15.0 + 2 * (i % 5)), None) for i in range(count)]
+    rounds[5].hops[2:] = []
+    return rounds
+
+
+@pytest.mark.parametrize("ages", [[0], [2 * 86400], [40 * 86400], [40 * 86400, 2 * 86400, 600]])
+def test_recorded_hops_summarize_exactly_like_live_rounds_at_every_age(storage, ages):
+    """Requests, 300 s and 3600 s buckets, also mixed in one period, give the live numbers; jitter across every edge."""
+    tid, now = storage.create_target("Test", "1.1.1.1"), 5_000_100.0
+    rounds = _recorded_rounds(12 * len(ages))
+    for i, result in enumerate(rounds):
+        storage.save_hop_round(tid, now - ages[i // 12] + 70 * (i % 12), result)
+    storage.aggregate_hops(now=now + (0 if ages == [0] else 1000))
+    hops, resolution = storage.hop_period(tid, now - max(ages) - 3600, now + 3600)
+    assert hops == _summary(*rounds)["hops"]
+    assert resolution == {0: 0, 2 * 86400: 300}.get(max(ages), 3600)
+
+
+def test_a_zoom_inside_one_bucket_shows_that_bucket(storage):
+    tid, start = storage.create_target("Test", "1.1.1.1"), 1_000_200.0
+    for i in range(3):
+        storage.save_hop_round(tid, start + 60 * i, _round(("1.1.1.1", 9.0 + i)))
+    storage.aggregate_hops(now=start + 2 * 86400)
+    hops, resolution = storage.hop_period(tid, start + 30, start + 90)
+    assert (hops[0]["sent"], hops[0]["avg_ms"], resolution) == (3, 10.0, 300)
+
+
+def test_deleting_a_target_deletes_its_recorded_hops(storage):
+    tid = storage.create_target("Test", "1.1.1.1")
+    storage.save_hop_round(tid, 1000.0, _round(("1.1.1.1", 9.0)))
+    storage.aggregate_hops(now=1000.0 + 3 * 86400)
+    storage.save_hop_round(tid, 1000.0 + 3 * 86400, _round(("1.1.1.1", 9.0)))
+    storage.delete_target(tid)
+    with sqlite3.connect(storage.db_path) as conn:
+        assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("hop_samples", "hop_buckets")] == [0, 0]
+    storage.save_hop_round(tid, 2000.0, _round(("1.1.1.1", 9.0)))  # a trace that ends after the deletion
+    assert storage.hop_period(tid, 0, 10**7) == ([], 0)
+
+
+def test_a_smaller_rebuild_never_replaces_a_hop_bucket(storage):
+    """A late request for an aggregated bucket (after a clock jump) cannot shrink it to that request."""
+    tid, start = storage.create_target("Test", "1.1.1.1"), 1_000_200.0
+    for i in range(3):
+        storage.save_hop_round(tid, start + 10 * i, _round(("1.1.1.1", 9.0)))
+    storage.aggregate_hops(now=start + 2 * 86400)
+    storage.save_hop_round(tid, start + 40, _round(("1.1.1.1", 9.0)))
+    storage.aggregate_hops(now=start + 2 * 86400)
+    assert storage.hop_period(tid, start - 600, start + 600)[0][0]["sent"] == 3
+
+
+def test_retention_drops_recorded_hops_except_on_pinned_days(storage):
+    tid, day = storage.create_target("Test", "1.1.1.1"), 86400
+    old = (time.time() // day - 12) * day
+    for offset in (0, day):
+        storage.save_hop_round(tid, old + offset + 3600, _round(("1.1.1.1", 9.0)))
+    storage.aggregate_hops()
+    storage.pin_day(time.strftime("%Y-%m-%d", time.gmtime(old)))
+    storage.cleanup(5, "UTC")
+    assert [bool(storage.hop_period(tid, old + offset, old + offset + day)[0]) for offset in (0, day)] == [True, False]
+
+
+def test_the_hop_tables_join_an_existing_database(tmp_path):
+    db = str(tmp_path / "cm.db")
+    run_migrations(db, MIGRATIONS[:2])
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO connection_targets (label, host, created_at) VALUES ('Old', '1.1.1.1', 0)")
+    storage = ConnectionMonitorStorage(db)
+    storage.save_hop_round(1, 10.0, _round(("1.1.1.1", 9.0)))
+    assert storage.get_targets()[0]["label"] == "Old" and len(storage.hop_period(1, 0, 20)[0]) == 1
 
 
 @pytest.fixture
@@ -286,11 +440,22 @@ def test_api_refuses_what_it_cannot_measure(api, case, status):
     assert client.post(f"/api/connection-monitor/hops/{target}").status_code == status
 
 
-@pytest.mark.parametrize("method", ["post", "delete"])
+@pytest.mark.parametrize("method", ["get", "post", "delete"])
 def test_api_needs_a_signed_in_admin(auth_client, method):
     client, storage = auth_client
     tid = storage.create_target("Test", "1.1.1.1")
     assert getattr(client, method)(f"/api/connection-monitor/hops/{tid}").status_code == 401
+
+
+def test_api_summarizes_the_recorded_hops_of_a_period(api):
+    client, storage, tid, _, _ = api
+    storage.save_hop_round(tid, 1000.0, _round(("192.0.2.1", 4.0), ("1.1.1.1", 9.0)))
+    data = client.get(f"/api/connection-monitor/hops/{tid}?start=900&end=1100").get_json()
+    assert (data["target_id"], data["recording"], data["available"], data["resolution"]) == (tid, False, True, 0)
+    assert [h["avg_ms"] for h in data["hops"]] == [4.0, 9.0]
+    for query in ("start=1100&end=900", "start=nan&end=1100", "start=-inf&end=inf"):
+        assert client.get(f"/api/connection-monitor/hops/{tid}?{query}").status_code == 400
+    assert client.get("/api/connection-monitor/hops/9999?start=1&end=2").status_code == 404
 
 
 def test_the_session_comes_from_the_runtime_cache_without_blocking_it(tmp_path):

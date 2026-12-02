@@ -48,6 +48,16 @@
                 <input class="form-input" type="number" id="connection_monitor_loss_warning_pct" name="connection_monitor_loss_warning_pct" value="{{ config.connection_monitor_loss_warning_pct if config.connection_monitor_loss_warning_pct is not none else 2.0 }}" min="0" step="0.1">
                 <span class="form-hint">{{ t['docsight.connection_monitor.cm_loss_warning_hint'] }}</span>
             </div>
+            <div class="form-field">
+                <label class="form-label" for="connection_monitor_hop_record_target">{{ t['docsight.connection_monitor.cm_hop_record'] }}</label>
+                {# The targets are filled in with the target list; the saved choice stays until then. #}
+                <select class="form-input form-select" id="connection_monitor_hop_record_target" name="connection_monitor_hop_record_target">
+                    <option value="0">{{ t['docsight.connection_monitor.cm_hop_record_off'] }}</option>
+                    {% set recorded = config.connection_monitor_hop_record_target|int(0) %}
+                    {% if recorded %}<option value="{{ recorded }}" selected>#{{ recorded }}</option>{% endif %}
+                </select>
+                <span class="form-hint">{{ t['docsight.connection_monitor.cm_hop_record_hint'] }}</span>
+            </div>
         </div>
 
         <!-- Target Management -->

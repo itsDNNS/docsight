@@ -85,5 +85,14 @@
   "cm_export_outages": "Izvozi izpade (CSV)",
   "cm_targets_label": "Cilji: prikaži ali skrij v grafu",
   "cm_chip_loss": "{value} izgub",
-  "cm_mode_badge": "Način {method}"
+  "cm_mode_badge": "Način {method}",
+  "cm_hop_record": "Beleži skoke",
+  "cm_hop_record_off": "Izklopljeno",
+  "cm_hop_record_hint": "Enkrat na minuto sledi poti do tega cilja in shrani vrednosti vsakega skoka, da jih strokovni način lahko prikaže tudi za pretekla obdobja. Potrebuje pomočnika za traceroute ICMP (NET_RAW).",
+  "traceroute.mode_label": "Vrednosti skokov",
+  "traceroute.mode_live": "V živo",
+  "traceroute.mode_period": "Prikazano obdobje",
+  "traceroute.period_unrecorded": "Skoki tega cilja se ne beležijo.",
+  "traceroute.period_settings": "Vklopite beleženje v nastavitvah",
+  "traceroute.period_empty": "Za to obdobje ni zabeleženih vrednosti skokov."
 }

@@ -158,6 +158,13 @@
             targets.forEach(function (target) {
                 listEl.appendChild(renderTarget(target));
             });
+            // Only an existing enabled target can be recorded; the chosen one stays chosen.
+            var recorded = document.getElementById('connection_monitor_hop_record_target');
+            var chosen = recorded.value;
+            while (recorded.options.length > 1) recorded.remove(1);
+            targets.forEach(function (target) { if (target.enabled) recorded.add(new Option(target.label, target.id)); });
+            recorded.value = chosen;
+            if (recorded.selectedIndex < 0) recorded.value = '0';
         }, function () {
             if (seq !== listSeq) return;
             listFailed = true;

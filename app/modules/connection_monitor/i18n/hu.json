@@ -85,5 +85,14 @@
   "cm_export_outages": "Kiesések exportálása (CSV)",
   "cm_targets_label": "Célok: megjelenítés vagy elrejtés a diagramon",
   "cm_chip_loss": "{value} veszteség",
-  "cm_mode_badge": "{method} mód"
+  "cm_mode_badge": "{method} mód",
+  "cm_hop_record": "Ugrások rögzítése",
+  "cm_hop_record_off": "Ki",
+  "cm_hop_record_hint": "Percenként egyszer nyomon követi ezt a célt, és megőrzi minden ugrás értékeit, így a szakértői mód korábbi időszakokra is meg tudja mutatni őket. Szükséges hozzá az ICMP traceroute segédprogram (NET_RAW).",
+  "traceroute.mode_label": "Ugrásértékek",
+  "traceroute.mode_live": "Élő",
+  "traceroute.mode_period": "Megjelenített időszak",
+  "traceroute.period_unrecorded": "Ennek a célnak az ugrásai nincsenek rögzítve.",
+  "traceroute.period_settings": "Rögzítés bekapcsolása a beállításokban",
+  "traceroute.period_empty": "Ebben az időszakban nincsenek rögzített ugrásértékek."
 }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "expected_total": 716,
+  "expected_total": 719,
   "baseline_cpu_seconds": 1767.127,
   "baseline_cases": 696,
   "baseline_calibration_seconds": 0.058163,
@@ -20,7 +20,7 @@
     },
     {
       "id": 2,
-      "collected_cases": 111,
+      "collected_cases": 114,
       "files": [
         "test_auth.py",
         "test_browser_errors.py",

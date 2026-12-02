@@ -85,5 +85,14 @@
   "cm_export_outages": "Ekspordi katkestused (CSV)",
   "cm_targets_label": "Sihtmärgid: näita või peida graafikul",
   "cm_chip_loss": "{value} kadu",
-  "cm_mode_badge": "{method}-režiim"
+  "cm_mode_badge": "{method}-režiim",
+  "cm_hop_record": "Salvesta hüpped",
+  "cm_hop_record_off": "Väljas",
+  "cm_hop_record_hint": "Jälgib seda sihtkohta kord minutis ja säilitab iga hüppe väärtused, et eksperdirežiim saaks neid näidata ka möödunud perioodide kohta. Vajab ICMP traceroute'i abiprogrammi (NET_RAW).",
+  "traceroute.mode_label": "Hüpete väärtused",
+  "traceroute.mode_live": "Otse",
+  "traceroute.mode_period": "Näidatud periood",
+  "traceroute.period_unrecorded": "Selle sihtkoha hüppeid ei salvestata.",
+  "traceroute.period_settings": "Lülita salvestamine seadetes sisse",
+  "traceroute.period_empty": "Selle perioodi kohta pole salvestatud hüpete väärtusi."
 }

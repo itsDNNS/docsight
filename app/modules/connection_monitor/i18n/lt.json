@@ -85,5 +85,14 @@
   "cm_export_outages": "Eksportuoti sutrikimus (CSV)",
   "cm_targets_label": "Tikslai: rodyti arba slėpti diagramoje",
   "cm_chip_loss": "{value} praradimas",
-  "cm_mode_badge": "{method} režimas"
+  "cm_mode_badge": "{method} režimas",
+  "cm_hop_record": "Įrašyti šuolius",
+  "cm_hop_record_off": "Išjungta",
+  "cm_hop_record_hint": "Kartą per minutę atseka šį tikslą ir išsaugo kiekvieno šuolio vertes, kad eksperto režimas galėtų jas rodyti ir praėjusiems laikotarpiams. Reikia ICMP traceroute pagalbinės programos (NET_RAW).",
+  "traceroute.mode_label": "Šuolių vertės",
+  "traceroute.mode_live": "Tiesiogiai",
+  "traceroute.mode_period": "Rodomas laikotarpis",
+  "traceroute.period_unrecorded": "Šio tikslo šuoliai neįrašomi.",
+  "traceroute.period_settings": "Įjunkite įrašymą nustatymuose",
+  "traceroute.period_empty": "Šiuo laikotarpiu nėra įrašytų šuolių verčių."
 }

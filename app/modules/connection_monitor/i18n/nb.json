@@ -85,5 +85,14 @@
   "cm_export_outages": "Eksporter avbrudd (CSV)",
   "cm_targets_label": "Mål: vis eller skjul i diagrammet",
   "cm_chip_loss": "{value} tap",
-  "cm_mode_badge": "{method}-modus"
+  "cm_mode_badge": "{method}-modus",
+  "cm_hop_record": "Registrer hopp",
+  "cm_hop_record_off": "Av",
+  "cm_hop_record_hint": "Sporer målet én gang i minuttet og tar vare på verdiene for hvert hopp, slik at eksperttilstanden kan vise dem også for tidligere perioder. Krever ICMP-traceroutehjelperen (NET_RAW).",
+  "traceroute.mode_label": "Hoppverdier",
+  "traceroute.mode_live": "Direkte",
+  "traceroute.mode_period": "Vist periode",
+  "traceroute.period_unrecorded": "Hoppene til dette målet registreres ikke.",
+  "traceroute.period_settings": "Registrer dem i Innstillinger",
+  "traceroute.period_empty": "Ingen registrerte hoppverdier i denne perioden."
 }

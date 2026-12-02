@@ -85,5 +85,14 @@
   "cm_export_outages": "Storingen exporteren (CSV)",
   "cm_targets_label": "Doelen: tonen of verbergen in de grafiek",
   "cm_chip_loss": "{value} verlies",
-  "cm_mode_badge": "{method}-modus"
+  "cm_mode_badge": "{method}-modus",
+  "cm_hop_record": "Hops vastleggen",
+  "cm_hop_record_off": "Uit",
+  "cm_hop_record_hint": "Traceert dit doel één keer per minuut en bewaart de waarden van elke hop, zodat de expertmodus ze ook voor eerdere periodes kan tonen. Vereist de ICMP-traceroutehelper (NET_RAW).",
+  "traceroute.mode_label": "Hopwaarden",
+  "traceroute.mode_live": "Live",
+  "traceroute.mode_period": "Getoonde periode",
+  "traceroute.period_unrecorded": "De hops van dit doel worden niet vastgelegd.",
+  "traceroute.period_settings": "Vastleggen in Instellingen",
+  "traceroute.period_empty": "Geen vastgelegde hopwaarden in deze periode."
 }

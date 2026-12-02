@@ -682,6 +682,56 @@ def test_connection_monitor_hop_measurement_stops_asking_when_it_cannot_go_on(de
         assert restarted.value.url.endswith("?restart=1")
 
 
+@pytest.mark.parametrize("recording", [True, False])
+def test_connection_monitor_hops_of_the_shown_period(demo_page, recording):
+    """The shown period reads the recorded hops for the chart's range, then for its zoom, and measures nothing live."""
+    page = demo_page
+    page.clock.install()  # no refresh redraws the chart during the drag
+    period = {"target_id": 1, "recording": recording, "hops": HOPS["hops"] if recording else []}
+    calls = _route_hops(page, lambda request: {"json": period if request.method == "GET" else HOPS})
+    _open_cm(page, expert=True)
+    expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    # The page handles the answers on timers; three seconds of the paused clock let the load finish.
+    range_change = lambda value: (len(calls), page.locator(f'#cm-range-tabs [data-cm-range="{value}"]').click(),
+                                  page.wait_for_load_state("networkidle"), page.clock.run_for(3000),
+                                  page.wait_for_load_state("networkidle"))[0]
+    # A new range neither restarts nor asks the live measurement again.
+    asked = range_change(86400)
+    page.wait_for_timeout(500)
+    assert calls[asked:] == []
+    with page.expect_request(_hop_request("DELETE")), page.expect_request(_hop_request("GET")) as whole:
+        page.locator('#cm-hops-mode [data-hops-mode="period"]').click()
+    expect(page.locator('#cm-hops-mode [data-hops-mode="period"]')).to_have_attribute("aria-pressed", "true")
+    assert "start=" in whole.value.url
+    unrecorded = page.locator("#cm-hops-unrecorded")
+    if not recording:
+        expect(unrecorded).to_be_visible()
+        expect(page.locator("#cm-hops-table")).to_be_hidden()
+        return
+    expect(unrecorded).to_be_hidden()
+    expect(page.locator("#cm-hops-status")).to_have_text("")
+    expect(page.locator("#cm-hops-tbody tr")).to_have_count(3)
+    # One question per new range, for that range.
+    with page.expect_request(_hop_request("GET")) as ranged:
+        asked = range_change(604800)
+    page.wait_for_timeout(500)
+    assert [m for m, _ in calls[asked:]] == ["GET"]
+    with page.expect_request(_hop_request("GET")) as zoomed:
+        _drag(page, 0.4, 0.6)
+    span = lambda url: float(re.search(r"end=([\d.]+)", url)[1]) - float(re.search(r"start=([\d.]+)", url)[1])
+    assert span(zoomed.value.url) < span(ranged.value.url) / 2 and span(ranged.value.url) > span(whole.value.url)
+    assert [m for m, _ in calls].count("POST") == 1
+
+
+def test_connection_monitor_hop_recording_offers_the_enabled_targets(demo_page):
+    """Settings list the enabled targets to record, after "Off"."""
+    page = demo_page
+    page.goto(page.url.split("#", 1)[0] + "settings#mod-docsight_connection_monitor", wait_until="networkidle")
+    choice = page.locator("#connection_monitor_hop_record_target")
+    expect(choice.locator("option")).to_have_text(["Off", "Gateway", "Cloudflare DNS", "Google DNS"])
+    expect(choice).to_have_value("0")
+
+
 def test_connection_monitor_expert_mode_shows_traceroutes_and_is_remembered(demo_page):
     """Traceroutes belong to expert mode: hidden by default, shown by the switch, kept after a reload."""
     page = demo_page

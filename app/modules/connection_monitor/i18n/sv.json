@@ -85,5 +85,14 @@
   "cm_export_outages": "Exportera avbrott (CSV)",
   "cm_targets_label": "Mål: visa eller dölj i diagrammet",
   "cm_chip_loss": "{value} förlust",
-  "cm_mode_badge": "{method}-läge"
+  "cm_mode_badge": "{method}-läge",
+  "cm_hop_record": "Spela in hopp",
+  "cm_hop_record_off": "Av",
+  "cm_hop_record_hint": "Spårar målet en gång i minuten och sparar värdena för varje hopp, så att expertläget kan visa dem även för tidigare perioder. Kräver ICMP-traceroutehjälparen (NET_RAW).",
+  "traceroute.mode_label": "Hoppvärden",
+  "traceroute.mode_live": "Live",
+  "traceroute.mode_period": "Visad period",
+  "traceroute.period_unrecorded": "Hoppen till det här målet spelas inte in.",
+  "traceroute.period_settings": "Spela in dem i Inställningar",
+  "traceroute.period_empty": "Inga inspelade hoppvärden under den här perioden."
 }

@@ -85,5 +85,14 @@
   "cm_export_outages": "Exporter les pannes (CSV)",
   "cm_targets_label": "Cibles : afficher ou masquer dans le graphique",
   "cm_chip_loss": "{value} de perte",
-  "cm_mode_badge": "Mode {method}"
+  "cm_mode_badge": "Mode {method}",
+  "cm_hop_record": "Enregistrer les sauts",
+  "cm_hop_record_off": "Désactivé",
+  "cm_hop_record_hint": "Trace cette cible une fois par minute et conserve les valeurs de chaque saut, pour que le mode expert puisse les afficher pour des périodes passées. Nécessite l’assistant traceroute ICMP (NET_RAW).",
+  "traceroute.mode_label": "Valeurs des sauts",
+  "traceroute.mode_live": "En direct",
+  "traceroute.mode_period": "Période affichée",
+  "traceroute.period_unrecorded": "Les sauts de cette cible ne sont pas enregistrés.",
+  "traceroute.period_settings": "Les enregistrer dans les paramètres",
+  "traceroute.period_empty": "Aucune valeur de saut enregistrée sur cette période."
 }

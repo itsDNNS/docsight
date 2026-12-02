@@ -85,5 +85,14 @@
   "cm_export_outages": "Exportă întreruperile (CSV)",
   "cm_targets_label": "Ținte: afișează sau ascunde în grafic",
   "cm_chip_loss": "{value} pierderi",
-  "cm_mode_badge": "Mod {method}"
+  "cm_mode_badge": "Mod {method}",
+  "cm_hop_record": "Înregistrează salturile",
+  "cm_hop_record_off": "Oprit",
+  "cm_hop_record_hint": "Urmărește această țintă o dată pe minut și păstrează valorile fiecărui salt, astfel încât modul expert să le poată afișa și pentru perioade trecute. Necesită utilitarul de traceroute ICMP (NET_RAW).",
+  "traceroute.mode_label": "Valorile salturilor",
+  "traceroute.mode_live": "În direct",
+  "traceroute.mode_period": "Perioada afișată",
+  "traceroute.period_unrecorded": "Salturile acestei ținte nu sunt înregistrate.",
+  "traceroute.period_settings": "Pornește înregistrarea în Setări",
+  "traceroute.period_empty": "Nu există valori de salturi înregistrate în această perioadă."
 }
