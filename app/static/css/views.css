@@ -141,6 +141,8 @@
 .uplot-tooltip-time { margin-bottom: 4px; color: var(--text); font-weight: 600; }
 /* Holding a finger on a chart reads values instead of selecting text. */
 .uplot .u-over, #correlation-overlay { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* The range being dragged for a zoom, visible on every theme (uPlot's own shade disappears on dark grounds). */
+.uplot .u-select { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 /* Responsive: Mobile stacking */
 @media (max-width: 768px) {
