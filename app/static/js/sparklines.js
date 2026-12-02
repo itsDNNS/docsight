@@ -30,8 +30,15 @@
         return sparks;
     }
 
+    /* A spark color is a hex value or a theme token such as "--accent" (resolved per theme by chart-engine.js). */
+    function shade(color, alpha) {
+        if (color.indexOf('--') === 0) return docsightThemeColor(color, alpha);
+        return alpha === 1 ? color : color + ('0' + Math.round(alpha * 255).toString(16)).slice(-2);
+    }
+
     function drawSparkline(canvas, values, color) {
-        if (!canvas || values.length < 2) return;
+        // A canvas in a hidden view has no size; keep its last drawing until it is shown again.
+        if (!canvas || values.length < 2 || !canvas.clientWidth || !canvas.clientHeight) return;
 
         var dpr = window.devicePixelRatio || 1;
         var w = canvas.clientWidth;
@@ -60,8 +67,8 @@
 
         // Gradient fill
         var grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, color + '33');
-        grad.addColorStop(1, color + '00');
+        grad.addColorStop(0, shade(color, 0.2));
+        grad.addColorStop(1, shade(color, 0));
 
         ctx.beginPath();
         ctx.moveTo(points[0].x, points[0].y);
@@ -81,7 +88,7 @@
         for (var k = 1; k < points.length; k++) {
             ctx.lineTo(points[k].x, points[k].y);
         }
-        ctx.strokeStyle = color;
+        ctx.strokeStyle = shade(color, 1);
         ctx.lineWidth = 1.5;
         ctx.lineJoin = 'round';
         ctx.stroke();
@@ -161,6 +168,8 @@
         render(cachedSignals, true);
         render(cachedLegacy, false);
     };
+    // Token colors follow the theme.
+    new MutationObserver(window.redrawSparklines).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 
     window.refreshSparklines = function(generation) {
         return refresh(generation == null ? window.DOCSightSignalSeries.refresh() : generation);

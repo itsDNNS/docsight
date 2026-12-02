@@ -175,7 +175,11 @@ formatDocsightTimes(document);
         // View-specific init callbacks
         if (view === 'live') {
             startAutoRefresh();
-            if (backToHome) refreshData();  // Coming back to Home shows what changed meanwhile.
+            if (backToHome) {
+                refreshData();  // Coming back to Home shows what changed meanwhile.
+                // A theme switched elsewhere skipped the hidden traces; draw them in the current colors.
+                if (typeof window.redrawSparklines === 'function') window.redrawSparklines();
+            }
         } else if (view === 'bqm') {
             if (typeof window.initBqmView === 'function') window.initBqmView();
         } else if (view === 'smokeping') {

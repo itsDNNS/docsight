@@ -1871,17 +1871,34 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .home-event-text b { font-weight: 600; color: var(--text); margin-right: 6px; }
 /* One line per event here; per-channel detail lines stay on the Events page. */
 .home-event-text .ev-sub { display: none; }
-.home-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); border-top: 1px solid var(--glass-border); border-bottom: 1px solid var(--glass-border); margin-bottom: var(--space-lg); }
-.home-source { display: flex; align-items: center; gap: 10px; padding: 12px var(--space-md); font-size: 0.9rem; color: var(--text-secondary); text-decoration: none; }
+/* Further measurement sources: a centered group of equal columns, each with its age, one large
+   light reading, a small trace and its state in words. One, two or three columns stay centered,
+   share one width and shrink together; phones stack them. */
+.home-sources { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 340px); justify-content: center; border-top: 1px solid var(--glass-border); border-bottom: 1px solid var(--glass-border); margin-bottom: var(--space-lg); }
+.home-source { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 14px; padding: 14px var(--space-md); color: var(--text-secondary); text-decoration: none; transition: background 0.15s ease; }
 .home-source + .home-source { border-left: 1px solid var(--glass-border); }
-.home-source:first-child { padding-left: 0; }
-.home-source svg, .home-source i:where([data-lucide]) { width: 16px; height: 16px; flex: none; color: var(--muted); }
-.home-source strong { color: var(--text); font-weight: 600; }
-.home-source-state { font-size: var(--fs-min); font-weight: 600; }
-.home-source-arrow { margin-left: auto; color: var(--accent) !important; }
-.home-source:hover strong { color: var(--accent); }
+.home-source:hover { background: var(--tint-hover); }
 .home-source:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
-.home-source[data-cm-state="off"] strong { color: var(--muted); font-weight: 500; }
+.home-source svg, .home-source i:where([data-lucide]) { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.home-source-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 0.85rem; }
+.home-source-age { margin-left: auto; color: var(--muted); font-size: var(--fs-min); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-source-value { min-height: 1.05em; color: var(--text); font-size: 1.7rem; font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; }
+.home-source-value > * { color: var(--muted); font-size: 0.78rem; font-weight: 400; letter-spacing: 0; }
+.home-source-micro { width: 96px; height: 30px; }
+.home-source-bar { position: relative; width: 96px; height: 6px; margin-bottom: 8px; border-radius: 3px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.home-source-bar i { position: absolute; inset: 0 auto 0 0; width: clamp(0%, var(--home-source-fill), 100%); border-radius: 3px; background: color-mix(in srgb, var(--muted) 70%, transparent); }
+/* The mark at 90 % of the booked maximum. */
+.home-source-bar::after { content: ""; position: absolute; left: 90%; top: -4px; width: 2px; height: 14px; background: var(--text-secondary); }
+.home-source-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-height: 1.2em; color: var(--muted); font-size: 0.8rem; }
+.home-source-meta::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
+.home-source-meta:empty::before { display: none; }
+/* Until the monitor reports readings, its column says only that: no "live", no older trace. */
+#cm-source:not([data-cm-state="active"]) :is(.home-source-age, .home-source-micro) { visibility: hidden; }
+.home-source[data-cm-health="good"] .home-source-meta, .home-source[data-verdict="ok"] .home-source-meta { color: var(--good); }
+.home-source[data-cm-health="warn"] .home-source-meta { color: var(--warn); }
+.home-source[data-cm-health="crit"] .home-source-meta, .home-source[data-verdict="deviation"] .home-source-meta { color: var(--crit); }
+.home-source[data-verdict="ok"] .home-source-bar i { background: color-mix(in srgb, var(--good) 70%, transparent); }
+.home-source[data-verdict="deviation"] .home-source-bar i { background: color-mix(in srgb, var(--crit) 70%, transparent); }
 @media (max-width: 900px) {
   .home-split { grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); }
 }
@@ -1890,7 +1907,7 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .home-kpi { padding: 4px var(--space-sm) var(--space-sm); }
   .home-kpi:nth-child(odd) { border-left: 0; padding-left: 0; }
   .home-kpi-value strong { font-size: 1.5rem; }
-  .home-sources { grid-template-columns: minmax(0, 1fr); }
+  .home-sources { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
   .home-source { padding-left: 0; }
   .home-source + .home-source { border-left: 0; border-top: 1px solid var(--glass-border); }
 }
@@ -1906,9 +1923,6 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (min-width: 1101px) {
   .channel-families .metrics-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--space-lg); }
 }
-.home-source[data-cm-health="good"] strong { color: var(--good); }
-.home-source[data-cm-health="warn"] strong { color: var(--warn); }
-.home-source[data-cm-health="crit"] strong { color: var(--crit); }
 
 /* ── Home: status first ──
    Status card → key figures → (informational notices) → 24 h chart. */

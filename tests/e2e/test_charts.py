@@ -1040,7 +1040,7 @@ class TestNonMigratedCharts:
             "ds-sc-qam-power-card", "ds-ofdm-power-card", "ds-sc-qam-snr-card", "ds-ofdm-mer-card",
             "us-sc-qam-card", "us-ofdma-card", "errors")]
         show_family_sparks(demo_page)
-        assert demo_page.locator("canvas.metric-spark").evaluate_all("cs => cs.map(c => c.id)") == expected
+        assert demo_page.locator("#channel-families canvas.metric-spark").evaluate_all("cs => cs.map(c => c.id)") == expected
         for spark_id in expected:
             expect(demo_page.locator(f"#{spark_id}")).to_be_visible()
             assert spark_pixels(demo_page, f"#{spark_id}"), f"{spark_id} has no painted pixels"

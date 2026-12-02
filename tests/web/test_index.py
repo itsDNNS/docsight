@@ -1383,14 +1383,16 @@ class TestIndexRoute:
 
     @pytest.mark.parametrize("analysis, changes, shown, hidden", [
         ("sample_analysis", _NO_AVERAGES, [], ['id="bnetz-source"']),
-        ("sample_analysis", {"download_measured_avg": None}, ['id="bnetz-source"', '<strong class="num">–</strong>'], []),
-        ("sample_analysis", {"download_max": None}, ['<strong class="num">0 %</strong>'], []),
+        # A share needs a measured average and a booked maximum; otherwise "–" and no bar.
+        ("sample_analysis", {"download_measured_avg": None}, ['id="bnetz-source"', 'home-source-value num">&ndash;</strong>'], ['home-source-bar']),
+        ("sample_analysis", {"download_max": None}, ['home-source-value num">&ndash;</strong>'], ['home-source-bar']),
+        ("sample_analysis", {}, ['<small>% of tariff</small>', 'class="home-source-bar"'], []),
         ("no_docsis_analysis", _NO_AVERAGES, [], [_BNETZ_CARD]),
         ("no_docsis_analysis", {"upload_measured_avg": None}, [_BNETZ_CARD, "748 / 1000"], ["0 / 50 Mbit/s"]),
         ("no_docsis_analysis", {"download_measured_avg": None}, [_BNETZ_CARD, "8 / 50 Mbit/s (16%)"], ["0 / 1000"]),
         # Without a verdict in the protocol the source and the card say so instead of "No deviation".
         ("sample_analysis", {"verdict_download": "unknown", "verdict_upload": "unknown"},
-         ['<span class="home-source-state">Not assessed</span>'], ['cs-text-good">No deviation']),
+         ['<span class="home-source-meta">Not assessed</span>'], ['home-source-meta">No deviation']),
         ("no_docsis_analysis", {"verdict_download": "ok", "verdict_upload": "unknown"},
          ['<span class="badge badge-muted">Not assessed</span>'], ['badge-good">No deviation']),
     ])
@@ -1598,14 +1600,15 @@ class TestHomeOverview:
         errors = _kpi(home, "home-kpi-errors")
         assert "Not reported by this modem" in errors
 
-    def test_speedtest_figure_and_source_follow_the_latest_result(self, client, config_mgr, sample_analysis):
+    def test_speedtest_figure_follows_the_latest_result_and_is_not_repeated_as_a_source(self, client, config_mgr, sample_analysis):
         _configure_speedtest(config_mgr)
         home = _dashboard_html(self._render(client, sample_analysis, speedtest_latest=_latest_speedtest()))
 
         kpi = _kpi(home, "home-kpi-speedtest")
         assert "<strong class=\"num\">812</strong>" in kpi and "<strong class=\"num\">54</strong>" in kpi and "Ping 12 ms" in kpi
         assert 'data-glossary-term-id="speedtest"' in kpi
-        assert '<a class="home-source" href="#speedtest">' in home
+        # The figure above is the speedtest's place on Home; the source row no longer repeats it.
+        assert 'class="home-source" href="#speedtest"' not in home
 
     def test_without_speedtest_there_is_no_speedtest_figure_or_source(self, client, sample_analysis):
         home = _dashboard_html(self._render(client, sample_analysis, speedtest_latest=None))
