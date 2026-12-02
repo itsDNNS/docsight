@@ -16,10 +16,13 @@ SPARK_DRAWN = """() => {
 def test_home_traces_follow_a_theme_switched_on_another_view(demo_page):
     """A theme changed while Home is hidden repaints the traces once Home is shown again."""
     demo_page.wait_for_function(SPARK_DRAWN)
+    trace = "document.getElementById('spark-cm-source').toDataURL()"
+    before = demo_page.evaluate(trace)
     open_view(demo_page, "events")
     demo_page.evaluate("document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light')")
     open_view(demo_page, "live")
     demo_page.wait_for_function(SPARK_DRAWN)
+    demo_page.wait_for_function(f"before => {trace} !== before", arg=before)  # repainted in the new accent
 
 
 class TestDashboardLoad:
