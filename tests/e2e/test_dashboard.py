@@ -6,23 +6,59 @@ import pytest
 from playwright.sync_api import expect
 from tests.e2e.support.navigation import open_channel_families, open_view
 
-# The Home source trace has painted pixels.
-SPARK_DRAWN = """() => {
-    const c = document.getElementById('spark-cm-source');
-    return !!c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v);
-}"""
+# The Home traces (Connection Monitor source, latest speedtest) have painted pixels.
+HOME_TRACES = ["spark-cm-source", "spark-speed"]
+CM_TRACE = HOME_TRACES[:1]
+SPARK_DRAWN = """ids => ids.every(id => {
+    const c = document.getElementById(id);
+    return !!c && c.width > 0 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v);
+})"""
+
+
+def _with_speedtest_trace(page):
+    """The demo seeds about three speedtests a day and skips some at random; give the last day a few."""
+    def answer(route):
+        rows = route.fetch().json()
+        for row, mbps in zip(rows[-3:], (240, 180, 250)):
+            row["speedtest_download"] = mbps
+        route.fulfill(json=rows)
+    page.route("**/api/trends?range=1d*", answer)
+    page.reload(wait_until="networkidle")
 
 
 def test_home_traces_follow_a_theme_switched_on_another_view(demo_page):
     """A theme changed while Home is hidden repaints the traces once Home is shown again."""
-    demo_page.wait_for_function(SPARK_DRAWN)
-    trace = "document.getElementById('spark-cm-source').toDataURL()"
-    before = demo_page.evaluate(trace)
+    _with_speedtest_trace(demo_page)
+    demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
+    trace = "ids => ids.map(id => document.getElementById(id).toDataURL())"
+    before = demo_page.evaluate(trace, HOME_TRACES)
     open_view(demo_page, "events")
     demo_page.evaluate("document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light')")
     open_view(demo_page, "live")
-    demo_page.wait_for_function(SPARK_DRAWN)
-    demo_page.wait_for_function(f"before => {trace} !== before", arg=before)  # repainted in the new accent
+    demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
+    # Both traces are repainted in the new accent.
+    demo_page.wait_for_function(f"([ids, before]) => ({trace})(ids).every((url, i) => url !== before[i])", arg=[HOME_TRACES, before])
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_home_kpis_stand_centered_in_their_columns(demo_page, width):
+    """Label, value and the speedtest trace sit in the middle of each key figure's column."""
+    demo_page.set_viewport_size({"width": width, "height": 900})
+    _with_speedtest_trace(demo_page)
+    demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
+    offsets = demo_page.evaluate("""() => [...document.querySelectorAll('.home-kpi')].flatMap(kpi => {
+        const mid = el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+        return [...kpi.querySelectorAll('.home-kpi-label, .home-kpi-link > :first-child')].map(el => Math.abs(mid(el) - mid(kpi)));
+    })""")
+    assert offsets and max(offsets) <= 3, offsets
+    assert demo_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_home_speedtest_without_a_trace_leaves_no_empty_box(demo_page):
+    demo_page.route("**/api/trends?range=1d*", lambda route: route.fulfill(json=[]))
+    demo_page.reload(wait_until="networkidle")
+    expect(demo_page.locator("#home-kpi-speedtest .home-kpi-value")).to_be_visible()
+    expect(demo_page.locator("#spark-speed")).to_be_hidden()
 
 
 class TestDashboardLoad:
@@ -415,7 +451,7 @@ class TestDashboardSections:
         """Connection Monitor: live, latency, 24 h trace, reachable targets; BNetzA: date, share of the tariff, bar, verdict."""
         expect(demo_page.locator("#cm-source")).to_have_attribute("data-cm-state", "active", timeout=15000)
         expect(demo_page.locator("#cm-source")).to_have_accessible_name(re.compile(r"^Connection Monitor live [\d.]+ ms \d+/\d+ reachable$"))
-        demo_page.wait_for_function(SPARK_DRAWN)
+        demo_page.wait_for_function(SPARK_DRAWN, arg=CM_TRACE)
         bnetz = demo_page.locator("#bnetz-source")
         expect(bnetz).to_have_accessible_name(re.compile(r"^BNetzA \S+ \d+ % of tariff \S"))
         assert "--home-source-fill" in bnetz.locator(".home-source-bar").get_attribute("style")
@@ -650,6 +686,7 @@ class TestCalmRefresh:
 
     @pytest.mark.parametrize("focus", [".ls-seg[aria-expanded='true']", ".ls-detail-step[data-step='1']"])
     def test_new_reading_reopens_the_detail_and_keeps_focus_scroll_and_sources(self, demo_page, focus):
+        _with_speedtest_trace(demo_page)
         _open_channel_day(demo_page)
         demo_page.locator(".line-status " + focus).focus()
         demo_page.wait_for_function("() => document.getElementById('cm-source').dataset.cmState !== 'unknown'")
@@ -659,7 +696,7 @@ class TestCalmRefresh:
         _serve_fragment(demo_page, '"newer"', lambda body: re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{ago}"', body))
         assert _check_for_new_data(demo_page).status == 200
         demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
-        demo_page.wait_for_function(SPARK_DRAWN)
+        demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
         day = demo_page.locator("#bnetz-source time")
         expect(day).to_have_text(demo_page.evaluate("iso => formatDocsightTime(iso, 'date')", day.get_attribute("datetime")))
         expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)

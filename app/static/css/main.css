@@ -1827,17 +1827,20 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   display: grid;
   gap: 6px;
   align-content: start;
+  justify-items: center;
+  text-align: center;
   padding: 4px var(--space-lg) var(--space-md);
   border-left: 1px solid var(--glass-border);
 }
-.home-kpi:first-child { border-left: 0; padding-left: 0; }
+.home-kpi:first-child { border-left: 0; }
 .home-kpi-link {
   display: grid;
   gap: 6px;
+  justify-items: center;
   padding: 0;
   margin: 0;
   font: inherit;
-  text-align: left;
+  text-align: center;
   color: inherit;
   text-decoration: none;
   background: transparent;
@@ -1851,6 +1854,8 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .home-kpi-value { color: var(--muted); font-size: 0.85rem; }
 .home-kpi-value strong { font-size: 1.9rem; font-weight: 650; line-height: 1.15; color: var(--text); letter-spacing: -0.01em; }
 .home-kpi-sub { font-size: var(--fs-min); color: var(--muted); }
+/* The latest speedtest and its trace stand together in the middle of the column. */
+.home-kpi-trace { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 12px; }
 .home-kpi-empty .home-kpi-sub { color: var(--accent); }
 .home-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-xl, 32px); margin-bottom: var(--space-lg); }
 .home-findings h2, .home-events h2 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 650; color: var(--text); }
@@ -1905,7 +1910,7 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (max-width: 640px) {
   .home-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--space-md); }
   .home-kpi { padding: 4px var(--space-sm) var(--space-sm); }
-  .home-kpi:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .home-kpi:nth-child(odd) { border-left: 0; }
   .home-kpi-value strong { font-size: 1.5rem; }
   .home-sources { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
   .home-source { padding-left: 0; }

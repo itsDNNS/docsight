@@ -109,8 +109,10 @@
             var canvas = document.getElementById(s.id);
             if (!canvas) return;
             var values = filtered.map(function(row) { return row[s.key]; }).filter(function(v) { return v != null; });
+            // Without a trace there is no empty box next to the value.
+            canvas.hidden = values.length < 2;
             canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
-            if (values.length >= 2) drawSparkline(canvas, values, s.color);
+            if (!canvas.hidden) drawSparkline(canvas, values, s.color);
         });
     }
 
