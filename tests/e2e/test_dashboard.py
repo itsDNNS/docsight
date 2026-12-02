@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import Error as PlaywrightError, expect
 from tests.e2e.support.navigation import open_channel_families, open_view
 
 # The Home traces (Connection Monitor source, latest speedtest) have painted pixels.
@@ -18,7 +18,10 @@ SPARK_DRAWN = """ids => ids.every(id => {
 def _with_speedtest_trace(page):
     """The demo seeds about three speedtests a day and skips some at random; give the last day a few."""
     def answer(route):
-        rows = route.fetch().json()
+        try:
+            rows = route.fetch().json()
+        except PlaywrightError:  # the test ended while the request was in flight
+            return
         for row, mbps in zip(rows[-3:], (240, 180, 250)):
             row["speedtest_download"] = mbps
         route.fulfill(json=rows)
