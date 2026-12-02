@@ -108,7 +108,10 @@
             if ((signalKeys.indexOf(s.key) !== -1) !== signals) return;
             var canvas = document.getElementById(s.id);
             if (!canvas) return;
-            var values = filtered.map(function(row) { return row[s.key]; }).filter(function(v) { return v != null; });
+            // A canvas the server gave its own values (the recent speedtests) draws those instead of the 24 h series.
+            var values = canvas.dataset.sparkValues !== undefined
+                ? canvas.dataset.sparkValues.split(',').filter(Boolean).map(Number)
+                : filtered.map(function(row) { return row[s.key]; }).filter(function(v) { return v != null; });
             // Without a trace there is no empty box next to the value.
             canvas.hidden = values.length < 2;
             canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);

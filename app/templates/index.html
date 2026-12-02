@@ -440,7 +440,7 @@
             <a class="home-kpi-link" href="#speedtest">
                 <span class="home-kpi-trace">
                     <span class="home-kpi-value"><strong class="num">{{ speedtest_latest.download_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.download_mbps|fmt_speed_unit }}</small> / <strong class="num">{{ speedtest_latest.upload_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.upload_mbps|fmt_speed_unit }}</small></span>
-                    <canvas class="metric-spark home-source-micro" id="spark-speed" data-spark-key="speedtest_download" data-spark-color="--accent" aria-hidden="true" data-preserve-node></canvas>
+                    <canvas class="metric-spark home-source-micro" id="spark-speed" data-spark-key="speedtest_download" data-spark-values="{{ speedtest_trace }}" data-spark-color="--accent" aria-hidden="true" data-preserve-node></canvas>
                 </span>
                 <span class="home-kpi-sub">{% if speedtest_latest.ping_ms is not none %}{{ t.ping }} {{ speedtest_latest.ping_ms|round(0)|int }} ms{% endif %}{% if kpi_contract_pct is not none %}{% if speedtest_latest.ping_ms is not none %} · {% endif %}{{ t.home_kpi_of_contract.replace('{pct}', kpi_contract_pct|string) }}{% endif %}</span>
             </a>

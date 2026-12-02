@@ -34,6 +34,7 @@ from .maintainer_notices import coerce_dismissed_notice_ids, get_active_notices,
 from .module_contributions import module_static_url
 from .response_compression import compress_response
 from .modules.bnetz.storage import BnetzStorage
+from .modules.speedtest.storage import SpeedtestStorage
 from .runtime import core_derived_storage, current_runtime
 from .tz import guess_iana_timezone as _guess_iana_timezone, get_tz_name, to_local as _to_local
 from .theme_contrast import low_contrast_modes
@@ -565,6 +566,14 @@ def index():
             bnetz_latest = core_derived_storage(BnetzStorage).get_latest_bnetz()
         except sqlite3.Error as exc:
             log.warning("Latest BNetzA measurement unavailable (%s)", type(exc).__name__)
+    # The downloads of the last 20 speedtests, oldest first, for the trace next to the latest one (a failed test stores 0).
+    speedtest_trace = ""
+    if _storage and speedtest_latest:
+        try:
+            recent = core_derived_storage(SpeedtestStorage).get_speedtest_results(limit=20)
+            speedtest_trace = ",".join(f"{r['download_mbps']:g}" for r in reversed(recent) if r["download_mbps"])
+        except sqlite3.Error as exc:
+            log.warning("Recent speedtests unavailable (%s)", type(exc).__name__)
 
     context = dict(
         analysis=analysis,
@@ -588,6 +597,7 @@ def index():
         gaming_index=gaming_index,
         gaming_missing=gaming_missing,
         bnetz_latest=bnetz_latest,
+        speedtest_trace=speedtest_trace,
         metric_ranges=signal_health_view.build_metric_ranges(analysis, get_thresholds()),
         line_status=build_line_status(analysis),
         home_snr_display=signal_health_view.build_home_snr_display_context(analysis),

@@ -16,6 +16,7 @@ from app.i18n import get_translations
 from app.module_contributions import validate_thresholds
 from app.storage import SnapshotStorage
 from app.modules.bnetz.storage import BnetzStorage
+from app.modules.speedtest.storage import SpeedtestStorage
 from app.runtime import current_runtime
 from tests.conftest import error_counter_coverage, mixed_error_counter_summary
 
@@ -1609,6 +1610,23 @@ class TestHomeOverview:
         assert 'data-glossary-term-id="speedtest"' in kpi
         # The figure above is the speedtest's place on Home; the source row no longer repeats it.
         assert 'class="home-source" href="#speedtest"' not in home
+
+    def test_speedtest_trace_holds_the_last_20_downloads_oldest_first_and_changes_only_with_a_new_one(self, client, config_mgr, sample_analysis, tmp_path):
+        _configure_speedtest(config_mgr)
+        storage = SnapshotStorage(str(tmp_path / "docsight.db"))
+        current_runtime().storage = storage
+        SpeedtestStorage(storage.db_path).save_speedtest_results(
+            [{"id": i, "timestamp": f"2026-11-{i:02d}T12:00:00Z", "download_mbps": 200 + i} for i in range(1, 26)]
+            + [{"id": 30, "timestamp": "2026-11-20T13:00:00Z"}])  # a failed test, stored with 0
+        home = _dashboard_html(self._render(client, sample_analysis, speedtest_latest=_latest_speedtest()))
+
+        values = ",".join(str(200 + i) for i in range(7, 26))  # the failed test counts among the 20, without a point
+        assert f'data-spark-values="{values}"' in _tag_by_id(home, "spark-speed", "canvas")
+        # Home's refresh tag stays the same until a new speedtest arrives.
+        etag = client.get("/?fragment=dashboard&lang=en").headers["ETag"]
+        assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 304
+        SpeedtestStorage(storage.db_path).save_speedtest_results([{"id": 26, "timestamp": "2026-11-26T12:00:00Z", "download_mbps": 300}])
+        assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 200
 
     def test_without_speedtest_there_is_no_speedtest_figure_or_source(self, client, sample_analysis):
         home = _dashboard_html(self._render(client, sample_analysis, speedtest_latest=None))

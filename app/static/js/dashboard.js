@@ -369,7 +369,9 @@ formatDocsightTimes(document);
                 // The server markup marks them; the client may have rebuilt one (the Hero chart) under the same id.
                 freshDash.querySelectorAll('[data-preserve-node][id]').forEach(function(fresh) {
                     var node = currentDash.querySelector('#' + CSS.escape(fresh.id));
-                    if (node) fresh.replaceWith(node);
+                    if (!node) return;
+                    if (fresh.dataset.sparkValues !== undefined) node.dataset.sparkValues = fresh.dataset.sparkValues;  // a new speedtest
+                    fresh.replaceWith(node);
                 });
                 currentDash.replaceChildren.apply(currentDash, Array.from(freshDash.childNodes));
                 swapped.push(currentDash);

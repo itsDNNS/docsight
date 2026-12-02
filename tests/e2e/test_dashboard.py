@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from playwright.sync_api import Error as PlaywrightError, expect
+from playwright.sync_api import expect
 from tests.e2e.support.navigation import open_channel_families, open_view
 
 # The Home traces (Connection Monitor source, latest speedtest) have painted pixels.
@@ -15,23 +15,8 @@ SPARK_DRAWN = """ids => ids.every(id => {
 })"""
 
 
-def _with_speedtest_trace(page):
-    """The demo seeds about three speedtests a day and skips some at random; give the last day a few."""
-    def answer(route):
-        try:
-            rows = route.fetch().json()
-        except PlaywrightError:  # the test ended while the request was in flight
-            return
-        for row, mbps in zip(rows[-3:], (240, 180, 250)):
-            row["speedtest_download"] = mbps
-        route.fulfill(json=rows)
-    page.route("**/api/trends?range=1d*", answer)
-    page.reload(wait_until="networkidle")
-
-
 def test_home_traces_follow_a_theme_switched_on_another_view(demo_page):
     """A theme changed while Home is hidden repaints the traces once Home is shown again."""
-    _with_speedtest_trace(demo_page)
     demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
     trace = "ids => ids.map(id => document.getElementById(id).toDataURL())"
     before = demo_page.evaluate(trace, HOME_TRACES)
@@ -47,7 +32,6 @@ def test_home_traces_follow_a_theme_switched_on_another_view(demo_page):
 def test_home_kpis_stand_centered_in_their_columns(demo_page, width):
     """Label, value and the speedtest trace sit in the middle of each key figure's column."""
     demo_page.set_viewport_size({"width": width, "height": 900})
-    _with_speedtest_trace(demo_page)
     demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
     offsets = demo_page.evaluate("""() => [...document.querySelectorAll('.home-kpi')].flatMap(kpi => {
         const mid = el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
@@ -57,11 +41,19 @@ def test_home_kpis_stand_centered_in_their_columns(demo_page, width):
     assert demo_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_home_speedtest_without_a_trace_leaves_no_empty_box(demo_page):
-    demo_page.route("**/api/trends?range=1d*", lambda route: route.fulfill(json=[]))
+def test_home_speedtest_trace_shows_the_recent_tests_and_no_empty_box_without_them(demo_page):
+    """The trace draws the downloads of the recent speedtests without asking the speedtest API (that syncs
+    with Speedtest Tracker); fewer than two leave no empty box."""
+    asked = []
+    demo_page.on("request", lambda request: asked.append(request.url))
     demo_page.reload(wait_until="networkidle")
+    assert not [url for url in asked if "/api/speedtest" in url]
+    trace = demo_page.locator("#spark-speed")
+    assert len(trace.get_attribute("data-spark-values").split(",")) > 2
+    demo_page.wait_for_function(SPARK_DRAWN, arg=["spark-speed"])
+    demo_page.evaluate("document.getElementById('spark-speed').dataset.sparkValues = '240'; redrawSparklines()")
     expect(demo_page.locator("#home-kpi-speedtest .home-kpi-value")).to_be_visible()
-    expect(demo_page.locator("#spark-speed")).to_be_hidden()
+    expect(trace).to_be_hidden()
 
 
 class TestDashboardLoad:
@@ -689,17 +681,19 @@ class TestCalmRefresh:
 
     @pytest.mark.parametrize("focus", [".ls-seg[aria-expanded='true']", ".ls-detail-step[data-step='1']"])
     def test_new_reading_reopens_the_detail_and_keeps_focus_scroll_and_sources(self, demo_page, focus):
-        _with_speedtest_trace(demo_page)
         _open_channel_day(demo_page)
         demo_page.locator(".line-status " + focus).focus()
         demo_page.wait_for_function("() => document.getElementById('cm-source').dataset.cmState !== 'unknown'")
         demo_page.evaluate("window.before = document.getElementById('cm-source'); window.beforeValue = before.textContent;"
-                           "window.oldStrip = document.querySelector('.line-status-strip'); window.scrollTo(0, 240)")
+                           "window.oldStrip = document.querySelector('.line-status-strip'); window.scrollTo(0, 240);"
+                           "window.speedBefore = document.getElementById('spark-speed').toDataURL()")
         ago = demo_page.evaluate("Math.floor(Date.now() / 1000) - 300")
-        _serve_fragment(demo_page, '"newer"', lambda body: re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{ago}"', body))
+        _serve_fragment(demo_page, '"newer"', lambda body: re.sub(r'data-spark-values="[^"]*"', 'data-spark-values="100,200,300"',
+                                                                re.sub(r'data-snapshot-at="\d+"', f'data-snapshot-at="{ago}"', body)))
         assert _check_for_new_data(demo_page).status == 200
         demo_page.wait_for_function("() => !oldStrip.isConnected")  # Home was rebuilt from the new reading
         demo_page.wait_for_function(SPARK_DRAWN, arg=HOME_TRACES)
+        demo_page.wait_for_function("() => document.getElementById('spark-speed').toDataURL() !== speedBefore")  # the new speedtests
         day = demo_page.locator("#bnetz-source time")
         expect(day).to_have_text(demo_page.evaluate("iso => formatDocsightTime(iso, 'date')", day.get_attribute("datetime")))
         expect(demo_page.locator(".line-status .ls-seg[aria-expanded='true']")).to_have_count(1)
