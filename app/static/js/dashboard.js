@@ -268,7 +268,7 @@ formatDocsightTimes(document);
         var h = Math.floor(minutes / 60), d = Math.floor(h / 24);
         el.dateTime = new Date(at).toISOString();
         var visible = el.querySelector('.snapshot-age-time');
-        visible.textContent = d ? d + 'd ' + (h % 24) + 'h' : h ? h + 'h ' + (minutes % 60) + 'm' : Math.max(1, minutes) + 'm';
+        visible.textContent = d ? d + 'd ' + (h % 24) + 'h' : h ? h + 'h ' + (minutes % 60) + 'm' : minutes ? minutes + 'm' : '<1m';
         visible.title = age;  // On the part screen readers skip, so the sentence is read once
         el.querySelector('.snapshot-age-text').textContent = age;
     }
