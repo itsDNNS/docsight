@@ -550,12 +550,14 @@ class ConnectionMonitorStorage(DatabaseAccess):
     def aggregate_hops(self, now: float | None = None) -> None:
         """Requests older than a day become 300 s buckets, those older than 30 days 3600 s buckets.
 
-        Cutoffs fall on bucket boundaries, so a bucket is always built from all of its sources at once.
+        As for samples, only whole buckets are built, and a bucket only gives way to one built from at least
+        as many requests.
         """
         now = time.time() if now is None else now
         steps = (("hop_samples", "1 = 1", HOP_RAW_MAX_AGE, 300), ("hop_buckets", "bucket_seconds = 300", HOP_300S_MAX_AGE, 3600))
         for table, kind, age, size in steps:
-            cutoff = (now - age) // size * size
+            cutoff = now - age
+            cutoff -= cutoff % size
             with self._write() as conn:
                 rows = conn.execute(f"SELECT * FROM {table} WHERE {kind} AND timestamp < ? ORDER BY timestamp, rowid", (cutoff,)).fetchall()
                 buckets: dict[tuple, list] = {}
@@ -565,8 +567,11 @@ class ConnectionMonitorStorage(DatabaseAccess):
                 for (tid, start, index), parts in buckets.items():
                     m = merge(parts)
                     conn.execute(
-                        f"INSERT OR REPLACE INTO hop_buckets (target_id, timestamp, bucket_seconds, hop_index, {', '.join(PART_FIELDS)}, addresses)"
-                        f" VALUES ({', '.join('?' * (len(PART_FIELDS) + 5))})",
+                        f"INSERT INTO hop_buckets (target_id, timestamp, bucket_seconds, hop_index, {', '.join(PART_FIELDS)}, addresses)"
+                        f" VALUES ({', '.join('?' * (len(PART_FIELDS) + 5))})"
+                        " ON CONFLICT (target_id, timestamp, bucket_seconds, hop_index) DO UPDATE SET "
+                        + ", ".join(f"{f} = excluded.{f}" for f in (*PART_FIELDS, "addresses"))
+                        + " WHERE excluded.sent >= hop_buckets.sent",
                         (tid, start, size, index, *(m[f] for f in PART_FIELDS), json.dumps(m["addresses"])),
                     )
                 conn.execute(f"DELETE FROM {table} WHERE {kind} AND timestamp < ?", (cutoff,))

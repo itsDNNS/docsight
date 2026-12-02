@@ -318,6 +318,17 @@ def test_recorded_hops_summarize_exactly_like_live_rounds_at_every_age(storage, 
     assert hs.hop_summary(storage.hop_parts(tid, start - 3600, start + 3600)) == _summary(*rounds)["hops"]
 
 
+def test_a_smaller_rebuild_never_replaces_a_hop_bucket(storage):
+    """A late request for an aggregated bucket (after a clock jump) cannot shrink it to that request."""
+    tid, start = storage.create_target("Test", "1.1.1.1"), 1_000_200.0
+    for i in range(3):
+        storage.save_hop_round(tid, start + 10 * i, _round(("1.1.1.1", 9.0)))
+    storage.aggregate_hops(now=start + 2 * 86400)
+    storage.save_hop_round(tid, start + 40, _round(("1.1.1.1", 9.0)))
+    storage.aggregate_hops(now=start + 2 * 86400)
+    assert hs.hop_summary(storage.hop_parts(tid, start - 600, start + 600))[0]["sent"] == 3
+
+
 def test_retention_drops_recorded_hops_except_on_pinned_days(storage):
     tid, day = storage.create_target("Test", "1.1.1.1"), 86400
     old = (time.time() // day - 12) * day
