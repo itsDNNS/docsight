@@ -1858,7 +1858,7 @@ button.ls-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* Download above upload in one grid (arrow, figure, unit), so figures and units line up at a glance. */
 .home-kpi-speeds { display: inline-grid; grid-template-columns: auto auto auto; align-items: baseline; gap: 2px 5px; }
 .home-kpi-speeds > span { display: contents; }
-.home-kpi-speeds svg { width: 15px; height: 15px; align-self: center; color: var(--muted); }
+.home-kpi-speeds svg, .home-kpi-speeds i:where([data-lucide]) { width: 15px; height: 15px; align-self: center; color: var(--muted); }
 .home-kpi-speeds strong { font-size: 1.45rem; text-align: right; }
 .home-kpi-speeds small { text-align: left; }
 .home-kpi-trace { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; }
