@@ -438,7 +438,12 @@
         <div class="home-kpi" id="home-kpi-speedtest">
             <span class="home-kpi-label"><i data-lucide="rabbit"></i>{{ t.home_kpi_last_speedtest }}{% if speedtest_levels %} <span class="glossary-hint" data-glossary-term-id="speedtest" data-glossary-term-label="{{ t.glossary_page_title }}"><i data-lucide="info"></i><div class="glossary-popover">{{ speedtest_levels.get('eli5', '') }} {{ speedtest_levels.get('advanced', '') }}</div></span>{% endif %}</span>
             <a class="home-kpi-link" href="#speedtest">
-                <span class="home-kpi-value"><strong class="num">{{ speedtest_latest.download_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.download_mbps|fmt_speed_unit }}</small> / <strong class="num">{{ speedtest_latest.upload_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.upload_mbps|fmt_speed_unit }}</small></span>
+                <span class="home-kpi-trace">
+                    <span class="home-kpi-value"><strong class="num">{{ speedtest_latest.download_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.download_mbps|fmt_speed_unit }}</small> / <strong class="num">{{ speedtest_latest.upload_mbps|fmt_speed_value }}</strong> <small>{{ speedtest_latest.upload_mbps|fmt_speed_unit }}</small></span>
+                    {% if ',' in speedtest_trace %}{# a trace needs two results; otherwise no empty box #}
+                    <canvas class="metric-spark home-source-micro" id="spark-speed" data-spark-key="speedtest_download" data-spark-values="{{ speedtest_trace }}" data-spark-color="--accent" aria-hidden="true" data-preserve-node></canvas>
+                    {% endif %}
+                </span>
                 <span class="home-kpi-sub">{% if speedtest_latest.ping_ms is not none %}{{ t.ping }} {{ speedtest_latest.ping_ms|round(0)|int }} ms{% endif %}{% if kpi_contract_pct is not none %}{% if speedtest_latest.ping_ms is not none %} · {% endif %}{{ t.home_kpi_of_contract.replace('{pct}', kpi_contract_pct|string) }}{% endif %}</span>
             </a>
         </div>
