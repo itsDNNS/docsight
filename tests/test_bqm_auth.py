@@ -113,6 +113,7 @@ class TestValidateShareId:
         assert validate_share_id("abc123-2") is False
 
     @patch("app.modules.bqm.auth.fetch_share_csv")
-    def test_batch_abort(self, mock_fetch):
+    def test_batch_abort_propagates(self, mock_fetch):
         mock_fetch.side_effect = ThinkBroadbandBatchAbort("429")
-        assert validate_share_id("abc123-2") is False
+        with pytest.raises(ThinkBroadbandBatchAbort):
+            validate_share_id("abc123-2")

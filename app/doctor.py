@@ -9,6 +9,7 @@ services unless a future explicit probe mode is added.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import platform
@@ -63,6 +64,10 @@ _PERSONAL_KEYS = {
 _URL_NAME_PARTS = ("url", "host", "endpoint", "registry")
 _MAC_RE = re.compile(r"\b[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}\b")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# Candidates only; _redact_ipv6 validates them so times like 12:34:56 stay untouched.
+_IPV6_CANDIDATE_RE = re.compile(
+    r"(?:(?<![\w:])|(?<=\w):)(?:[0-9A-Fa-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?!\w)"
+)
 _SERIAL_CUSTOMER_RE = re.compile(
     r"\b(?:SERIAL|CUSTOMER|ACCOUNT|KUNDEN|CLIENT|CONTRACT)[-_A-Z0-9]*\b",
     re.IGNORECASE,
@@ -111,9 +116,23 @@ def _key_has(key: str | None, parts: tuple[str, ...]) -> bool:
     return any(part in (key or "").lower() for part in parts)
 
 
+def _redact_ipv6(match: re.Match[str]) -> str:
+    text = match.group(0)
+    # The candidate can take in a separating colon, as in "peer:fe80::1: refused", or a port.
+    port = text.rfind(":")
+    for start, end in ((0, len(text)), (0, len(text) - 1), (1, len(text)), (1, len(text) - 1), (0, port), (1, port)):
+        try:
+            ipaddress.IPv6Address(text[start:end])
+        except ValueError:
+            continue
+        return text[:start] + "<ip:redacted>" + text[end:]
+    return text
+
+
 def _scrub_text(value: str) -> str:
     value = _collapse_home(value)
     value = _MAC_RE.sub("<mac:redacted>", value)
+    value = _IPV6_CANDIDATE_RE.sub(_redact_ipv6, value)
     value = _IPV4_RE.sub("<ip:redacted>", value)
     value = _SERIAL_CUSTOMER_RE.sub("<id:redacted>", value)
     value = _LONG_SECRET_RE.sub(lambda m: m.group(0).split("=", 1)[0] + "=" + _MASK, value)
@@ -153,8 +172,11 @@ def redact_value(value: Any, key: str | None = None) -> Any:
     free-form strings are scrubbed for common private identifiers.
     """
 
-    if value is None or isinstance(value, bool | int | float):
+    # Booleans stay readable: flags such as metrics_require_token match the secret name parts.
+    if value is None or isinstance(value, bool):
         return value
+    if isinstance(value, int | float):
+        return _MASK if _is_sensitive_key(key) else value
     if isinstance(value, Mapping):
         return {str(k): redact_value(v, str(k)) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):

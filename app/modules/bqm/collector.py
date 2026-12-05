@@ -18,8 +18,8 @@ log = logging.getLogger("docsis.collector.bqm")
 def collect_bqm(storage, bqm_url, collection_date, png_date):
     """Fetch, store and record one day of BQM data for a ThinkBroadband share URL.
 
-    CSV share URLs store the "yesterday" CSV; other URLs store the graph PNG
-    (from the share address for ThinkBroadband share URLs) under ``png_date``.
+    CSV share URLs store the "yesterday" CSV; other ThinkBroadband share URLs
+    store the share graph PNG under ``png_date``.
     The day is recorded as collected only once stored.
     """
     share_id = extract_share_id(bqm_url)
@@ -41,8 +41,9 @@ def collect_bqm(storage, bqm_url, collection_date, png_date):
                 "date_range": {"start": dates[0], "end": dates[-1]},
             }
         else:
-            share = share_id and is_share_url(bqm_url)
-            image = fetch_graph(f"{BASE_URL}{SHARE_PATH}{share_id}.png" if share else bqm_url)
+            if not share_id or not is_share_url(bqm_url):
+                return {"success": False, "error": "BQM graph URL is not a ThinkBroadband share URL"}
+            image = fetch_graph(f"{BASE_URL}{SHARE_PATH}{share_id}.png")
             if not image:
                 return {"success": False, "error": "BQM graph download failed"}
             storage.save_bqm_graph(image, graph_date=png_date)

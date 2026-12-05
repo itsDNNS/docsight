@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import re
+import socket
 import time
 from urllib.parse import quote, urlsplit
 
@@ -33,9 +35,27 @@ def _urlsafe_b64decode(value):
     return base64.urlsafe_b64decode(value + b"=" * (-len(value) % 4))
 
 
+def _require_public_endpoint(url):
+    """Raise unless the push endpoint is HTTPS and every address its host resolves to is public."""
+    if url.scheme != "https" or not url.hostname:
+        raise WebPushException("Push endpoint must be an HTTPS URL")
+    try:
+        infos = socket.getaddrinfo(url.hostname, url.port or 443, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError, ValueError):
+        raise WebPushException("Push endpoint host cannot be resolved") from None
+    if not infos:
+        raise WebPushException("Push endpoint host cannot be resolved")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        if not ip.is_global or ip.is_multicast:
+            raise WebPushException("Push endpoint resolves to a non-public address")
+
+
 def webpush(subscription_info, data, vapid_private_key, vapid_claims, timeout=10):
     """Encrypt ``data`` for one browser subscription (RFC 8291) and post it with VAPID (RFC 8292)."""
     endpoint = subscription_info["endpoint"]
+    url = urlsplit(endpoint)
+    _require_public_endpoint(url)
     keys = subscription_info["keys"]
     body = http_ece.encrypt(
         data.encode(),
@@ -44,11 +64,10 @@ def webpush(subscription_info, data, vapid_private_key, vapid_claims, timeout=10
         auth_secret=_urlsafe_b64decode(keys["auth"]),
         version="aes128gcm",
     )
-    url = urlsplit(endpoint)
     claims = {**vapid_claims, "aud": f"{url.scheme}://{url.netloc}", "exp": int(time.time()) + 12 * 3600}
     headers = Vapid.from_string(private_key=vapid_private_key).sign(claims)
     headers.update({"Content-Encoding": "aes128gcm", "TTL": "0"})
-    response = requests.post(endpoint, data=body, headers=headers, timeout=timeout)
+    response = requests.post(endpoint, data=body, headers=headers, timeout=timeout, allow_redirects=False)
     if response.status_code > 202:
         raise WebPushException(f"Push failed: HTTP {response.status_code}", response=response)
     return response

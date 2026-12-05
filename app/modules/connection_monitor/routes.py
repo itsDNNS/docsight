@@ -51,7 +51,7 @@ def _get_cm_storage():
 def _get_probe_engine():
     """Get ProbeEngine for capability info using configured method."""
     method = current_runtime().config_manager.get("connection_monitor_probe_method", "auto")
-    return ProbeEngine(method=method)
+    return current_runtime().derived_storage.get((ProbeEngine, method), lambda: ProbeEngine(method=method))
 
 
 def _get_traceroute_probe():
@@ -79,13 +79,48 @@ def _invalid_port(data):
 _PORT_ERROR = {"error": "tcp_port must be a whole number from 1 to 65535"}
 
 
+def _target_error(data):
+    """Return why the label or host is invalid, or None.
+
+    The host is handed to the setuid helpers as an argument, so it must not look like an option.
+    """
+    label = data.get("label")
+    if "label" in data and not (isinstance(label, str) and label.strip() and label.isprintable()):
+        return "label must be a non-empty string"
+    host = data.get("host", "")
+    if not isinstance(host, str):
+        return "host must be a string"
+    host = host.strip()
+    if host and (
+        host.startswith("-") or len(host) > 253 or any(c.isspace() or not c.isprintable() for c in host)
+    ):
+        return "invalid host"
+    return None
+
+
+def _time_range():
+    """Return the start and end query arguments, or None when either is not a finite number."""
+    start = request.args.get("start", type=float)
+    end = request.args.get("end", type=float)
+    if any(value is not None and not math.isfinite(value) for value in (start, end)):
+        return None
+    return start, end
+
+
+_RANGE_ERROR = {"error": "start and end must be finite numbers"}
+_MAX_SAMPLES = 50000
+
+
 @bp.route("/api/connection-monitor/targets", methods=["POST"])
 @require_auth
 def api_create_target():
     storage = _get_cm_storage()
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data.get("label"):
         return jsonify({"error": "label required"}), 400
+    error = _target_error(data)
+    if error:
+        return jsonify({"error": error}), 400
     if _invalid_port(data):
         return jsonify(_PORT_ERROR), 400
     host = data.get("host", "").strip()
@@ -104,15 +139,19 @@ def api_create_target():
 @require_auth
 def api_update_target(target_id):
     storage = _get_cm_storage()
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data:
         return jsonify({"error": "No data provided"}), 400
+    error = _target_error(data)
+    if error:
+        return jsonify({"error": error}), 400
     if _invalid_port(data):
         return jsonify(_PORT_ERROR), 400
-    # Auto-enable target when a non-empty host is provided
-    host = data.get("host")
-    if host is not None and host.strip() and "enabled" not in data:
-        data["enabled"] = True
+    if "host" in data:
+        data["host"] = data["host"].strip()
+        # Auto-enable target when a non-empty host is provided
+        if data["host"] and "enabled" not in data:
+            data["enabled"] = True
     storage.update_target(target_id, **data)
     return jsonify({"ok": True})
 
@@ -149,7 +188,7 @@ def api_get_pinned_days():
 @require_auth(token_writes=True)
 def api_pin_day():
     storage = _get_cm_storage()
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data:
         return jsonify({"error": "date required"}), 400
 
@@ -160,12 +199,9 @@ def api_pin_day():
         if ts is None:
             return jsonify({"error": "date or timestamp required"}), 400
         try:
-            ts = float(ts)
-        except (ValueError, TypeError):
+            date_str = to_local_display(epoch_to_utc(ts), _get_tz() or "UTC", fmt="%Y-%m-%d")
+        except (ValueError, TypeError, OverflowError, OSError):
             return jsonify({"error": "invalid timestamp"}), 400
-        tz = _get_tz()
-        utc_str = epoch_to_utc(ts)
-        date_str = to_local_display(utc_str, tz or "UTC", fmt="%Y-%m-%d")
 
     if (not isinstance(date_str, str) or not valid_date(date_str) or date_str < "1970-01-01"
             or pinned_day_range(date_str, _get_tz()) is None):
@@ -324,9 +360,13 @@ def _append_aggregated_samples(samples: list[dict], agg_rows: list[dict]) -> int
 @require_auth
 def api_get_samples(target_id):
     storage = _get_cm_storage()
-    start = request.args.get("start", type=float)
-    end = request.args.get("end", type=float)
+    bounds = _time_range()
+    if bounds is None:
+        return jsonify(_RANGE_ERROR), 400
+    start, end = bounds
+    # The charts send limit=0 for "all samples"; it is served as the cap instead of the whole table.
     limit = request.args.get("limit", 10000, type=int)
+    limit = _MAX_SAMPLES if limit <= 0 else min(limit, _MAX_SAMPLES)
     resolution = request.args.get("resolution", "auto")
     max_points = request.args.get("max_points", type=int)
     has_explicit_range = start is not None and end is not None
@@ -425,8 +465,10 @@ def api_get_samples(target_id):
 @require_auth
 def api_get_range_stats():
     storage = _get_cm_storage()
-    start = request.args.get("start", type=float)
-    end = request.args.get("end", type=float)
+    bounds = _time_range()
+    if bounds is None:
+        return jsonify(_RANGE_ERROR), 400
+    start, end = bounds
     targets = storage.get_targets()
     stats = {}
     for t in targets:
@@ -474,10 +516,12 @@ def api_get_summary():
 @require_auth
 def api_get_outages(target_id):
     storage = _get_cm_storage()
-    start = request.args.get("start", type=float)
-    end = request.args.get("end", type=float)
+    bounds = _time_range()
+    if bounds is None:
+        return jsonify(_RANGE_ERROR), 400
+    start, end = bounds
     default_threshold = int(current_runtime().config_manager.get("connection_monitor_outage_threshold", 5))
-    threshold = request.args.get("threshold", default_threshold, type=int)
+    threshold = max(1, request.args.get("threshold", default_threshold, type=int))
     outages = storage.get_outages(target_id, threshold=threshold, start=start, end=end)
     return jsonify(outages)
 
@@ -485,13 +529,8 @@ def api_get_outages(target_id):
 # --- Export ---
 
 
-def _csv_export_label(target: dict | None, target_id: int) -> str:
-    """Return the legacy CSV export label for backward-compatible filenames."""
-    return target["label"].replace(" ", "_") if target else str(target_id)
-
-
 def _safe_export_label(target: dict | None, target_id: int) -> str:
-    """Return a filesystem-friendly target label for new export filenames."""
+    """Return a filesystem-friendly target label for export filenames."""
     raw_label = target["label"] if target else str(target_id)
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", raw_label).strip("_") or str(target_id)
 
@@ -562,7 +601,7 @@ def _export_pinglog(storage: ConnectionMonitorStorage, target_id: int, target: d
     return Response(
         "\n".join(lines) + "\n",
         mimetype="text/plain",
-        headers={"Content-Disposition": f"attachment; filename=connection_monitor_{label}_raw_ping.log"},
+        headers={"Content-Disposition": f'attachment; filename="connection_monitor_{label}_raw_ping.log"'},
     )
 
 
@@ -570,13 +609,15 @@ def _export_pinglog(storage: ConnectionMonitorStorage, target_id: int, target: d
 @require_auth
 def api_export_csv(target_id):
     storage = _get_cm_storage()
-    start = request.args.get("start", type=float)
-    end = request.args.get("end", type=float)
+    bounds = _time_range()
+    if bounds is None:
+        return jsonify(_RANGE_ERROR), 400
+    start, end = bounds
     resolution = request.args.get("resolution", "raw")
     export_format = request.args.get("format", "csv")
 
     target = storage.get_target(target_id)
-    label = _csv_export_label(target, target_id)
+    label = _safe_export_label(target, target_id)
 
     if export_format == "pinglog":
         return _export_pinglog(storage, target_id, target, start, end)
@@ -611,7 +652,7 @@ def api_export_csv(target_id):
     return Response(
         output.getvalue(),
         mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=connection_monitor_{label}.csv"},
+        headers={"Content-Disposition": f'attachment; filename="connection_monitor_{label}.csv"'},
     )
 
 
@@ -713,8 +754,10 @@ def api_stop_hops(target_id):
 @require_auth
 def api_get_traces(target_id):
     storage = _get_cm_storage()
-    start = request.args.get("start", type=float)
-    end = request.args.get("end", type=float)
+    bounds = _time_range()
+    if bounds is None:
+        return jsonify(_RANGE_ERROR), 400
+    start, end = bounds
     limit = request.args.get("limit", 100, type=int)
     limit = max(1, min(limit, 1000))
     traces = storage.get_traces(target_id, start=start, end=end, limit=limit)

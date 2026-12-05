@@ -3,6 +3,10 @@
 import io
 
 import pytest
+from werkzeug.datastructures import FileStorage
+
+from app.storage import MAX_ATTACHMENT_SIZE
+from tests.conftest import post_bounded_upload
 
 class TestBnetzAPI:
     def test_list_empty(self, storage_client):
@@ -26,6 +30,16 @@ class TestBnetzAPI:
         data = {"file": (io.BytesIO(content), name)}
         resp = client.post("/api/bnetz/upload?lang=en", data=data, content_type="multipart/form-data")
         assert (resp.status_code, resp.get_json()) == (400, {"error": error})
+
+    def test_upload_is_read_only_up_to_the_limit(self, storage_client):
+        client, _, _ = storage_client
+
+        resp, reads = post_bounded_upload(client, "/api/bnetz/upload", {
+            "file": FileStorage(io.BytesIO(b"%PDF-" + bytes(MAX_ATTACHMENT_SIZE)), "big.pdf"),
+        })
+
+        assert (resp.status_code, resp.get_json()) == (400, {"error": "File too large (max 10 MB)"})
+        assert reads == [MAX_ATTACHMENT_SIZE + 1]
 
     def test_upload_not_pdf(self, storage_client):
         client, _, _ = storage_client

@@ -121,6 +121,51 @@ class TestTargetsAPI:
         assert c.post("/api/connection-monitor/targets", json=[1]).status_code == 400
         assert c.put(f"/api/connection-monitor/targets/{tid}", json=[1]).status_code == 400
 
+    def test_target_requests_reject_malformed_json(self, client):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+        body = {"data": "{not json", "content_type": "application/json"}
+
+        assert c.post("/api/connection-monitor/targets", **body).status_code == 400
+        assert c.put(f"/api/connection-monitor/targets/{tid}", **body).status_code == 400
+
+    @pytest.mark.parametrize("fields", [
+        {"host": 1234},
+        {"host": None},
+        {"host": ["1.1.1.1"]},
+        {"host": "--check"},
+        {"host": "-c1"},
+        {"host": "1.1.1.1 --check"},
+        {"host": "example.com\nother"},
+        {"host": "example\x00.com"},
+        {"host": "a" * 254},
+        {"label": None},
+        {"label": ""},
+        {"label": "   "},
+        {"label": "Router\n# Target: other"},
+        {"label": 5},
+    ])
+    def test_target_requests_reject_invalid_label_or_host(self, client, fields):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+
+        created = c.post("/api/connection-monitor/targets", json={"label": "New", **fields})
+        updated = c.put(f"/api/connection-monitor/targets/{tid}", json=fields)
+
+        assert (created.status_code, updated.status_code) == (400, 400)
+        assert [(t["label"], t["host"]) for t in storage.get_targets()] == [("Test", "1.1.1.1")]
+
+    def test_target_host_is_stored_stripped(self, client):
+        c, storage = client
+        tid = c.post("/api/connection-monitor/targets", json={"label": "New"}).get_json()["id"]
+
+        resp = c.put(f"/api/connection-monitor/targets/{tid}", json={"host": "  example.com\t"})
+
+        assert resp.status_code == 200
+        assert storage.get_target(tid)["host"] == "example.com"
+        assert storage.get_target(tid)["enabled"]
+        assert c.put(f"/api/connection-monitor/targets/{tid}", json={"host": "a" * 253}).status_code == 200
+
     def test_delete_target(self, client):
         c, storage = client
         storage.create_target("Test", "1.1.1.1")
@@ -151,6 +196,29 @@ class TestSamplesAPI:
         resp = c.get(f"/api/connection-monitor/samples/{tid}?start={now - 100}")
         data = resp.get_json()
         assert len(data["samples"]) == 1
+
+    @pytest.mark.parametrize(("query", "limit"), [
+        ("limit=0", 50000), ("limit=-5", 50000), ("limit=10000000", 50000), ("limit=7", 7), ("", 10000),
+    ])
+    def test_limit_is_capped(self, client, query, limit):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+
+        with patch.object(storage, "get_samples", return_value=[]) as get_samples:
+            c.get(f"/api/connection-monitor/samples/{tid}?{query}&resolution=raw")
+
+        assert get_samples.call_args.kwargs["limit"] == limit
+
+    @pytest.mark.parametrize("route", ["samples/{tid}", "outages/{tid}", "traces/{tid}", "stats"])
+    @pytest.mark.parametrize("query", ["start=nan&end=1", "start=0&end=inf", "start=-inf"])
+    def test_non_finite_range_is_rejected(self, client, route, query):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+
+        resp = c.get(f"/api/connection-monitor/{route.format(tid=tid)}?{query}&max_points=10")
+
+        assert resp.status_code == 400
+        assert resp.get_json() == {"error": "start and end must be finite numbers"}
 
 
 class TestSamplesResolution:
@@ -468,6 +536,14 @@ class TestPinnedDaysAPI:
         assert "utc_start" in days[0]
         assert "utc_end" in days[0]
 
+    @pytest.mark.parametrize("body", ["{not json", '{"timestamp": "nan"}', '{"timestamp": "inf"}', '{"timestamp": 1e300}', '{"timestamp": 253402300799}'])
+    def test_pin_day_rejects_unusable_input(self, client, body):
+        c, _ = client
+        with patch("app.modules.connection_monitor.routes._get_tz", return_value="Europe/Berlin"):
+            resp = c.post("/api/connection-monitor/pinned-days", data=body, content_type="application/json")
+        assert resp.status_code == 400
+        assert c.get("/api/connection-monitor/pinned-days").get_json() == []
+
     @pytest.mark.parametrize(("zone", "pins", "listed"), [
         ("Europe/Berlin", ["0001-01-01", "1969-12-31", "2026-03-10"], ["2026-03-10", "1969-12-31"]),
         ("Pacific/Apia", ["2011-12-30", "2026-03-10"], ["2026-03-10"]),  # 2011-12-30 was skipped there
@@ -698,6 +774,22 @@ class TestOutagesAPI:
         data = resp.get_json()
         assert len(data) >= 1
 
+    @pytest.mark.parametrize("threshold", [0, -3])
+    def test_non_positive_threshold_counts_single_timeouts(self, client, threshold):
+        c, storage = client
+        tid = storage.create_target("Test", "1.1.1.1")
+        now = time.time()
+        storage.save_samples([
+            {"target_id": tid, "timestamp": now - 2, "latency_ms": 10.0, "timeout": False, "probe_method": "tcp"},
+            {"target_id": tid, "timestamp": now - 1, "latency_ms": None, "timeout": True, "probe_method": "tcp"},
+            {"target_id": tid, "timestamp": now, "latency_ms": 10.0, "timeout": False, "probe_method": "tcp"},
+        ])
+
+        resp = c.get(f"/api/connection-monitor/outages/{tid}?threshold={threshold}")
+
+        assert resp.status_code == 200
+        assert len(resp.get_json()) == 1
+
 
 class TestExportAPI:
     def test_csv_export(self, client):
@@ -768,15 +860,38 @@ class TestExportAPI:
             "2026-06-05 15:03:38.446 UTC 1.1.1.1 timeout - - icmp",
         ]
 
-    def test_pinglog_export_keeps_legacy_csv_filename_semantics(self, client):
+    def test_exports_use_safe_filenames(self, client):
         c, storage = client
         tid = storage.create_target("Mein Zähler", "192.0.2.1")
 
         csv_resp = c.get(f"/api/connection-monitor/export/{tid}")
         pinglog_resp = c.get(f"/api/connection-monitor/export/{tid}?format=pinglog")
 
-        assert "connection_monitor_Mein_Zähler.csv" in csv_resp.headers["Content-Disposition"]
-        assert "connection_monitor_Mein_Z_hler_raw_ping.log" in pinglog_resp.headers["Content-Disposition"]
+        assert csv_resp.headers["Content-Disposition"] == 'attachment; filename="connection_monitor_Mein_Z_hler.csv"'
+        assert pinglog_resp.headers["Content-Disposition"] == (
+            'attachment; filename="connection_monitor_Mein_Z_hler_raw_ping.log"'
+        )
+
+    def test_csv_export_label_cannot_inject_headers(self, client):
+        c, storage = client
+        tid = storage.create_target('evil"\r\nSet-Cookie: x=1', "192.0.2.1")
+
+        resp = c.get(f"/api/connection-monitor/export/{tid}")
+
+        assert resp.status_code == 200
+        assert "Set-Cookie" not in resp.headers
+        assert resp.headers["Content-Disposition"] == (
+            'attachment; filename="connection_monitor_evil_Set-Cookie_x_1.csv"'
+        )
+
+    @pytest.mark.parametrize("query", ["start=nan", "end=inf", "start=-inf&end=0"])
+    def test_export_rejects_non_finite_range(self, client, query):
+        c, storage = client
+        tid = storage.create_target("Test", "192.0.2.1")
+
+        resp = c.get(f"/api/connection-monitor/export/{tid}?{query}&format=pinglog")
+
+        assert resp.status_code == 400
 
     def test_export_rejects_unknown_format(self, client):
         c, storage = client

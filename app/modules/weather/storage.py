@@ -21,7 +21,7 @@ class WeatherStorage(DatabaseAccess):
         run_migrations(self.db_path, MIGRATIONS)
 
     def save_weather_data(self, records, is_demo=False):
-        """Bulk insert weather records, ignoring duplicates by timestamp.
+        """Bulk upsert weather records; a newer value replaces the stored one for its timestamp.
 
         Args:
             records: list of dicts with 'timestamp' and 'temperature' keys
@@ -31,7 +31,7 @@ class WeatherStorage(DatabaseAccess):
             return
         bulk_write(
             self.db_path,
-            "INSERT OR IGNORE INTO weather_data "
+            "INSERT OR REPLACE INTO weather_data "
             "(timestamp, temperature, is_demo) VALUES (?, ?, ?)",
             [(r["timestamp"], r["temperature"], int(is_demo)) for r in records],
         )

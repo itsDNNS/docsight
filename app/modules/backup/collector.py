@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 
 from app.collectors.base import Collector, CollectorResult
-from .backup import positive_int
+from .backup import configured_backup_dir, positive_int
 
 log = logging.getLogger("docsis.collector.backup")
 
@@ -30,7 +30,11 @@ class BackupCollector(Collector):
         every <interval>", not "backups at a fixed time of day".
         """
         from .backup import list_backups
-        backup_path = self._config_mgr.get("backup_path", "/backup")
+        try:
+            backup_path = configured_backup_dir(self._config_mgr)
+        except ValueError as e:
+            log.warning("Backup path rejected: %s", e)
+            return
         backups = list_backups(backup_path)
         if not backups:
             return
@@ -44,9 +48,13 @@ class BackupCollector(Collector):
     def collect(self):
         from .backup import create_backup_to_file, cleanup_old_backups
         data_dir = self._config_mgr.data_dir
-        backup_path = self._config_mgr.get("backup_path", "/backup")
         retention = positive_int(self._config_mgr, "backup_retention", 5)
 
+        try:
+            backup_path = configured_backup_dir(self._config_mgr)
+        except ValueError as e:
+            log.error("Scheduled backup skipped, backup path rejected: %s", e)
+            return CollectorResult(source=self.name, success=False, error=str(e))
         try:
             filename = create_backup_to_file(data_dir, backup_path)
             cleanup_old_backups(backup_path, keep=retention)

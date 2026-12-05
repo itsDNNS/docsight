@@ -24,7 +24,17 @@ impl RawSockets {
     pub fn open_and_drop_privileges() -> Result<Self, String> {
         let v4 = Socket::new(Domain::IPV4, Type::RAW, Some(Protocol::ICMPV4));
         let v6 = Socket::new(Domain::IPV6, Type::RAW, Some(Protocol::ICMPV6));
-        // Setting real, effective and saved uid leaves no way back to root.
+        // Dropping supplementary groups and setting real, effective and saved
+        // gid and uid leaves no way back to root's privileges.
+        if unsafe { libc::geteuid() } == 0 {
+            if unsafe { libc::setgroups(0, std::ptr::null()) } != 0 {
+                return Err(format!("setgroups: {}", io::Error::last_os_error()));
+            }
+            let gid = unsafe { libc::getgid() };
+            if unsafe { libc::setresgid(gid, gid, gid) } != 0 {
+                return Err(format!("setresgid: {}", io::Error::last_os_error()));
+            }
+        }
         let uid = unsafe { libc::getuid() };
         if unsafe { libc::setresuid(uid, uid, uid) } != 0 {
             return Err(format!("setresuid: {}", io::Error::last_os_error()));
@@ -50,9 +60,20 @@ impl RawSockets {
 /// `--check`, then split `<host> [extra...]`. `Err` carries the exit code.
 pub fn start(usage: &str, max_extra: usize) -> Result<(RawSockets, String, Vec<String>), ExitCode> {
     let sockets = RawSockets::open_and_drop_privileges().map_err(fail)?;
-    let mut args = std::env::args().skip(1);
+    let (host, extra) = split_args(std::env::args().skip(1), usage, max_extra)?;
+    Ok((sockets, host, extra))
+}
+
+fn split_args(
+    mut args: impl Iterator<Item = String>,
+    usage: &str,
+    max_extra: usize,
+) -> Result<(String, Vec<String>), ExitCode> {
     let host = args.next().ok_or_else(|| fail(usage))?;
     if host == "--check" {
+        if args.next().is_some() {
+            return Err(fail(usage));
+        }
         println!("ok");
         return Err(ExitCode::SUCCESS);
     }
@@ -60,7 +81,7 @@ pub fn start(usage: &str, max_extra: usize) -> Result<(RawSockets, String, Vec<S
     if extra.len() > max_extra {
         return Err(fail(usage));
     }
-    Ok((sockets, host, extra))
+    Ok((host, extra))
 }
 
 /// Resolve `host` (AF_UNSPEC, resolver order). Keeps IPv6 scope ids.
@@ -85,9 +106,9 @@ pub fn parse_arg(
         .ok_or_else(|| fail(error))
 }
 
-/// Optional timeout argument in milliseconds, 2000 by default.
+/// Optional timeout argument in milliseconds, 2000 by default, at most 60 s.
 pub fn parse_timeout(value: Option<&String>) -> Result<Duration, ExitCode> {
-    parse_arg(value, 2000, u32::MAX.into(), "invalid timeout_ms").map(Duration::from_millis)
+    parse_arg(value, 2000, 60_000, "invalid timeout_ms").map(Duration::from_millis)
 }
 
 pub fn fail(message: impl std::fmt::Display) -> ExitCode {
@@ -393,6 +414,54 @@ mod tests {
                 parse_arg(Some(&bad.into()), 7, 255, "bad").is_err(),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn caps_timeout_at_one_minute() {
+        assert_eq!(parse_timeout(None), Ok(Duration::from_millis(2000)));
+        assert_eq!(
+            parse_timeout(Some(&"60000".into())),
+            Ok(Duration::from_secs(60))
+        );
+        for bad in ["60001", "4294967295", "0"] {
+            assert!(parse_timeout(Some(&bad.into())).is_err(), "{bad}");
+        }
+    }
+
+    fn args(list: &[&str]) -> std::vec::IntoIter<String> {
+        list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn check_takes_no_further_arguments() {
+        assert_eq!(
+            split_args(args(&["--check"]), "usage", 2),
+            Err(ExitCode::SUCCESS)
+        );
+        assert_eq!(
+            split_args(args(&["--check", "192.0.2.1"]), "usage", 2),
+            Err(ExitCode::from(2))
+        );
+    }
+
+    #[test]
+    fn splits_host_and_bounded_extra_arguments() {
+        assert_eq!(
+            split_args(args(&["192.0.2.1", "500"]), "usage", 1),
+            Ok(("192.0.2.1".to_string(), vec!["500".to_string()]))
+        );
+        assert_eq!(split_args(args(&[]), "usage", 1), Err(ExitCode::from(2)));
+        assert_eq!(
+            split_args(args(&["192.0.2.1", "500", "3"]), "usage", 1),
+            Err(ExitCode::from(2))
+        );
+    }
+
+    #[test]
+    fn unprivileged_drop_keeps_working() {
+        if let Err(err) = RawSockets::open_and_drop_privileges() {
+            assert!(err.starts_with("socket:"), "{err}");
         }
     }
 

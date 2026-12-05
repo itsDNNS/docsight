@@ -13,6 +13,8 @@ log = logging.getLogger("docsis.bqm.auth")
 BASE_URL = "https://www.thinkbroadband.com"
 SHARE_PATH = "/broadband/monitoring/quality/share/"
 _SHARE_HOSTS = {"thinkbroadband.com", "www.thinkbroadband.com"}
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_GRAPH_BYTES = 5 * 1024 * 1024
 _HEADERS = {"User-Agent": f"DOCSight/{get_app_version()} (+https://github.com/itsDNNS/docsight)"}
 
 # Match share hash from various URL formats
@@ -101,28 +103,29 @@ def fetch_share_csv(share_id: str, variant: str = "y") -> str:
 
 def validate_share_id(share_id: str) -> bool:
     """Check whether the share ID returns valid CSV data."""
-    try:
-        csv = fetch_share_csv(share_id, variant="y")
-        return bool(csv)
-    except ThinkBroadbandBatchAbort:
-        return False
+    return bool(fetch_share_csv(share_id, variant="y"))
 
 
 def fetch_graph(url, timeout=30):
-    """Download a BQM graph PNG. Returns bytes or None on error."""
-    if not url:
+    """Download a ThinkBroadband share graph PNG. Returns bytes or None on error."""
+    if not is_share_url(url):
         return None
+    data = bytearray()
     try:
-        response = requests.get(url, headers=_HEADERS, timeout=timeout)
+        with requests.get(url, headers=_HEADERS, timeout=timeout, allow_redirects=False, stream=True) as response:
+            if response.status_code // 100 != 2:
+                log.error("Failed to fetch BQM graph: HTTP %s", response.status_code)
+                return None
+            for chunk in response.iter_content(64 * 1024):
+                data += chunk
+                if len(data) > MAX_GRAPH_BYTES:
+                    log.warning("BQM graph exceeds %d bytes, skipping", MAX_GRAPH_BYTES)
+                    return None
     except Exception as e:  # the message can carry the URL and its share ID
         log.error("Failed to fetch BQM graph: %s", type(e).__name__)
         return None
-    if response.status_code // 100 != 2:
-        log.error("Failed to fetch BQM graph: HTTP %s", response.status_code)
-        return None
-    data = response.content
-    if len(data) < 100:
-        log.warning("BQM graph too small (%d bytes), skipping", len(data))
+    if len(data) < 100 or not data.startswith(PNG_MAGIC):
+        log.warning("BQM graph is not a valid PNG (%d bytes), skipping", len(data))
         return None
     log.info("BQM graph fetched (%d bytes)", len(data))
-    return data
+    return bytes(data)

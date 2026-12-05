@@ -13,7 +13,7 @@ from app.runtime import current_runtime
 from werkzeug.utils import secure_filename
 
 from .backup import (
-    _write_backup_archive, backup_filename, browse_directory, cleanup_old_backups,
+    _write_backup_archive, backup_filename, browse_directory, cleanup_old_backups, configured_backup_dir,
     create_backup_to_file, list_backups, positive_int, restore_backup, validate_backup,
 )
 
@@ -29,8 +29,9 @@ def _read_upload():
     f = request.files["file"]
     if not f.filename:
         return None, (jsonify({"error": "No file selected"}), 400)
-    data = f.read()
-    if len(data) > 500 * 1024 * 1024:  # 500 MB limit
+    limit = 500 * 1024 * 1024
+    data = f.read(limit + 1)
+    if len(data) > limit:
         return None, (jsonify({"error": "File too large"}), 400)
     return data, None
 
@@ -82,12 +83,22 @@ def api_backup_download():
         return jsonify({"error": "Backup failed. See the DOCSight log for details."}), 500
 
 
+def _configured_backup_path(config_manager):
+    """Return the validated configured backup path, or (None, error response)."""
+    try:
+        return configured_backup_dir(config_manager), None
+    except ValueError:
+        return None, (jsonify({"error": "Path not allowed or not a directory"}), 400)
+
+
 @bp.route("/api/backup/scheduled", methods=["POST"])
 @require_auth(session_only=True)
 def api_backup_scheduled():
     """Create a backup in the configured backup path."""
     _config_manager = current_runtime().config_manager
-    backup_path = _config_manager.get("backup_path", "/backup")
+    backup_path, error = _configured_backup_path(_config_manager)
+    if error:
+        return error
     retention = positive_int(_config_manager, "backup_retention", 5)
     try:
         filename = create_backup_to_file(_config_manager.data_dir, backup_path)
@@ -103,15 +114,19 @@ def api_backup_scheduled():
 @require_auth(session_only=True)
 def api_backup_list():
     """List backups in the configured backup path."""
-    return jsonify(list_backups(current_runtime().config_manager.get("backup_path", "/backup")))
+    backup_path, error = _configured_backup_path(current_runtime().config_manager)
+    if error:
+        return error
+    return jsonify(list_backups(backup_path))
 
 
 @bp.route("/api/backup/<filename>", methods=["DELETE"])
 @require_auth(session_only=True)
 def api_backup_delete(filename):
     """Delete a backup file."""
-    _config_manager = current_runtime().config_manager
-    backup_path = _config_manager.get("backup_path", "/backup")
+    backup_path, error = _configured_backup_path(current_runtime().config_manager)
+    if error:
+        return error
     safe_name = secure_filename(filename)
     if not safe_name or safe_name != filename:
         return jsonify({"error": "Invalid filename"}), 400
