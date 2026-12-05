@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.server
 import io
+import threading
 
 import pytest
 
@@ -176,3 +178,30 @@ def test_probe_network_failure_is_generic(capsys):
     assert healthcheck.main({}, fail_request) == 1
 
     assert capsys.readouterr().err == "DOCSight healthcheck failed\n"
+
+
+def test_default_opener_ignores_container_http_proxy(monkeypatch):
+    class Health(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Health)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        # Port 9 (discard) is never a working proxy; routing through it would fail the probe.
+        monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+        monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+        assert healthcheck.main({"WEB_PORT": str(server.server_address[1])}) == 0
+    finally:
+        server.shutdown()
+        server.server_close()

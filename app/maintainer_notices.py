@@ -115,10 +115,6 @@ def coerce_dismissed_notice_ids(dismissed_ids: Any) -> list[str]:
     return normalized[-MAX_DISMISSED_NOTICE_IDS:]
 
 
-def _coerce_dismissed_ids(dismissed_ids: Any) -> set[str]:
-    return set(coerce_dismissed_notice_ids(dismissed_ids))
-
-
 def _matches_location(notice: dict[str, Any], location: str | None) -> bool:
     locations = set(notice.get("locations", ("dashboard", "settings")))
     return location is None or location in locations
@@ -139,6 +135,34 @@ def serialize_notice(notice: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _serialize_valid(notices) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """(public fields, notice) for every notice that passes validation."""
+    valid = []
+    for notice in notices:
+        try:
+            valid.append((serialize_notice(notice), notice))
+        except (AttributeError, TypeError, ValueError):
+            # Notices must never block the local dashboard/settings surfaces.
+            # Invalid bundled entries are treated as inactive instead of
+            # turning core pages into 500s.
+            continue
+    return valid
+
+
+_local_notices_cache: tuple[Any, list[tuple[dict[str, Any], dict[str, Any]]]] | None = None
+
+
+def _valid_notices(notices) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """The bundled notices are validated once, until LOCAL_NOTICES is replaced."""
+    global _local_notices_cache
+    if notices is not None:
+        return _serialize_valid(notices)
+    cache = _local_notices_cache
+    if cache is None or cache[0] is not LOCAL_NOTICES:
+        cache = _local_notices_cache = (LOCAL_NOTICES, _serialize_valid(LOCAL_NOTICES))
+    return cache[1]
+
+
 def get_notice_center(
     dismissed_ids: Any = None,
     *,
@@ -148,13 +172,8 @@ def get_notice_center(
 
     Dismissed notices stay listed as read, so they remain reachable.
     """
-    dismissed = _coerce_dismissed_ids(dismissed_ids)
-    center: list[dict[str, Any]] = []
-    for notice in LOCAL_NOTICES if notices is None else notices:
-        try:
-            center.append({**serialize_notice(notice), "read": notice["id"] in dismissed})
-        except (AttributeError, TypeError, ValueError):
-            continue
+    dismissed = set(coerce_dismissed_notice_ids(dismissed_ids))
+    center = [{**data, "read": data["id"] in dismissed} for data, _ in _valid_notices(notices)]
     center.sort(key=lambda item: (item["read"], SEVERITY_ORDER[item["severity"]], item["id"]))
     return center
 
@@ -169,21 +188,10 @@ def get_active_notices(
     if location is not None and location not in ALLOWED_LOCATIONS:
         return []
 
-    dismissed = _coerce_dismissed_ids(dismissed_ids)
-    source = LOCAL_NOTICES if notices is None else notices
-    active: list[dict[str, Any]] = []
-
-    for notice in source:
-        try:
-            data = serialize_notice(notice)
-            if data["id"] in dismissed or not _matches_location(notice, location):
-                continue
-            active.append(data)
-        except (AttributeError, TypeError, ValueError):
-            # Notices must never block the local dashboard/settings surfaces.
-            # Invalid bundled entries are treated as inactive instead of
-            # turning core pages into 500s.
-            continue
-
+    dismissed = set(coerce_dismissed_notice_ids(dismissed_ids))
+    active = [
+        dict(data) for data, notice in _valid_notices(notices)
+        if data["id"] not in dismissed and _matches_location(notice, location)
+    ]
     active.sort(key=lambda item: (SEVERITY_ORDER[item["severity"]], item["id"]))
     return active

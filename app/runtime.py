@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import requests
-from flask import Flask, current_app
+from flask import Flask, current_app, has_app_context
 
 from .config import write_private_file as _write_private_file
 from .drivers import create_driver_registry
@@ -395,10 +395,14 @@ def current_runtime() -> DocsightRuntime:
     return get_runtime(current_app._get_current_object())
 
 
+def derived_storage_for(storage_cls: Callable[[str], _T], db_path: str) -> _T:
+    """The current app's cached ``storage_cls(db_path)``; a new one outside an app context."""
+    if not has_app_context():
+        return storage_cls(db_path)
+    return current_runtime().derived_storage.get((storage_cls, db_path), lambda: storage_cls(db_path))
+
+
 def core_derived_storage(storage_cls: Callable[[str], _T]) -> _T | None:
     """The current app's cached ``storage_cls(core db path)``, or None without core storage."""
     runtime = current_runtime()
-    if not runtime.storage:
-        return None
-    db_path = runtime.storage.db_path
-    return runtime.derived_storage.get((storage_cls, db_path), lambda: storage_cls(db_path))
+    return derived_storage_for(storage_cls, runtime.storage.db_path) if runtime.storage else None

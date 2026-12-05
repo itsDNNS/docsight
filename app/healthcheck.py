@@ -67,11 +67,11 @@ def main(
 ) -> int:
     """Return a process exit code without reflecting sensitive probe inputs."""
 
+    if open_url is None:
+        # A container-wide HTTP(S)_PROXY must not reroute the localhost probe.
+        open_url = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
     try:
-        healthy = _probe(
-            os.environ if environ is None else environ,
-            urllib.request.urlopen if open_url is None else open_url,
-        )
+        healthy = _probe(os.environ if environ is None else environ, open_url)
     except Exception:
         healthy = False
     if not healthy:

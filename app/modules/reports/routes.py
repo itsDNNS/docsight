@@ -141,7 +141,7 @@ def _selected_bnetz(start_ts, end_ts):
         return None
     bnetz_storage = core_derived_storage(BnetzStorage)
     if bnetz_id:
-        return next((m for m in bnetz_storage.get_bnetz_measurements(limit=100) if m["id"] == bnetz_id), None)
+        return bnetz_storage.get_bnetz_measurement(bnetz_id)
     return select_preferred_bnetz(bnetz_storage.get_bnetz_in_range(start_ts, end_ts))
 
 

@@ -62,6 +62,15 @@ def test_contract_cli_validates_manifests_without_loading_application(tmp_path):
     assert "Manifest validation passed" in result.stdout
 
 
+def test_contract_loaded_by_path_keeps_the_callers_import_path(tmp_path):
+    script = (
+        "import runpy, sys; sys.path.insert(0, 'caller'); "
+        f"runpy.run_path({str(ROOT / 'app' / 'manifest_contract.py')!r}); print(sys.path[0])"
+    )
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "caller"
+
+
 def test_contract_function_rejects_unknown_capability():
     manifest = _valid_manifest()
     manifest["configVault"] = {"provider": "example"}

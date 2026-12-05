@@ -1,11 +1,12 @@
 """Tests for fritzbox_cable segment utilization storage."""
 
 import threading
+from datetime import datetime, timedelta
 
 import pytest
 from app.storage.segment_utilization import SegmentUtilizationStorage
 from app.storage import sqlite as sqlite_module
-from app.storage.sqlite import database_write_lock
+from app.storage.sqlite import database_write_lock, open_read
 
 
 @pytest.fixture
@@ -438,6 +439,94 @@ class TestCleanup:
         deleted = storage.cleanup(days=365)
         assert deleted >= 1
         assert len(storage.get_latest(10)) == 1
+
+    def test_cleanup_drops_events_that_ended_before_the_cutoff(self, saturated):
+        assert saturated.materialize_events_before("2020-01-02T00:00:00Z") == 1
+
+        assert saturated.cleanup(days=1) == 3  # still the number of deleted samples
+        with open_read(saturated.db_path) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM segment_utilization_events").fetchone()[0] == 0
+
+
+class TestSaveBatch:
+    def test_save_batch_stores_rows_once(self, storage):
+        rows = [
+            ("2026-03-09T10:00:00Z", 1.0, 2.0, 0.1, 0.2),
+            ("2026-03-09T10:01:00Z", 3.0, 4.0, 0.3, 0.4),
+        ]
+        assert storage.save_batch(rows) == 2
+        assert storage.save_batch(rows) == 0
+        assert storage.save_batch([]) == 0
+        assert [r["timestamp"] for r in storage.get_range("2026-03-09T00:00:00Z", "2026-03-10T00:00:00Z")] == [
+            "2026-03-09T10:00:00Z", "2026-03-09T10:01:00Z",
+        ]
+
+
+def test_naive_and_aware_timestamps_form_one_run():
+    rows = [
+        {"timestamp": "2020-01-01T14:00:00Z", "ds_total": 85.0, "ds_own": 1.0},
+        {"timestamp": "2020-01-01T14:01:00", "ds_total": 90.0, "ds_own": 1.0},
+        {"timestamp": "2020-01-01T15:02:00+01:00", "ds_total": 82.0, "ds_own": 1.0},
+    ]
+    [event] = SegmentUtilizationStorage._detect_runs(rows, "ds_total", "ds_own", "downstream", 80, 3)
+    assert (event["start"], event["duration_minutes"]) == ("2020-01-01T14:00:00Z", 3)
+
+
+def test_downsample_leaves_the_bucket_at_the_cutoff_whole(storage):
+    for minute in range(5):
+        storage.save_at(f"2020-01-01T14:0{minute}:00Z", 10.0 + minute, 1.0, 0.1, 0.1)
+
+    assert storage._downsample_range("2020-01-01T14:03:00Z", 5) == 0
+    assert len(storage.get_range("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z")) == 5
+
+    assert storage._downsample_range("2020-01-01T14:05:00Z", 5) == 4
+    [row] = storage.get_range("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z")
+    assert (row["timestamp"], row["ds_total"]) == ("2020-01-01T14:00:00Z", pytest.approx(12.0))
+
+
+def _events(storage):
+    with open_read(storage.db_path) as conn:
+        return conn.execute(
+            "SELECT direction, start_ts, end_ts FROM segment_utilization_events ORDER BY direction, start_ts"
+        ).fetchall()
+
+
+def test_materialize_keeps_long_and_cross_direction_events_whole(storage):
+    """A repeated run stores each event once, from its first sample."""
+    storage.save_batch([
+        (f"2020-01-01T{13 + m // 60}:{m % 60:02d}:00Z", 85.0 if m <= 70 else 10.0, 85.0, 1.0, 1.0)
+        for m in range(131)  # downstream 13:00-14:10, upstream 13:00-15:10
+    ])
+    assert storage.materialize_events_before("2020-01-01T15:00:00Z") == 1
+    assert storage.materialize_events_before("2020-01-01T16:00:00Z") == 1
+    assert [tuple(row) for row in _events(storage)] == [
+        ("downstream", "2020-01-01T13:00:00Z", "2020-01-01T14:10:00Z"),
+        ("upstream", "2020-01-01T13:00:00Z", "2020-01-01T15:10:00Z"),
+    ]
+
+
+@pytest.mark.parametrize("first, values, first_now, event", [
+    # 13:58-14:03 and 13:00-14:01 both run through the 14:00 cutoff of the first pass.
+    ("13:55", [40.0] * 3 + [90.0] * 6 + [40.0], "14:04:30", ("13:58", "14:03")),
+    ("12:55", [40.0] * 5 + [90.0] * 62 + [40.0] * 4, "14:02:30", ("13:00", "14:01")),
+])
+def test_downsample_stores_an_event_across_the_cutoff_once_and_whole(storage, monkeypatch, first, values, first_now, event):
+    """Samples of an event the cutoff runs through stay raw until the whole event is stored."""
+    from app.storage import segment_utilization
+
+    start = datetime.fromisoformat(f"2020-01-01T{first}:00+00:00")
+    storage.save_batch([
+        ((start + timedelta(minutes=i)).strftime("%Y-%m-%dT%H:%M:%SZ"), value, 1.0, 1.0, 0.1)
+        for i, value in enumerate(values)
+    ])
+    for now in (first_now, "14:20:30"):
+        monkeypatch.setattr(segment_utilization, "datetime", type("Now", (datetime,), {
+            "now": staticmethod(lambda tz=None, now=now: datetime.fromisoformat(f"2020-01-01T{now}+00:00")),
+        }))
+        storage.downsample(fine_after_days=0, coarse_after_days=9999)
+    assert [tuple(row) for row in _events(storage)] == [
+        ("downstream", f"2020-01-01T{event[0]}:00Z", f"2020-01-01T{event[1]}:00Z"),
+    ]
 
 
 @pytest.mark.parametrize("write, expected", [

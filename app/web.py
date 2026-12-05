@@ -1,5 +1,6 @@
 """Flask web UI for DOCSight – DOCSIS channel monitoring."""
 
+import functools
 import hashlib
 import json
 import logging
@@ -282,6 +283,20 @@ def inject_browser_url_bootstrap():
     }
 
 
+@functools.lru_cache(maxsize=64)
+def _cached_low_contrast_modes(canonical_theme_data: str) -> tuple[str, ...]:
+    return tuple(low_contrast_modes(json.loads(canonical_theme_data)))
+
+
+def _theme_low_contrast_modes(theme_data) -> list[str]:
+    """The WCAG check runs once per distinct theme data instead of on every render."""
+    try:
+        canonical = json.dumps(theme_data, sort_keys=True)
+    except (TypeError, ValueError):
+        return low_contrast_modes(theme_data)
+    return list(_cached_low_contrast_modes(canonical))
+
+
 def inject_auth():
     """Make auth_enabled and module info available in all templates."""
     _config_manager = current_runtime().config_manager
@@ -303,6 +318,7 @@ def inject_auth():
     all_theme_modules.sort(key=lambda mod: (mod.id != active_theme_id, mod.name.casefold()))
 
     desktop_mode = is_desktop_preview_mode()
+    dismissed_notice_ids = _get_dismissed_notice_ids()
     return {
         "auth_enabled": auth_enabled,
         # Deliberately open: everyone who reaches DOCSight can change everything.
@@ -316,7 +332,7 @@ def inject_auth():
         "all_theme_modules": all_theme_modules,
         "theme_contrast_warnings": {
             mod.id: modes for mod in all_theme_modules
-            if (modes := low_contrast_modes(mod.theme_data))
+            if (modes := _theme_low_contrast_modes(mod.theme_data))
         },
         "active_theme_data": active_theme_data,
         "active_theme_id": active_theme_id,
@@ -324,8 +340,8 @@ def inject_auth():
         "desktop_mode": desktop_mode,
         "desktop_preview_doc_url": DESKTOP_PREVIEW_DOC_URL,
         "desktop_preview_notice_id": DESKTOP_PREVIEW_NOTICE_ID,
-        "desktop_preview_notice_dismissed": desktop_mode and DESKTOP_PREVIEW_NOTICE_ID in _get_dismissed_notice_ids(),
-        "notice_center": get_notice_center(_get_dismissed_notice_ids()),
+        "desktop_preview_notice_dismissed": desktop_mode and DESKTOP_PREVIEW_NOTICE_ID in dismissed_notice_ids,
+        "notice_center": get_notice_center(dismissed_notice_ids),
         "demo_mode_forced": _config_manager.is_demo_mode_forced(),
     }
 
@@ -449,7 +465,11 @@ def _onboarding_checklist(config_manager, demo_mode):
 def _web_link(value):
     """A configured address the browser may link to: http(s) only, else nothing."""
     text = (value or "").strip().rstrip("/")
-    return text if urlsplit(text).scheme in ("http", "https") and urlsplit(text).netloc else ""
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return ""
+    return text if parts.scheme in ("http", "https") and parts.netloc else ""
 
 
 def _shell_nav_context(config_manager):
@@ -537,6 +557,14 @@ def index():
         except sqlite3.Error as exc:
             log.warning("Recent speedtests unavailable (%s)", type(exc).__name__)
 
+    is_fragment = request.args.get("fragment") == "dashboard"
+    if is_fragment:
+        # The fragment has no glossary view; Home only reads the speedtest term's levels.
+        speedtest_term = get_glossary_term("speedtest", lang)
+        glossary = {"glossary_term_by_id": {"speedtest": speedtest_term} if speedtest_term else {}}
+    else:
+        glossary = _build_glossary_context(lang, request.args.get("term"))
+
     context = dict(
         analysis=analysis,
         last_update=state["last_update"],
@@ -572,14 +600,14 @@ def index():
             dismissed_ids=_get_dismissed_notice_ids(),
             location="dashboard",
         ),
-        **_build_glossary_context(lang, request.args.get("term")),
+        **glossary,
         **nav,
     )
     # The dashboard refresh only needs the Home view and the current channel values. Their hash is
     # the ETag, so a refresh while the snapshot is unchanged costs a 304 and leaves the page alone.
     fragment_html = render_template("index.html", fragment=True, **context)
     etag = hashlib.sha256(fragment_html.encode()).hexdigest()[:32]
-    if request.args.get("fragment") == "dashboard":
+    if is_fragment:
         response = make_response(fragment_html)
         response.set_etag(etag)
         response.headers["Cache-Control"] = "private, no-cache"
@@ -767,7 +795,6 @@ CORE_TEMPLATE_FILTERS = {
     "fmt_speed_unit": format_speed_unit,
     "fmt_uptime": format_uptime,
     "localtime": _jinja_localtime,
-    "localiso": _jinja_localtime,
 }
 
 

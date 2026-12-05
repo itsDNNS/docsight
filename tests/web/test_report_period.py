@@ -250,7 +250,7 @@ def test_explicit_bnetz_id_keeps_id_lookup_compatibility(app):
     storage = Mock(db_path="/tmp/report-period.db")
     storage.get_range_data.return_value = []
     bnetz_storage = Mock()
-    bnetz_storage.get_bnetz_measurements.return_value = [{"id": 7}, {"id": 9}]
+    bnetz_storage.get_bnetz_measurement.return_value = {"id": 9}
     with app.test_request_context(
         "/api/complaint?bnetz_id=9"
         "&from=2026-05-01T00:00:00Z&to=2026-05-02T00:00:00Z"
@@ -261,6 +261,7 @@ def test_explicit_bnetz_id_keeps_id_lookup_compatibility(app):
         response = getattr(routes.api_complaint, "__wrapped__")()
 
     assert response.status_code == 200
-    bnetz_storage.get_bnetz_measurements.assert_called_once_with(limit=100)
+    bnetz_storage.get_bnetz_measurement.assert_called_once_with(9)
+    bnetz_storage.get_bnetz_measurements.assert_not_called()
     bnetz_storage.get_bnetz_in_range.assert_not_called()
     assert generate.call_args.kwargs["bnetz_data"] == {"id": 9}

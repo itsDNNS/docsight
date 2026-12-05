@@ -3,11 +3,16 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 # Direct execution otherwise places ``app/`` first on sys.path, where
 # ``app/types.py`` would shadow the standard-library ``types`` module.
-if __package__ in (None, ""):
+if (
+    __package__ in (None, "")
+    and sys.path
+    and os.path.realpath(sys.path[0]) == os.path.dirname(os.path.realpath(__file__))
+):
     sys.path.pop(0)
 
 import argparse

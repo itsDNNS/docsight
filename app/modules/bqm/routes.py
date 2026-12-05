@@ -4,10 +4,10 @@ from app.tz import valid_date, get_tz_name
 import logging
 from datetime import datetime
 
-from flask import Blueprint, has_app_context, request, jsonify, make_response
+from flask import Blueprint, request, jsonify, make_response
 
 from app.web_auth import confirmed_delete_all, require_auth, _get_client_ip
-from app.runtime import core_derived_storage, current_runtime
+from app.runtime import core_derived_storage, current_runtime, derived_storage_for
 from app.tz import local_today, utc_now
 
 from .auth import (
@@ -57,12 +57,7 @@ def run_bqm_initial_fetch(config_manager=None, storage=None):
         return {"success": False, "error": "Use a ThinkBroadband CSV Yesterday share URL for fetch now"}
 
     today = local_today(get_tz_name(config_manager))
-    db_path = core_storage.db_path
-    bqm_storage = (
-        current_runtime().derived_storage.get((BqmStorage, db_path), lambda: BqmStorage(db_path))
-        if has_app_context() else BqmStorage(db_path)
-    )
-    return collect_bqm(bqm_storage, bqm_url, today, today)
+    return collect_bqm(derived_storage_for(BqmStorage, core_storage.db_path), bqm_url, today, today)
 
 
 @bp.route("/api/bqm/fetch-now", methods=["POST"])

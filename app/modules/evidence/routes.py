@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.runtime import core_derived_storage, current_runtime
+from app.runtime import core_derived_storage, current_runtime, derived_storage_for
 import logging
 import os
 import sqlite3
@@ -80,8 +80,7 @@ def _get_bqm_rows(db_path: str, start_ts: str, end_ts: str) -> list[dict[str, An
         start_date, end_date = _local_date_bounds_for_window(start_ts, end_ts, tz_name)
         start_epoch = parse_utc_iso(start_ts).timestamp()
         end_epoch = parse_utc_iso(end_ts).timestamp()
-        bqm = BqmStorage(db_path, tz_name)
-        rows = bqm.get_data_for_range(start_date, end_date)
+        rows = derived_storage_for(BqmStorage, db_path).get_data_for_range(start_date, end_date)
     except (ImportError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         log.warning("Evidence BQM rows unavailable")
         return None

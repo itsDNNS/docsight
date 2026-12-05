@@ -137,3 +137,18 @@ def test_notice_center_keeps_read_notices_after_the_unread_ones():
         ("unread-info", False),
         ("read-critical", True),
     ]
+
+
+def test_bundled_notices_are_validated_once_until_they_are_replaced(monkeypatch):
+    monkeypatch.setattr(maintainer_notices, "LOCAL_NOTICES", (_notice(id="bundled"),))
+    with patch.object(maintainer_notices, "validate_notice_schema", wraps=validate_notice_schema) as validate:
+        get_active_notices()
+        get_notice_center()
+    assert validate.call_count == 1
+
+    get_active_notices()[0]["title"] = "changed by a caller"
+    get_notice_center()[0]["title"] = "changed by a caller"
+    assert get_active_notices()[0]["title"] == "Local notice"
+
+    monkeypatch.setattr(maintainer_notices, "LOCAL_NOTICES", (_notice(id="replaced"),))
+    assert [notice["id"] for notice in get_active_notices()] == ["replaced"]
