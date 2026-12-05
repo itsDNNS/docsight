@@ -2,9 +2,11 @@
 
 from app.runtime import current_runtime, get_runtime
 from datetime import timedelta
+import re
 
 import pytest
 from flask.testing import FlaskClient
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.app_factory import create_app
 from app.config import ConfigManager
@@ -84,6 +86,48 @@ class TestCrossSiteRequests:
 
         assert (response.status_code == 403) is refused
         assert manager.get("history_days") == (0 if refused else 7)
+
+    @pytest.mark.parametrize(("environ", "origin", "refused"), [
+        ({}, "http://localhost:8080", True),  # another service on the same LAN address
+        ({}, "http://other.localhost", True),  # a sibling subdomain
+        ({}, "https://localhost", True),
+        ({}, "null", True),
+        ({}, "http://[invalid", True),  # unparseable
+        ({}, "http://localhost", False),
+        ({"REVERSE_PROXY": "1"}, "http://localhost", True),  # the proxy reports HTTPS
+        ({"REVERSE_PROXY": "1"}, "https://localhost", False),
+    ])
+    def test_signed_in_browsers_without_fetch_metadata_are_checked_by_origin(
+        self, make_app, auth_config, environ, origin, refused
+    ):
+        app = make_app(config_manager=auth_config, environ=environ)
+        client = app.test_client()
+        client.environ_base["HTTP_X_FORWARDED_PROTO"] = "https"
+        login_page = client.get("/login")
+        csrf = re.search(rb'name="csrf_token" value="([^"]+)"', login_page.data).group(1).decode()
+        assert client.post("/login", data={"password": "secret123", "csrf_token": csrf}).status_code == 302
+
+        response = client.post("/api/config", headers={"Origin": origin}, json={"history_days": 7})
+
+        assert (response.status_code == 403) is refused
+        assert auth_config.get("history_days") == (0 if refused else 7)
+
+
+class TestReverseProxy:
+    @pytest.mark.parametrize("value", ["false", "0", "off", "no", "invalid", "-1", "²"])
+    def test_disabled_or_invalid_values_trust_no_proxy(self, make_app, value):
+        app = make_app(environ={"REVERSE_PROXY": value})
+
+        assert not isinstance(app.wsgi_app, ProxyFix)
+        assert not app.config["SESSION_COOKIE_SECURE"]
+
+    @pytest.mark.parametrize(("value", "hops"), [("true", 1), ("Yes", 1), ("on", 1), ("2", 2)])
+    def test_enabled_values_trust_the_given_hops(self, make_app, value, hops):
+        app = make_app(environ={"REVERSE_PROXY": value})
+
+        assert isinstance(app.wsgi_app, ProxyFix)
+        assert (app.wsgi_app.x_for, app.wsgi_app.x_proto) == (hops, hops)
+        assert app.config["SESSION_COOKIE_SECURE"] is True
 
 
 class TestSessionKeyPersistence:

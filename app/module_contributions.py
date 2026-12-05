@@ -31,11 +31,19 @@ log = logging.getLogger("docsis.modules")
 
 _PROTECTED_ROUTES = {
     "/", "/login", "/logout", "/setup", "/settings", "/health", "/sw.js",
+    "/password-setup", "/desktop-runtime", "/glossary", "/static/manifest.json",
+    "/metrics", "/api/modules", "/api/themes",
 }
 _PROTECTED_API_PREFIXES = (
     "/api/config", "/api/data", "/api/tokens", "/api/demo",
     "/api/poll", "/api/status", "/api/history", "/api/events", "/api/trends",
     "/api/export", "/api/correlation", "/api/modules/", "/api/themes/",
+    "/api/doctor", "/api/notices", "/api/notifications", "/api/smart-capture",
+    "/api/setup", "/api/snapshots", "/api/collectors", "/api/connection",
+    "/api/channels", "/api/device", "/api/thresholds", "/api/gaming-score",
+    "/api/channel-history", "/api/channel-status", "/api/channel-compare",
+    "/api/fritzbox", "/api/test-modem", "/api/test-fritz", "/api/test-mqtt",
+    "/api/test-speedtest",
 )
 REQUIRED_THRESHOLD_SECTIONS = {"downstream_power", "upstream_power", "snr"}
 _PAIR = "a [min, max] pair of finite numbers, min <= max"
@@ -148,6 +156,7 @@ def resolve_module_routes(
             sys.modules[mod_name] = mod
             spec.loader.exec_module(mod)
         except Exception as exc:
+            sys.modules.pop(mod_name, None)
             raise ManifestError("Routes contribution import failed") from exc
     blueprint = getattr(mod, "bp", None) or getattr(mod, "blueprint", None)
     if blueprint is None:
@@ -198,7 +207,7 @@ def _load_module_class(module_id: str, module_path: str, spec: str, kind: str):
         log.warning("Module '%s': %s contribution file not found", module_id, kind)
         return None
     dir_name = os.path.basename(module_path)
-    mod_name = f"app.modules.{dir_name}.{kind}"
+    mod_name = f"community_modules.{dir_name}.{kind}"
     package_name = None
     if kind == "driver":
         # A fresh, real package preserves sibling imports without reusing classes
@@ -218,6 +227,7 @@ def _load_module_class(module_id: str, module_path: str, spec: str, kind: str):
         sys.modules[mod_name] = mod
         im_spec.loader.exec_module(mod)
     except Exception:
+        sys.modules.pop(mod_name, None)
         if package_name:
             for name in list(sys.modules):
                 if name == package_name or name.startswith(package_name + "."):
@@ -276,7 +286,8 @@ def plan_module_static(
     module_id: str, module_path: str, static_subdir: str
 ) -> RegistrationPlan:
     """Resolve a safe module-static mount without target mutation."""
-    static_dir = safe_manifest_subpath(module_path, static_subdir.rstrip("/"))
+    # The module root itself is never served: it holds the module's source code.
+    static_dir = safe_manifest_subpath(module_path, static_subdir.rstrip("/"), allow_equal=False)
     if not os.path.isdir(static_dir):
         return RegistrationPlan()
     static_root = os.path.realpath(static_dir)
@@ -397,7 +408,7 @@ def _read_json_contribution(
             data = json.load(handle)
         validator(data)
         return data
-    except (json.JSONDecodeError, OSError, ManifestError) as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError, ManifestError) as exc:
         raise ManifestError(f"{kind} contribution is invalid") from exc
 
 
@@ -420,7 +431,7 @@ def resolve_module_contribution(
         collector_class, publisher_class = mod.collector_class, mod.publisher_class
     static_subdir = contributes.get("static", "static/").rstrip("/")
     static_dir = _redacted_resolution(
-        "static", lambda: safe_manifest_subpath(mod.path, static_subdir)
+        "static", lambda: safe_manifest_subpath(mod.path, static_subdir, allow_equal=False)
     )
     if "i18n" in contributes:
         i18n_dir = _redacted_resolution(

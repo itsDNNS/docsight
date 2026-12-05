@@ -61,12 +61,12 @@ class TestThemeURLValidation:
 
     def test_download_rejects_untrusted_url(self, tmp_path):
         """download_theme should refuse untrusted download URLs."""
-        with patch("app.module_download.urllib.request.urlopen") as urlopen:
+        with patch("app.module_download._open_trusted_url") as urlopen:
             result = download_theme("http://evil.com/theme", str(tmp_path / "evil_theme"))
         assert result is False
         urlopen.assert_not_called()
 
-    @patch("app.module_download.urllib.request.urlopen")
+    @patch("app.module_download._open_trusted_url")
     def test_download_skips_untrusted_file_urls(self, mock_urlopen, tmp_path):
         """File entries with untrusted download_url should be skipped."""
         # Mock the directory listing response
@@ -217,7 +217,7 @@ class TestSafeChildPath:
         with pytest.raises(ValueError, match="Invalid ID"):
             safe_child_path(str(tmp_path), "a/b")
 
-    @pytest.mark.parametrize("child_name", [None, 12, "", "/absolute", r"a\b", r"C:\child"])
+    @pytest.mark.parametrize("child_name", [None, 12, "", "/absolute", r"a\b", r"C:\child", "child\n"])
     def test_rejects_invalid_ids(self, tmp_path, child_name):
         from app.path_safety import safe_child_path
 
@@ -280,6 +280,55 @@ class TestSafeChildPath:
         else:
             with pytest.raises(ValueError):
                 path_safety.safe_child_path(base, "child")
+
+
+class TestEnsureContained:
+    """All path helpers share one case-normalized, cross-drive-safe containment check."""
+
+    @pytest.fixture
+    def nt_paths(self, monkeypatch):
+        from app import path_safety
+
+        path_ops = SimpleNamespace(
+            join=ntpath.join,
+            realpath=ntpath.normpath,
+            normcase=ntpath.normcase,
+            commonpath=ntpath.commonpath,
+        )
+        monkeypatch.setattr(path_safety, "os", SimpleNamespace(path=path_ops, sep=ntpath.sep))
+        return path_safety
+
+    @pytest.mark.parametrize("allow_equal", [False, True])
+    def test_other_drive_raises_the_given_message(self, nt_paths, allow_equal):
+        with pytest.raises(ValueError, match="^escapes$"):
+            nt_paths._ensure_contained(
+                "C:\\Modules", "D:\\Modules\\x", allow_equal=allow_equal, error_message="escapes",
+            )
+
+    def test_equal_path_depends_on_allow_equal(self, nt_paths):
+        assert nt_paths._ensure_contained("C:\\Modules", "c:\\MODULES", allow_equal=True, error_message="x") == "c:\\MODULES"
+        with pytest.raises(ValueError, match="^x$"):
+            nt_paths._ensure_contained("C:\\Modules", "c:\\MODULES", error_message="x")
+
+    def test_case_insensitive_descendant_keeps_original_case(self, nt_paths):
+        assert nt_paths.safe_manifest_ref("C:\\Modules", "Theme.json") == "C:\\Modules\\Theme.json"
+        assert nt_paths.safe_child_file("C:\\Modules", "manifest.json") == "C:\\Modules\\manifest.json"
+
+    def test_manifest_ref_rejects_symlink_to_module_dir(self, tmp_path):
+        from app.path_safety import safe_manifest_ref
+
+        symlink_or_skip(tmp_path / "self.json", tmp_path, target_is_directory=True)
+        with pytest.raises(ValueError, match="escapes module directory"):
+            safe_manifest_ref(str(tmp_path), "self.json")
+
+    def test_manifest_ref_rejects_symlink_outside(self, tmp_path):
+        from app.path_safety import safe_manifest_ref
+
+        module_dir = tmp_path / "mod"
+        module_dir.mkdir()
+        symlink_or_skip(module_dir / "evil.json", tmp_path / "outside.json")
+        with pytest.raises(ValueError, match="escapes module directory"):
+            safe_manifest_ref(str(module_dir), "evil.json")
 
 
 class TestSafeChildFile:
@@ -383,17 +432,12 @@ class TestSafeManifestRef:
         with pytest.raises(ValueError, match="Unsafe manifest reference"):
             safe_manifest_ref(str(tmp_path), "subdir/theme.json")
 
-    def test_empty_string_blocked(self, tmp_path):
+    @pytest.mark.parametrize("filename", ["", "..", "theme.json\n"])
+    def test_invalid_filename_blocked(self, tmp_path, filename):
         from app.path_safety import safe_manifest_ref
 
         with pytest.raises(ValueError, match="Unsafe manifest reference"):
-            safe_manifest_ref(str(tmp_path), "")
-
-    def test_dot_dot_filename_blocked(self, tmp_path):
-        from app.path_safety import safe_manifest_ref
-
-        with pytest.raises(ValueError, match="Unsafe manifest reference"):
-            safe_manifest_ref(str(tmp_path), "..")
+            safe_manifest_ref(str(tmp_path), filename)
 
 
 # ── Test fixtures ──

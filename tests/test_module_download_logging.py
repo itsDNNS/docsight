@@ -2,6 +2,8 @@
 
 import logging
 
+import pytest
+
 from app import module_download
 
 
@@ -14,8 +16,9 @@ def test_safe_url_label_removes_path_query_and_credentials():
     assert "token" not in label
 
 
-def test_safe_url_label_treats_malformed_ports_as_invalid():
-    assert module_download.safe_url_label("https://evil.example:999999/path?token=abc") == "<invalid-url>"
+@pytest.mark.parametrize("url", ["https://evil.example:999999/path?token=abc", 123])
+def test_safe_url_label_treats_malformed_urls_as_invalid(url):
+    assert module_download.safe_url_label(url) == "<invalid-url>"
 
 
 def test_registry_fetch_handles_malformed_port_without_raising(caplog):
@@ -56,11 +59,11 @@ def test_download_logs_redacted_untrusted_nested_urls(caplog, monkeypatch, tmp_p
         def __exit__(self, exc_type, exc, tb):
             return False
 
-        def read(self):
+        def read(self, size=-1):
             import json
             return json.dumps(entries).encode("utf-8")
 
-    monkeypatch.setattr(module_download.urllib.request, "urlopen", lambda *args, **kwargs: FakeResponse())
+    monkeypatch.setattr(module_download, "_open_trusted_url", lambda *args, **kwargs: FakeResponse())
 
     with caplog.at_level(logging.WARNING, logger="docsis.module_download"):
         assert module_download.download_github_directory("https://api.github.com/repos/example/repo/contents", str(tmp_path)) is True

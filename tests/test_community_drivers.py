@@ -342,9 +342,13 @@ def test_install_enable_restart_registers_driver(tmp_path, monkeypatch):
         shutil.copytree(source, target, dirs_exist_ok=True)
         return True
 
-    with patch("app.blueprints.modules_bp.download_github_directory", side_effect=download):
+    download_url = "https://api.github.com/repos/example/driver/contents/module"
+    registry = [{"id": DRIVER_ID, "name": "Example Driver", "version": "1.0.0",
+                 "download_url": download_url, "min_app_version": "2026.1"}]
+    with patch("app.blueprints.modules_bp.fetch_module_registry", return_value=registry), \
+            patch("app.blueprints.modules_bp.download_github_directory", side_effect=download):
         response = application.test_client().post("/api/modules/install", json={
-            "id": DRIVER_ID, "download_url": "https://api.github.com/repos/example/driver/contents/module"})
+            "id": DRIVER_ID, "download_url": download_url})
     assert response.status_code == 200 and response.json["success"]
     assert (tmp_path / "modules" / DRIVER_ID / "driver.py").is_file()
     assert DRIVER_ID in runtime.config_manager.get("disabled_modules")

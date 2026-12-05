@@ -36,9 +36,11 @@ def test_factory_preserves_core_endpoints_filters_and_manifest(tmp_path):
     for endpoint, expected in CORE_ENDPOINTS.items():
         assert rules[endpoint] == expected
     assert {
-        "safe_html", "fmt_k", "fmt_speed_value", "fmt_speed_unit", "fmt_uptime",
+        "fmt_k", "fmt_speed_value", "fmt_speed_unit", "fmt_uptime",
         "localtime", "localiso",
     }.issubset(app.jinja_env.filters)
+    assert "safe_html" not in app.jinja_env.filters
+    assert app.config["MAX_CONTENT_LENGTH"] == 512 * 1024 * 1024
     response = app.test_client().get("/static/manifest.json")
     assert response.status_code == 200
     assert response.mimetype == "application/manifest+json"
