@@ -45,7 +45,10 @@ class WaitressServerAdapter:
     def run(self) -> object:
         """Delegate serving to Waitress."""
         with self._close_lock:
-            self._loop_running = not self._closed
+            if self._closed:
+                self._loop_stopped.set()
+                return None
+            self._loop_running = True
         try:
             return self._server.run()
         except OSError as error:
@@ -53,7 +56,9 @@ class WaitressServerAdapter:
             # starts during close(), does not answer, or has no trigger (several
             # listen addresses). select() can then see a closed descriptor
             # (ENOTSOCK on Windows); after close() that is shutdown, not a crash.
-            if not self._closed or error.errno not in (errno.EBADF, errno.ENOTSOCK):
+            with self._close_lock:
+                closed = self._closed
+            if not closed or error.errno not in (errno.EBADF, errno.ENOTSOCK):
                 raise
             return None
         finally:
@@ -68,6 +73,10 @@ class WaitressServerAdapter:
                 return
             self._closed = True
 
+        # The loop thread may run release_sockets() as a trigger thunk while this
+        # thread runs it after a wait timeout; the lock lets exactly one release.
+        release_lock = threading.RLock()
+        released = False
         first_error: Exception | None = None
 
         def attempt(operation: Callable[[], object]) -> None:
@@ -75,8 +84,9 @@ class WaitressServerAdapter:
             try:
                 operation()
             except Exception as error:
-                if first_error is None:
-                    first_error = error
+                with release_lock:
+                    if first_error is None:
+                        first_error = error
 
         # Workers first: a worker that finishes a request wakes the event loop
         # through the server's trigger, which must still be open at that point.
@@ -89,12 +99,17 @@ class WaitressServerAdapter:
         )
 
         def release_sockets() -> None:
-            attempt(self._server.close)
-            # A MultiSocketServer (several listen addresses) has no active_channels;
-            # its close() already closes every channel.
-            channels = tuple(getattr(self._server, "active_channels", {}).values())
-            for channel in channels:
-                attempt(channel.close)
+            nonlocal released
+            with release_lock:
+                if released:
+                    return
+                released = True
+                attempt(self._server.close)
+                # A MultiSocketServer (several listen addresses) has no active_channels;
+                # its close() already closes every channel.
+                channels = tuple(getattr(self._server, "active_channels", {}).values())
+                for channel in channels:
+                    attempt(channel.close)
 
         # Closing the loop's sockets from this thread races with its select()
         # (EBADF), and a loop blocked in select() would only notice after its
@@ -103,12 +118,16 @@ class WaitressServerAdapter:
         # trigger, before the wake-up byte is written. The direct call is a
         # no-op afterwards and covers a loop that is not running or not answering.
         trigger = getattr(self._server, "trigger", None)
-        if self._loop_running and trigger is not None:
+        with self._close_lock:
+            loop_running = self._loop_running
+        if loop_running and trigger is not None:
             with trigger.lock:
                 trigger.thunks.append(release_sockets)
                 attempt(trigger.pull_trigger)
             self._loop_stopped.wait(TASK_DISPATCHER_SHUTDOWN_TIMEOUT_SECONDS)
         release_sockets()
 
-        if first_error is not None:
-            raise first_error
+        with release_lock:
+            error = first_error
+        if error is not None:
+            raise error

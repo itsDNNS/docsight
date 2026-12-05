@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 
-from app.runtime import RuntimeState
+from app.runtime import DerivedStorageCache, RuntimeState
 
 
 def test_runtime_state_preserves_update_and_reset_semantics():
@@ -40,3 +40,15 @@ def test_runtime_state_is_thread_safe():
         list(executor.map(update, range(4)))
 
     assert state.snapshot()["device_info"]["value"] in range(4)
+
+
+def test_drop_storages_keeps_short_tuple_and_other_keys():
+    cache = DerivedStorageCache()
+    kept = [(dict, "/b.db"), ("solo",), (), "plain"]
+    for key in [(dict, "/a.db"), *kept]:
+        cache.set_value(key, object())
+
+    cache.drop_storages({"/a.db"})
+
+    assert cache.value((dict, "/a.db"), None) is None
+    assert all(cache.value(key, None) is not None for key in kept)

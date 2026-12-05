@@ -14,6 +14,7 @@ import pytest
 import requests
 
 from app import main
+from app.server_lifecycle import ServerLifecycleController
 
 
 def test_web_thread_exit_returns_normally_in_desktop_mode(monkeypatch):
@@ -41,6 +42,37 @@ def test_web_thread_exit_raises_after_stopping_polling_in_server_mode(monkeypatc
         )
 
     assert calls == ["stop_polling"]
+
+
+def test_requested_web_server_stop_returns_in_server_mode(monkeypatch):
+    calls = []
+    lifecycle = ServerLifecycleController()
+    lifecycle.close()
+    monkeypatch.delenv("DOCSIGHT_DESKTOP_MODE", raising=False)
+
+    main._wait_for_web_thread(
+        SimpleNamespace(is_alive=lambda: False),
+        lambda: calls.append("stop_polling"),
+        lifecycle,
+    )
+
+    assert calls == ["stop_polling"]
+
+
+def test_shutdown_signal_closes_the_web_server_before_polling(monkeypatch):
+    calls = []
+    monkeypatch.delenv("DOCSIGHT_DESKTOP_MODE", raising=False)
+    monkeypatch.setattr(main, "_shutdown_requested", True)
+    lifecycle = ServerLifecycleController()
+    lifecycle.attach(SimpleNamespace(run=lambda: None, close=lambda: calls.append("server.close")))
+
+    main._wait_for_web_thread(
+        SimpleNamespace(is_alive=lambda: True),
+        lambda: calls.append("stop_polling"),
+        lifecycle,
+    )
+
+    assert calls == ["server.close", "stop_polling"]
 
 
 def _interrupted():

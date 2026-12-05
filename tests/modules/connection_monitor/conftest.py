@@ -45,8 +45,8 @@ def auth_client(cm_app):
     mock_cfg.data_dir = os.path.dirname(storage.db_path)
     get_runtime(flask_app).config_manager = mock_cfg
     with flask_app.app_context():
-        from app.web_auth import _init_auth_state
-        _init_auth_state()
+        from app.web_auth import _sync_auth_state
+        _sync_auth_state()
         yield flask_app.test_client(), storage
 
 

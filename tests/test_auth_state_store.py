@@ -21,3 +21,15 @@ def test_auth_state_store_persists_private_key_and_fingerprint(tmp_path):
     rotated = store.rotate_session_key()
     assert rotated != first
     assert store.load_or_create_session_key() == rotated
+
+
+def test_auth_state_store_replaces_an_empty_or_short_session_key(tmp_path):
+    store = AuthStateStore(str(tmp_path))
+    for stored in (b"", b"x" * 31):
+        with open(store.key_path, "wb") as handle:
+            handle.write(stored)
+
+        key = store.load_or_create_session_key()
+
+        assert len(key) == 32
+        assert store.load_or_create_session_key() == key

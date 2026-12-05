@@ -5,6 +5,7 @@ import os
 import socket
 import struct
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 
@@ -15,11 +16,11 @@ ICMP_UNAVAILABLE_REASON = "ICMP probing is unavailable"
 ICMP_HELPER_PATH = os.environ.get(
     "DOCSIGHT_ICMP_HELPER", "/usr/local/bin/docsight-icmp-helper"
 )
-# family -> (protocol, echo request type, echo reply type, ICMP header offset).
-# IPv4 raw sockets deliver the 20-byte IP header, IPv6 raw sockets do not.
+# family -> (protocol, echo request type, echo reply type).
+# IPv4 raw sockets deliver the IP header (its length is in the IHL field), IPv6 raw sockets do not.
 _RAW_ICMP = {
-    socket.AF_INET: (socket.IPPROTO_ICMP, 8, 0, 20),
-    socket.AF_INET6: (socket.IPPROTO_ICMPV6, 128, 129, 0),
+    socket.AF_INET: (socket.IPPROTO_ICMP, 8, 0),
+    socket.AF_INET6: (socket.IPPROTO_ICMPV6, 128, 129),
 }
 
 
@@ -86,6 +87,7 @@ class ProbeEngine:
         else:
             raise ValueError(f"Unknown probe method: {method}")
         self._seq = 0
+        self._seq_lock = threading.Lock()
 
     def _detect_method(self) -> str:
         """Try the ICMP helper and raw socket before falling back to TCP."""
@@ -172,25 +174,32 @@ class ProbeEngine:
 
     def _icmp_raw(self, family: int, sockaddr: tuple) -> ProbeResult:
         """Raw-socket ICMP/ICMPv6 echo. Requires CAP_NET_RAW or root."""
-        proto, request, reply, offset = _RAW_ICMP[family]
+        proto, request, reply = _RAW_ICMP[family]
+        with self._seq_lock:
+            self._seq = seq = (self._seq + 1) & 0xFFFF
         try:
             sock = socket.socket(family, socket.SOCK_RAW, proto)
             with sock:
                 sock.settimeout(PROBE_TIMEOUT_S)
-                self._seq = (self._seq + 1) & 0xFFFF
                 ident = os.getpid() & 0xFFFF
-                packet = self._build_icmp_packet(seq=self._seq, ident=ident, type_=request)
+                packet = self._build_icmp_packet(seq=seq, ident=ident, type_=request)
                 start = time.monotonic()
                 sock.sendto(packet, (sockaddr[0], 0) if family == socket.AF_INET else sockaddr)
                 while (remaining := PROBE_TIMEOUT_S - (time.monotonic() - start)) > 0:
                     sock.settimeout(remaining)
                     data, _ = sock.recvfrom(1024)
-                    if len(data) < offset + 8:
-                        continue
+                    if family == socket.AF_INET:
+                        offset = (data[0] & 0x0F) * 4 if data else 0
+                        if offset < 20 or len(data) < offset + 8:
+                            continue
+                    else:
+                        offset = 0
+                        if len(data) < 8:
+                            continue
                     icmp_type, _, _, pkt_id, pkt_seq = struct.unpack(
                         "!BBHHH", data[offset:offset + 8]
                     )
-                    if icmp_type == reply and pkt_id == ident and pkt_seq == self._seq:
+                    if icmp_type == reply and pkt_id == ident and pkt_seq == seq:
                         elapsed = (time.monotonic() - start) * 1000
                         return ProbeResult(
                             latency_ms=round(elapsed, 2),

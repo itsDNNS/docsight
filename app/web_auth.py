@@ -142,34 +142,24 @@ def _write_auth_state():
     current_runtime().auth_state.write_fingerprint(fingerprint)
 
 
-def _init_auth_state():
-    """Rotate the signing key unless auth state proves it is current.
-
-    Missing, unreadable or outdated auth state means the key may come from an
-    older version or a backup, so cookies signed with it must stop working.
-    """
-    stored = current_runtime().auth_state.read_fingerprint()
-    if stored is None or not _secret_values_match(stored, _auth_state_fingerprint()):
-        _rotate_session_key()
-        _write_auth_state()
-
-
 def bootstrap_auth_state(app, runtime):
     """Initialize durable authentication state for a newly created app."""
     if app.extensions.get("docsight") is not runtime:
         raise RuntimeError("DOCSight runtime is not attached to this application")
     with app.app_context():
-        _init_auth_state()
+        _sync_auth_state()
 
 
 def _sync_auth_state():
     """Observe runtime auth changes and durably invalidate existing cookies."""
-    stored = current_runtime().auth_state.read_fingerprint()
-    current = _auth_state_fingerprint()
-    if stored is not None and _secret_values_match(stored, current):
-        return
-    _rotate_session_key()
-    _write_auth_state()
+    runtime = current_runtime()
+    with runtime.auth_state_lock:
+        stored = runtime.auth_state.read_fingerprint()
+        current = _auth_state_fingerprint()
+        if stored is not None and _secret_values_match(stored, current):
+            return
+        _rotate_session_key()
+        _write_auth_state()
 
 
 def _admin_session_marker(password_representation=None):
@@ -196,8 +186,9 @@ def _authenticated_session_is_valid():
 
 def _invalidate_admin_sessions():
     """Globally invalidate signed cookies and clear the current request session."""
-    _rotate_session_key()
-    _write_auth_state()
+    with current_runtime().auth_state_lock:
+        _rotate_session_key()
+        _write_auth_state()
     # The request cookie was loaded with the prior key. Clearing after rotation
     # makes Flask write the logged-out session using the new key on this response.
     session.clear()
@@ -307,35 +298,38 @@ def require_auth(f=None, *, session_only=False, token_writes=False):
     return decorated
 
 
-def _require_session_auth(f):
-    """Decorator: only allow session-based login, no API tokens."""
-    return require_auth(f, session_only=True)
-
-
 def _authenticate_login():
     """Validate a login submission and establish its password-bound session."""
-    _config_manager = current_runtime().config_manager
+    runtime = current_runtime()
+    _config_manager = runtime.config_manager
     ip = _get_client_ip()
-    limiter = current_runtime().login_rate_limiter
-    if not _valid_login_csrf_token(request.form.get("csrf_token", "")):
-        limiter.record_failure(ip)
-        audit_log.warning("Login rejected: invalid csrf token for ip=%s", ip)
-        return "login_failed", 400
+    limiter = runtime.login_rate_limiter
+    # An active lockout answers first, so further submissions cannot extend it.
     wait = limiter.retry_after(ip)
     if wait > 0:
         audit_log.warning("Login rate-limited: ip=%s (retry in %ds)", ip, int(wait))
         return "login_rate_limited", 200
+    if not _valid_login_csrf_token(request.form.get("csrf_token", "")):
+        limiter.record_failure(ip)
+        audit_log.warning("Login rejected: invalid csrf token for ip=%s", ip)
+        return "login_failed", 400
     pw = request.form.get("password", "")
     stored = _config_manager.get("admin_password", "")
     success = _admin_password_matches(stored, pw)
     if success and not stored.startswith(HASH_PREFIXES) and not os.environ.get("ADMIN_PASSWORD"):
-        # Auto-upgrade plaintext password to hash
-        _config_manager.save({"admin_password": pw})
-        stored = _config_manager.get("admin_password", "")
-        # This is the same credential in a safer representation, so
-        # preserve the signing key while rebinding durable auth state.
-        _write_auth_state()
-        audit_log.info("Auto-upgraded plaintext password to hash for ip=%s", ip)
+        with runtime.auth_state_lock:
+            # Another login or a settings save may have replaced the password meanwhile.
+            current = _config_manager.get("admin_password", "")
+            if current == stored:
+                # Auto-upgrade plaintext password to hash
+                _config_manager.save({"admin_password": pw})
+                # This is the same credential in a safer representation, so
+                # preserve the signing key while rebinding durable auth state.
+                _write_auth_state()
+                audit_log.info("Auto-upgraded plaintext password to hash for ip=%s", ip)
+            else:
+                success = _admin_password_matches(current, pw)
+            stored = _config_manager.get("admin_password", "")
     if success:
         limiter.reset(ip)
         session.permanent = True
@@ -351,7 +345,8 @@ def _authenticate_login():
 
 def _set_first_admin_password():
     """Validate a setup submission and sign in with the new admin password."""
-    _config_manager = current_runtime().config_manager
+    runtime = current_runtime()
+    _config_manager = runtime.config_manager
     ip = _get_client_ip()
     if not _valid_login_csrf_token(request.form.get("csrf_token", "")):
         audit_log.warning("Password setup rejected: invalid csrf token for ip=%s", ip)
@@ -364,16 +359,18 @@ def _set_first_admin_password():
         return "password_setup_too_short", 200
     if not _secret_values_match(password, request.form.get("password_confirm", "")):
         return "password_setup_mismatch", 200
-    with current_runtime().password_setup_lock:
+    # Lock order: password_setup_lock, then auth_state_lock.
+    with runtime.password_setup_lock:
         # Two visitors may submit at once; only the first may set the password.
         if _get_admin_password():
             return "password_setup_failed", 409
-        # Hashed here: save() would keep a password that starts like a hash ("scrypt:...") as it is.
-        _config_manager.save({"admin_password": generate_password_hash(password)})
-    stored = _config_manager.get("admin_password", "")
-    _invalidate_admin_sessions()
-    session.permanent = True
-    session["authenticated"] = True
-    session[_AUTH_MARKER_SESSION_KEY] = _admin_session_marker(stored)
+        with runtime.auth_state_lock:
+            # Hashed here: save() would keep a password that starts like a hash ("scrypt:...") as it is.
+            _config_manager.save({"admin_password": generate_password_hash(password)})
+            stored = _config_manager.get("admin_password", "")
+            _invalidate_admin_sessions()
+            session.permanent = True
+            session["authenticated"] = True
+            session[_AUTH_MARKER_SESSION_KEY] = _admin_session_marker(stored)
     audit_log.info("First admin password set: ip=%s", ip)
     return None, 302

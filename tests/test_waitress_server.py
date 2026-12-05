@@ -52,6 +52,57 @@ def test_run_delegates_to_waitress_server():
     assert calls == ["server.run"]
 
 
+def test_run_after_close_does_not_start_waitress():
+    calls = []
+    adapter = WaitressServerAdapter(_fake_server(calls))
+    adapter.close()
+    calls.clear()
+
+    assert adapter.run() is None
+    assert calls == []
+
+
+def test_sockets_are_released_once_when_the_loop_answers_late():
+    calls = []
+    server = _fake_server(calls)
+    loop_started, in_release, finish_release = threading.Event(), threading.Event(), threading.Event()
+
+    def slow_close():
+        in_release.set()
+        assert finish_release.wait(5)
+        calls.append("server.close")
+
+    def run_one_thunk():
+        loop_started.set()
+        while True:
+            with server.trigger.lock:
+                if server.trigger.thunks:
+                    thunk = server.trigger.thunks.pop()
+                    break
+            time.sleep(0.01)
+        thunk()
+
+    server.close = slow_close
+    server.run = run_one_thunk
+    server.trigger = SimpleNamespace(lock=threading.Lock(), thunks=[], pull_trigger=lambda: None)
+    adapter = WaitressServerAdapter(server)
+    loop = threading.Thread(target=adapter.run)
+    closer = threading.Thread(target=adapter.close)
+
+    loop.start()
+    assert loop_started.wait(5)
+    closer.start()
+    assert in_release.wait(5)  # the loop releases, while close() times out waiting for it
+    closer.join(TASK_DISPATCHER_SHUTDOWN_TIMEOUT_SECONDS + 0.5)
+    assert closer.is_alive()  # waits for the release in progress instead of repeating it
+    finish_release.set()
+    closer.join(5)
+    loop.join(5)
+
+    assert calls.count("server.close") == 1
+    assert calls.count("channel-1.close") == calls.count("channel-2.close") == 1
+
+
 def test_close_closes_stable_active_channel_snapshot_and_dispatcher():
     calls = []
     server = _fake_server(calls)

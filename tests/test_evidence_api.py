@@ -94,7 +94,7 @@ class TestEvidenceChecklistApi:
         config.data_dir = str(tmp_path)
         current_runtime().config_manager = config
         current_runtime().storage = None
-        web_auth._init_auth_state()
+        web_auth._sync_auth_state()
 
         with route_app.test_client() as client:
             response = client.get("/api/evidence/checklist?from=2026-06-10T18:00:00Z&to=2026-06-10T23:00:00Z")

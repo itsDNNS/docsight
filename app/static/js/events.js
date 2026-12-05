@@ -162,11 +162,15 @@ function formatEventMessage(ev) {
             var chDelta = d.current - d.prev;
             var chCls = chDelta < 0 ? 'ev-down' : 'ev-up';
             var chSign = chDelta >= 0 ? '+' : '';
+            // At an unchanged count, channels were swapped: show how many left and joined.
+            var chChange = d.change === 'swap'
+                ? '<span class="ev-down">\u25BC ' + _fmtNum((d.lost_channels || []).length) + '</span> ' +
+                  '<span class="ev-up">\u25B2 ' + _fmtNum((d.added_channels || []).length) + '</span>'
+                : '<span class="' + chCls + '">' + (chDelta < 0 ? '\u25BC' : '\u25B2') + ' ' + chSign + chDelta + '</span>';
             return '<span class="ev-label">' + escapeHtml(chDir) + '</span>' +
                 '<span class="ev-val">' + _fmtNum(d.prev) + '</span>' +
                 '<i data-lucide="arrow-right" class="ev-arrow-icon"></i>' +
-                '<span class="ev-val">' + _fmtNum(d.current) + '</span> ' +
-                '<span class="' + chCls + '">' + (chDelta < 0 ? '\u25BC' : '\u25B2') + ' ' + chSign + chDelta + '</span>';
+                '<span class="ev-val">' + _fmtNum(d.current) + '</span> ' + chChange;
         }
 
         case 'modulation_change': {

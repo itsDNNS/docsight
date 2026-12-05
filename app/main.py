@@ -136,10 +136,15 @@ def _wait_for_web_thread(
             time.sleep(0.25)
         if server_lifecycle is not None and server_lifecycle.close_requested:
             log.info("Web server stopped after shutdown request")
-        else:
-            log.error("Web server stopped unexpectedly")
+            return
+        log.error("Web server stopped unexpectedly")
     except KeyboardInterrupt:
         log.info("Shutting down")
+        if server_lifecycle is not None:
+            try:
+                server_lifecycle.close()
+            except Exception as e:
+                log.warning("Web server close failed: %s", e)
         return
     finally:
         stop_polling()
@@ -160,7 +165,7 @@ def _handle_config_changed(config_mgr, storage, stop_polling, start_polling):
     """Reload config and apply runtime changes after a web UI save."""
     log.info("Configuration changed, restarting polling loop")
     stop_polling()
-    config_mgr._load()
+    config_mgr.reload()
     _apply_timezone(config_mgr)
     storage.max_days = config_mgr.get("history_days", 7)
     storage.set_timezone(get_tz_name(config_mgr))
@@ -332,7 +337,7 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
             collector._collect_lock.release()
 
     executor = ThreadPoolExecutor(
-        max_workers=len(collectors), thread_name_prefix="collector"
+        max_workers=max(1, len(collectors)), thread_name_prefix="collector"
     )
     in_flight = {}
 
@@ -356,6 +361,8 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
                 continue
 
             del in_flight[future]
+            if collector.name == "modem" and collector is not modem_collector:
+                continue  # replaced by a driver hot-swap; its outcome must not touch the new state
             try:
                 _, result = future.result()
                 if result is None:
@@ -391,28 +398,32 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
                         "Modem config changed (%s -> %s), hot-swapping driver",
                         registry.log_label(modem_config_key[0]), registry.log_label(new_key[0]),
                     )
-                    new_driver = registry.load_for_polling(*new_key)
-                    new_modem = ModemCollector(
-                        driver=new_driver,
-                        analyzer_fn=analyzer.analyze,
-                        event_detector=event_detector,
-                        storage=storage,
-                        mqtt_pub=mqtt_pub,
-                        web=runtime,
-                        poll_interval=config_mgr.get("poll_interval", 900),
-                        notifier=notifier,
-                        smart_capture=smart_capture,
-                    )
-                    collectors = [
-                        new_modem if c is modem_collector else c
-                        for c in collectors
-                    ]
-                    modem_collector = new_modem
-                    runtime.modem_collector = new_modem
-                    runtime.collectors = collectors
-                    runtime.reset_modem_state()
+                    try:
+                        new_modem = ModemCollector(
+                            driver=registry.load_for_polling(*new_key),
+                            analyzer_fn=analyzer.analyze,
+                            event_detector=event_detector,
+                            storage=storage,
+                            mqtt_pub=mqtt_pub,
+                            web=runtime,
+                            poll_interval=config_mgr.get("poll_interval", 900),
+                            notifier=notifier,
+                            smart_capture=smart_capture,
+                        )
+                    except Exception as e:
+                        log.error("Driver hot-swap failed (%s)", type(e).__name__)
+                        runtime.update_state(error=modem_diagnosis.public_message(e))
+                    else:
+                        collectors = [
+                            new_modem if c is modem_collector else c
+                            for c in collectors
+                        ]
+                        modem_collector = new_modem
+                        runtime.modem_collector = new_modem
+                        runtime.collectors = collectors
+                        runtime.reset_modem_state()
+                        log.info("Driver hot-swapped to %s", registry.log_label(new_key[0]))
                     modem_config_key = new_key
-                    log.info("Driver hot-swapped to %s", registry.log_label(new_key[0]))
 
             for collector in collectors:
                 if stop_event.is_set():
@@ -489,29 +500,34 @@ def main(server_lifecycle: ServerLifecycleController | None = None):
     poll_thread = None
     poll_stop = None
     runtime = None
+    # Reentrant: start_polling and config changes call stop_polling while holding it.
+    poll_lock = threading.RLock()
 
     def stop_polling():
         nonlocal poll_thread, poll_stop
-        if poll_thread and poll_thread.is_alive():
-            poll_stop.set()
-            poll_thread.join(timeout=10)
-        poll_thread = None
-        poll_stop = None
+        with poll_lock:
+            if poll_thread and poll_thread.is_alive():
+                poll_stop.set()
+                poll_thread.join(timeout=10)
+            poll_thread = None
+            poll_stop = None
 
     def start_polling():
         nonlocal poll_thread, poll_stop
-        stop_polling()
-        runtime.reset_modem_state()
-        poll_stop = threading.Event()
-        poll_thread = threading.Thread(
-            target=polling_loop, args=(config_mgr, storage, poll_stop, runtime), daemon=True
-        )
-        poll_thread.start()
-        log.info("Polling loop started")
+        with poll_lock:
+            stop_polling()
+            runtime.reset_modem_state()
+            poll_stop = threading.Event()
+            poll_thread = threading.Thread(
+                target=polling_loop, args=(config_mgr, storage, poll_stop, runtime), daemon=True
+            )
+            poll_thread.start()
+            log.info("Polling loop started")
 
     def on_config_changed():
         """Called when config is saved via web UI."""
-        _handle_config_changed(config_mgr, storage, stop_polling, start_polling)
+        with poll_lock:
+            _handle_config_changed(config_mgr, storage, stop_polling, start_polling)
 
     builtin_path = os.path.join(os.path.dirname(__file__), "modules")
     community_path = get_modules_dir()

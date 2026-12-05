@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import socket
+import threading
 import time
 from urllib.parse import quote, urlsplit
 
@@ -259,6 +260,8 @@ class WebPushChannel(NotificationChannel):
 
         data = json.dumps(self._format_payload(payload), separators=(",", ":"))
         errors = []
+        expired = []
+        delivered = 0
         for record in subscriptions:
             subscription = record.get("subscription") or {}
             endpoint = subscription.get("endpoint") or record.get("endpoint") or ""
@@ -273,19 +276,21 @@ class WebPushChannel(NotificationChannel):
                 status = getattr(exc.response, "status_code", "unknown")
                 if status in (404, 410) and endpoint:
                     self._storage.delete_pwa_push_subscription(endpoint)
-                    errors.append(f"expired:{status}")
+                    expired.append(f"expired:{status}")
                     continue
                 errors.append(f"HTTP {status}")
                 log.warning("Web Push POST failed (%s): HTTP %s", self._log_label, status)
             except Exception as exc:
                 errors.append(type(exc).__name__)
                 log.warning("Web Push POST failed (%s): %s", self._log_label, type(exc).__name__)
+            else:
+                delivered += 1
 
-        if errors:
-            self._last_error = "; ".join(errors)
-            return False
-        self._last_error = ""
-        return True
+        if not delivered:
+            errors += expired
+        # A partial delivery counts as sent, so its cooldown holds; test() still reports the error.
+        self._last_error = "; ".join(errors)
+        return bool(delivered)
 
 
 class DiscordWebhookChannel(NotificationChannel):
@@ -321,15 +326,15 @@ class DiscordWebhookChannel(NotificationChannel):
         for key, value in details.items():
             if isinstance(value, (dict, list)):
                 value = json.dumps(value, default=str)
-            name = key.replace("_", " ").title()[:_DISCORD_EMBED_FIELD_NAME_MAX]
-            val_str = str(value)[:_DISCORD_EMBED_FIELD_VALUE_MAX]
+            name = str(key).replace("_", " ").title().strip()[:_DISCORD_EMBED_FIELD_NAME_MAX] or "-"
+            val_str = str(value).strip()[:_DISCORD_EMBED_FIELD_VALUE_MAX] or "-"
             total_chars += len(name) + len(val_str)
             if total_chars > _DISCORD_EMBED_TOTAL_MAX:
                 break
             fields.append({
                 "name": name,
                 "value": val_str,
-                "inline": len(str(value)) < 40,
+                "inline": len(val_str) < 40,
             })
             if len(fields) >= _DISCORD_EMBED_FIELDS_MAX:
                 break
@@ -356,6 +361,7 @@ class NotificationDispatcher:
         # key -> last_sent_timestamp, where key is either event_type or
         # event_type:severity when a severity-specific cooldown is configured.
         self._cooldown_tracker = {}
+        self._lock = threading.Lock()
 
     def _get_cooldown_overrides(self) -> dict[str, int]:
         try:
@@ -413,33 +419,48 @@ class NotificationDispatcher:
             return
             
         for event in events:
-            if not self._should_send(event):
+            claim = self._claim(event)
+            if claim is None:
                 continue
             payload = self._build_payload(event)
+            sent = False
             for channel in channels:
                 try:
-                    channel.send(payload)
+                    if channel.send(payload):
+                        sent = True
                 except Exception as e:
                     log.warning(
                         "Notification failed (%s): %s",
                         type(channel).__name__, type(e).__name__,
                     )
+            if not sent:
+                self._release(*claim)
 
     def _should_send(self, event) -> bool:
-        # Severity filter
-        min_severity = self._config_mgr.get("notify_min_severity", "warning")
-        min_level = SEVERITY_ORDER.get(min_severity, 1)
-        event_level = SEVERITY_ORDER.get(event.get("severity", "info"), 0)
-        if event_level < min_level:
-            return False
+        return self._claim(event) is not None
+
+    def _release(self, severity_key: str, claimed_at: float, previous: float | None) -> None:
+        """Undo a cooldown claim whose notification reached no channel."""
+        with self._lock:
+            if self._cooldown_tracker.get(severity_key) != claimed_at:
+                return
+            if previous is None:
+                del self._cooldown_tracker[severity_key]
+            else:
+                self._cooldown_tracker[severity_key] = previous
+
+    def _claim(self, event) -> tuple[str, float, float | None] | None:
+        """Reserve the cooldown slot for ``event``; None when it must not be sent."""
+        severity = self._severity(event)
+        min_severity = str(self._config_mgr.get("notify_min_severity", "warning") or "warning").lower()
+        if SEVERITY_ORDER.get(severity, 0) < SEVERITY_ORDER.get(min_severity, 1):
+            return None
 
         # Cooldown per event_type and severity. Exact event_type:severity
         # overrides take precedence. Legacy event-only overrides still provide
         # the cooldown value for every severity of that event, but non-disabled
         # cooldown tracking remains severity-specific.
-        now = time.time()
         event_type = str(event.get("event_type", "unknown") or "unknown")
-        severity = str(event.get("severity", "info") or "info").lower()
 
         default_cooldown = self._coerce_cooldown(
             self._config_mgr.get("notify_cooldown", 3600),
@@ -456,19 +477,25 @@ class NotificationDispatcher:
         cooldown = self._coerce_cooldown(cooldown, default_cooldown)
 
         if cooldown == 0:  # 0 = disabled, never send this type/severity
-            return False
-        if severity_key in self._cooldown_tracker:
-            if (now - self._cooldown_tracker[severity_key]) < cooldown:
-                return False
-        self._cooldown_tracker[severity_key] = now
-        return True
+            return None
+        with self._lock:
+            now = time.time()
+            previous = self._cooldown_tracker.get(severity_key)
+            if previous is not None and (now - previous) < cooldown:
+                return None
+            self._cooldown_tracker[severity_key] = now
+        return severity_key, now, previous
+
+    @staticmethod
+    def _severity(event) -> str:
+        return str(event.get("severity") or "info").lower()
 
     @staticmethod
     def _build_payload(event: EventDict) -> NotificationPayload:
         return {
             "source": "docsight",
             "timestamp": event.get("timestamp", utc_now()),
-            "severity": event.get("severity", "info"),
+            "severity": NotificationDispatcher._severity(event),
             "event_type": event.get("event_type", "unknown"),
             "message": event.get("message", ""),
             "details": event.get("details", {}),
@@ -490,7 +517,7 @@ class NotificationDispatcher:
         errors = []
         for channel in channels:
             try:
-                if not channel.send(payload):
+                if not channel.send(payload) or channel._last_error:
                     errors.append(f"{type(channel).__name__}: {channel._last_error}")
             except Exception as e:
                 log.warning(

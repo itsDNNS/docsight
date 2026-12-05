@@ -545,3 +545,111 @@ def test_save_waits_while_values_are_read_together(tmp_path):
     save.join(5)
 
     assert config.get("mqtt_host") == "new.local"
+
+
+def test_reads_wait_while_the_config_is_reloaded(tmp_path):
+    import threading
+
+    config = ConfigManager(str(tmp_path))
+    config.save({"modem_password": "secret-value", "modem_type": "fritzbox"})
+    results = []
+    readers = [
+        threading.Thread(target=lambda: results.append(config.get("modem_password"))),
+        threading.Thread(target=lambda: results.append(config.has_stored_value("modem_password"))),
+        threading.Thread(target=lambda: results.append(config.is_configured())),
+        threading.Thread(target=lambda: results.append(config.get_all()["modem_password"])),
+    ]
+
+    with config.locked():
+        for reader in readers:
+            reader.start()
+        for reader in readers:
+            reader.join(0.1)
+        assert all(reader.is_alive() for reader in readers)
+        assert results == []
+    for reader in readers:
+        reader.join(5)
+
+    assert sorted(map(str, results)) == ["True", "True", "secret-value", "secret-value"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_key_and_config_files_are_private(tmp_path):
+    import stat
+
+    ConfigManager(str(tmp_path)).save({"modem_user": "admin"})
+
+    for name in (".config_key", "config.json"):
+        assert stat.S_IMODE(os.stat(tmp_path / name).st_mode) == 0o600
+    assert [p.name for p in tmp_path.iterdir() if ".tmp-" in p.name] == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_legacy_key_migration_rewrites_config_privately(tmp_path):
+    import stat
+
+    (tmp_path / "config.json").write_text(json.dumps({"fritz_user": "legacy"}))
+    os.chmod(tmp_path / "config.json", 0o644)
+
+    config = ConfigManager(str(tmp_path))
+
+    assert config.get("modem_user") == "legacy"
+    assert json.loads((tmp_path / "config.json").read_text()) == {"modem_user": "legacy"}
+    assert stat.S_IMODE(os.stat(tmp_path / "config.json").st_mode) == 0o600
+
+
+def test_failed_write_keeps_the_previous_config(tmp_path, monkeypatch):
+    import app.config as config_module
+
+    config = ConfigManager(str(tmp_path))
+    config.save({"modem_user": "before", "poll_interval": 300})
+
+    def fail(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config_module, "write_private_file", fail)
+    with pytest.raises(OSError, match="disk full"):
+        config.save({"modem_user": "after", "poll_interval": "600"})
+
+    assert config.get("modem_user") == "before"
+    assert config.get("poll_interval") == 300
+    assert json.loads((tmp_path / "config.json").read_text())["modem_user"] == "before"
+
+
+def test_parse_config_int_rejects_booleans():
+    from app.config import parse_config_int
+
+    with pytest.raises(TypeError):
+        parse_config_int(True)
+
+
+def test_save_rejects_boolean_integer_settings(config):
+    with pytest.raises(ConfigValueError, match="history_days must be a whole number"):
+        config.save({"history_days": True})
+
+
+def test_stored_boolean_integer_setting_uses_its_default(tmp_data_dir, monkeypatch):
+    import app.config as config_module
+
+    monkeypatch.setattr(config_module, "_INVALID_INT_WARNED", set())
+    os.makedirs(tmp_data_dir, exist_ok=True)
+    with open(os.path.join(tmp_data_dir, "config.json"), "w") as f:
+        json.dump({"poll_interval": True}, f)
+
+    assert ConfigManager(tmp_data_dir).get("poll_interval") == DEFAULTS["poll_interval"]
+
+
+@pytest.mark.parametrize("stored, expected", [({"poll_interval": 300}, 300), ({}, DEFAULTS["poll_interval"])])
+def test_invalid_integer_env_var_falls_back_once(tmp_data_dir, monkeypatch, caplog, stored, expected):
+    import app.config as config_module
+
+    monkeypatch.setattr(config_module, "_INVALID_INT_WARNED", set())
+    monkeypatch.setenv("POLL_INTERVAL", "15min")
+    config = ConfigManager(tmp_data_dir)
+    if stored:
+        config.save(stored)
+
+    assert config.get("poll_interval") == expected
+    assert config.get("poll_interval") == expected
+    assert caplog.text.count("invalid integer environment variable") == 1
+    assert "15min" not in caplog.text

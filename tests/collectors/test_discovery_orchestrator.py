@@ -327,7 +327,7 @@ class TestPollingLoopOrchestrator:
     def test_hot_swap_waits_for_in_flight_collector_with_same_name(
         self, mock_discover, mock_modem_cls, mock_load, mock_runtime, mock_storage, monkeypatch
     ):
-        """A replacement modem waits for the prior modem future to finish."""
+        """A replacement modem waits for the prior modem future, whose outcome is ignored."""
         from app import main
 
         class ControlledCollector(Collector):
@@ -404,7 +404,6 @@ class TestPollingLoopOrchestrator:
                 )
             elif tick == 3:
                 assert submissions == [old_collector, replacement_collector]
-                assert old_collector.success_recorded.is_set()
                 assert replacement_collector.success_recorded.is_set()
                 stop.set()
                 return True
@@ -414,7 +413,7 @@ class TestPollingLoopOrchestrator:
 
         main.polling_loop(config_mgr, mock_storage, stop, mock_runtime)
 
-        assert old_collector.success_calls == 1
+        assert old_collector.success_calls == 0
         assert replacement_collector.success_calls == 1
 
     @patch("app.drivers.driver_registry.load_driver")
@@ -672,3 +671,62 @@ class TestPollingLoopOrchestrator:
         assert mock_load.call_count == 1
         # reset_modem_state should NOT have been called (no swap)
         mock_runtime.reset_modem_state.assert_not_called()
+
+    @patch("app.drivers.driver_registry.load_driver")
+    @patch("app.collectors.modem.ModemCollector", side_effect=RuntimeError("secret detail"))
+    @patch("app.main.discover_collectors")
+    def test_failed_hot_swap_keeps_the_loop_and_the_old_modem(
+        self, mock_discover, mock_modem_cls, mock_load, mock_runtime, mock_storage, caplog
+    ):
+        from app.main import polling_loop
+
+        old_modem = MagicMock(is_enabled=MagicMock(return_value=False))
+        old_modem.name = "modem"
+        mock_discover.return_value = [old_modem]
+        config_mgr = self._make_config_mgr()
+        modem_type = "fritzbox"
+        config_mgr.get.side_effect = lambda k, d=None: {
+            "modem_type": modem_type,
+            "modem_url": "http://fritz.box",
+            "modem_user": "admin",
+            "modem_password": "pass",
+        }.get(k, d)
+        stop = threading.Event()
+        ticks = []
+
+        def change_type_then_stop(_timeout=None):
+            nonlocal modem_type
+            ticks.append(_timeout)
+            modem_type = "tc4400"
+            if len(ticks) == 3:
+                stop.set()
+
+        stop.wait = change_type_then_stop
+
+        polling_loop(config_mgr, mock_storage, stop, mock_runtime)
+
+        assert len(ticks) == 3
+        assert mock_modem_cls.call_count == 1  # not retried every tick
+        assert mock_runtime.modem_collector is old_modem
+        mock_runtime.reset_modem_state.assert_not_called()
+        assert "Driver hot-swap failed (RuntimeError)" in caplog.messages
+        assert "secret" not in caplog.text
+        assert any("error" in call.kwargs for call in mock_runtime.update_state.call_args_list)
+
+    @patch("app.main.discover_collectors", return_value=[])
+    def test_polling_without_collectors_keeps_running(self, mock_discover, mock_runtime, mock_storage):
+        from app.main import polling_loop
+
+        stop = threading.Event()
+        ticks = []
+
+        def stop_after_two_ticks(_timeout=None):
+            ticks.append(_timeout)
+            if len(ticks) == 2:
+                stop.set()
+
+        stop.wait = stop_after_two_ticks
+
+        polling_loop(self._make_config_mgr(), mock_storage, stop, mock_runtime)
+
+        assert len(ticks) == 2

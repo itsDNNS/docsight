@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import secrets
 import stat
 import threading
 from urllib.parse import urlparse
@@ -41,6 +42,42 @@ class ConfigValueError(ValueError):
     """An invalid setting, described in words that are safe to show in the form."""
 
 
+def write_private_file(path: str, value: bytes) -> None:
+    """Atomically replace a private state file with mode 0600."""
+    data_dir = os.path.dirname(path)
+    os.makedirs(data_dir, exist_ok=True)
+    temp_path = f"{path}.tmp-{os.getpid()}-{secrets.token_hex(8)}"
+    fd = None
+    try:
+        fd = os.open(
+            temp_path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            stat.S_IRUSR | stat.S_IWUSR,
+        )
+        with os.fdopen(fd, "wb") as handle:
+            fd = None
+            handle.write(value)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, path)
+        try:
+            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+            directory_fd = os.open(data_dir, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+    finally:
+        if fd is not None:
+            os.close(fd)
+        try:
+            os.unlink(temp_path)
+        except FileNotFoundError:
+            pass
+
+
 def parse_config_bool(value) -> bool:
     """Parse a boolean value supplied by config, JSON, or form input."""
     if isinstance(value, bool):
@@ -67,6 +104,8 @@ def parse_config_int(value) -> int:
     Raises ValueError or TypeError for anything else, including fractional
     numbers, which int() would silently truncate.
     """
+    if isinstance(value, bool):
+        raise TypeError("not a whole number: bool")
     if isinstance(value, float):
         if not value.is_integer():
             raise ValueError(f"not a whole number: {value!r}")
@@ -76,7 +115,8 @@ def parse_config_int(value) -> int:
     raise TypeError(f"not a whole number: {type(value).__name__}")
 
 
-# Integer keys whose stored value was unreadable; each is logged only once.
+# Integer keys (stored values) and env var names whose value was unreadable;
+# each is logged only once.
 _INVALID_INT_WARNED: set[str] = set()
 
 
@@ -301,12 +341,7 @@ class ConfigManager:
                 key = f.read().strip()
         else:
             key = Fernet.generate_key()
-            with open(self._key_path, "wb") as f:
-                f.write(key)
-            try:
-                os.chmod(self._key_path, stat.S_IRUSR | stat.S_IWUSR)
-            except OSError:
-                pass
+            write_private_file(self._key_path, key)
             log.info("Generated new encryption key")
         return Fernet(key)
 
@@ -359,8 +394,7 @@ class ConfigManager:
                 migrated = True
         if migrated:
             try:
-                with open(self.config_path, "w") as f:
-                    json.dump(self._file_config, f, indent=2)
+                write_private_file(self.config_path, json.dumps(self._file_config, indent=2).encode())
                 log.info("Migrated legacy fritz_* keys to modem_*")
             except Exception as e:
                 log.warning("Failed to save migrated config: %s", e)
@@ -387,10 +421,16 @@ class ConfigManager:
             env_val = os.environ.get(env_name)
             if env_val is not None and env_val != "":
                 if key in INT_KEYS:
-                    return int(env_val)
-                if key in BOOL_KEYS:
+                    try:
+                        return int(env_val)
+                    except ValueError:
+                        if env_name not in _INVALID_INT_WARNED:
+                            _INVALID_INT_WARNED.add(env_name)
+                            log.warning("Ignoring an invalid integer environment variable; using the stored value or default")
+                elif key in BOOL_KEYS:
                     return parse_config_bool(env_val)
-                return env_val
+                else:
+                    return env_val
         # Check deprecated FRITZ_* env vars as fallback
         legacy_env = _LEGACY_ENV_MAP.get(key)
         if legacy_env:
@@ -398,34 +438,35 @@ class ConfigManager:
             if env_val is not None and env_val != "":
                 return env_val
 
-        if key in self._file_config:
-            val = self._file_config[key]
-            # Other types stay as stored: TLS readers parse them strictly, the rest by truthiness.
-            if key in BOOL_KEYS and isinstance(val, str):
-                return parse_config_bool(val)
-            if key in INT_KEYS and not isinstance(val, int):
-                if val == "" or val is None:
-                    return default if default is not None else 0
-                # Unreadable values (hand edits, older versions) use the key's default.
-                try:
-                    return parse_config_int(val)
-                except (ValueError, TypeError, OverflowError):
-                    if key not in _INVALID_INT_WARNED:
-                        _INVALID_INT_WARNED.add(key)
-                        # Key names stay out of logs, like elsewhere in config handling.
-                        log.warning("Ignoring an invalid stored integer setting; using its default")
-                    return default if default is not None else DEFAULTS.get(key, 0)
-            if key in HASH_KEYS:
-                # Return werkzeug hash as-is; legacy Fernet-encrypted values get decrypted
-                if val and val.startswith(HASH_PREFIXES):
-                    return val
-                return self._decrypt(val)
-            if is_secret_key(key) or key in PRIVATE_KEYS:
-                return self._decrypt(val)
-            return val
+        with self._lock:
+            if key in self._file_config:
+                val = self._file_config[key]
+                # Other types stay as stored: TLS readers parse them strictly, the rest by truthiness.
+                if key in BOOL_KEYS and isinstance(val, str):
+                    return parse_config_bool(val)
+                if key in INT_KEYS and (isinstance(val, bool) or not isinstance(val, int)):
+                    if val == "" or val is None:
+                        return default if default is not None else 0
+                    # Unreadable values (hand edits, older versions) use the key's default.
+                    try:
+                        return parse_config_int(val)
+                    except (ValueError, TypeError, OverflowError):
+                        if key not in _INVALID_INT_WARNED:
+                            _INVALID_INT_WARNED.add(key)
+                            # Key names stay out of logs, like elsewhere in config handling.
+                            log.warning("Ignoring an invalid stored integer setting; using its default")
+                        return default if default is not None else DEFAULTS.get(key, 0)
+                if key in HASH_KEYS:
+                    # Return werkzeug hash as-is; legacy Fernet-encrypted values get decrypted
+                    if val and val.startswith(HASH_PREFIXES):
+                        return val
+                    return self._decrypt(val)
+                if is_secret_key(key) or key in PRIVATE_KEYS:
+                    return self._decrypt(val)
+                return val
 
-        if key == "disabled_modules":
-            return self._get_default_disabled_modules()
+            if key == "disabled_modules":
+                return self._get_default_disabled_modules()
 
         if default is not None:
             return default
@@ -433,7 +474,8 @@ class ConfigManager:
 
     def has_stored_value(self, key):
         """Return whether config.json contains this key, excluding defaults/env."""
-        return key in self._file_config
+        with self._lock:
+            return key in self._file_config
 
     @staticmethod
     def _url_error(key, value):
@@ -478,8 +520,6 @@ class ConfigManager:
             self._save(dict(data))
 
     def _save(self, data):
-        os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-
         if error := self.validation_error(data):
             raise ConfigValueError(error)
         for key in INT_KEYS:  # an empty value still means unset
@@ -509,37 +549,28 @@ class ConfigManager:
             if key in data and data[key]:
                 data[key] = self._encrypt(data[key])
 
-        # Merge with existing config
-        self._file_config.update(data)
+        new_config = dict(self._file_config)
+        new_config.update(data)
 
-        # Cast int keys
         for key in INT_KEYS:
-            if key in self._file_config:
+            if key in new_config:
                 try:
-                    self._file_config[key] = parse_config_int(self._file_config[key])
+                    new_config[key] = parse_config_int(new_config[key])
                 except (ValueError, TypeError, OverflowError):
                     pass
 
-        # Cast bool keys
         for key in BOOL_KEYS:
-            if key in self._file_config:
-                val = self._file_config[key]
-                if isinstance(val, str):
-                    self._file_config[key] = parse_config_bool(val)
+            if key in new_config and isinstance(new_config[key], str):
+                new_config[key] = parse_config_bool(new_config[key])
 
-        with open(self.config_path, "w") as f:
-            json.dump(self._file_config, f, indent=2)
-        try:
-            os.chmod(self.config_path, stat.S_IRUSR | stat.S_IWUSR)
-        except OSError:
-            pass
+        write_private_file(self.config_path, json.dumps(new_config, indent=2).encode())
+        self._file_config = new_config
         log.info("Config saved to %s", self.config_path)
 
     def is_configured(self):
         """True if modem type was explicitly saved (setup completed) or demo mode."""
-        if self.is_demo_mode():
-            return True
-        return "modem_type" in self._file_config
+        with self._lock:
+            return self.is_demo_mode() or "modem_type" in self._file_config
 
     def is_demo_mode(self):
         """True if DEMO_MODE is enabled."""
@@ -619,19 +650,20 @@ class ConfigManager:
         """Return all config values as dict.
         If mask_secrets=True, password fields show a mask instead of real values.
         In demo mode, private integration URLs/hosts are hidden."""
-        demo = self.is_demo_mode()
         result = {}
-        for key in DEFAULTS:
-            val = self.get(key)
-            if mask_secrets and demo and key in PRIVATE_KEYS:
-                result[key] = ""
-            elif mask_secrets and (
-                key in SECRET_KEYS or key in MODULE_SECRET_KEYS or key in HASH_KEYS
-            ) and val:
-                result[key] = PASSWORD_MASK
-            elif mask_secrets and demo and key in DEMO_HIDE_KEYS:
-                result[key] = ""
-            else:
-                result[key] = val
+        with self._lock:
+            demo = self.is_demo_mode()
+            for key in DEFAULTS:
+                val = self.get(key)
+                if mask_secrets and demo and key in PRIVATE_KEYS:
+                    result[key] = ""
+                elif mask_secrets and (
+                    key in SECRET_KEYS or key in MODULE_SECRET_KEYS or key in HASH_KEYS
+                ) and val:
+                    result[key] = PASSWORD_MASK
+                elif mask_secrets and demo and key in DEMO_HIDE_KEYS:
+                    result[key] = ""
+                else:
+                    result[key] = val
         result["data_dir"] = os.environ.get("DATA_DIR", self.data_dir)
         return result

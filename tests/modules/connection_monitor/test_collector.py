@@ -413,6 +413,45 @@ class TestTargetDeletedDuringCycle:
         assert [e["details"]["target_label"] for e in warnings] == ["Kept"]
 
 
+def test_hanging_probe_keeps_the_samples_of_the_other_targets(mock_deps, caplog):
+    import concurrent.futures
+    import threading
+
+    config_mgr, storage, web = mock_deps
+    release = threading.Event()
+
+    def probe(host, port):
+        if host == "192.0.2.2":
+            release.wait(5)
+        return ProbeResult(latency_ms=1.5, timeout=False, method="tcp")
+
+    with patch("app.modules.connection_monitor.collector.ProbeEngine") as MockEngine:
+        MockEngine.return_value.probe.side_effect = probe
+        collector = ConnectionMonitorCollector(config_mgr=config_mgr, storage=storage, web=web)
+    targets = [{"id": i, "host": f"192.0.2.{i}", "tcp_port": 443} for i in (1, 2, 3)]
+    real_wait = concurrent.futures.wait
+    try:
+        with patch(
+            "app.modules.connection_monitor.collector.wait",
+            side_effect=lambda fs, timeout: real_wait(fs, timeout=0.5),
+        ), caplog.at_level(logging.WARNING, logger="app.modules.connection_monitor.collector"):
+            started = time.monotonic()
+            samples = collector._probe_targets(targets, 1000.0)
+            elapsed = time.monotonic() - started
+    finally:
+        release.set()
+        collector.stop()
+
+    assert elapsed < 3
+    assert [(s["target_id"], s["latency_ms"], s["timeout"], s["probe_method"]) for s in samples] == [
+        (1, 1.5, False, "tcp"),
+        (2, None, True, "timeout"),
+        (3, 1.5, False, "tcp"),
+    ]
+    assert collector._last_probe == {1: 1000.0, 2: 1000.0, 3: 1000.0}
+    assert "Probe of target 2 did not finish in time" in caplog.text
+
+
 def test_failing_probe_is_logged_and_stored_as_timeout(offline_collector, caplog):
     collector, _core = offline_collector
     cm = collector.get_storage()

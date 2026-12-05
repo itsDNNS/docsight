@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -13,6 +14,7 @@ class TracerouteTrigger:
         self._probe = probe
         self._storage = storage
         self._last_trace: dict[int, float] = {}
+        self._lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1)
 
     def on_event(self, event: dict[str, object]) -> None:
@@ -22,11 +24,13 @@ class TracerouteTrigger:
         target_id = event.get("details", {}).get("target_id")
         if target_id is None:
             return
-        if not self._cooldown_ok(target_id):
-            return
         target = self._storage.get_target(target_id)
         if not target:
             return
+        with self._lock:
+            if not self._cooldown_ok(target_id):
+                return
+            self._last_trace[target_id] = time.time()
         reason = "outage" if event_type == "cm_target_unreachable" else "packet_loss"
         self._executor.submit(self._run_and_save, target_id, target["host"], reason)
 
@@ -36,7 +40,6 @@ class TracerouteTrigger:
 
     def _run_and_save(self, target_id: int, host: str, reason: str) -> None:
         try:
-            self._last_trace[target_id] = time.time()
             result = self._probe.run(host)
             if not result.hops:
                 return

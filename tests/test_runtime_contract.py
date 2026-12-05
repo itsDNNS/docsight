@@ -14,7 +14,7 @@ class _Config:
         self.timezone = timezone
         self.history_days = history_days
         self.configured = configured
-        self.load_calls = 0
+        self.reload_calls = 0
 
     def get(self, key, default=None):
         if key == "timezone":
@@ -23,8 +23,8 @@ class _Config:
             return self.history_days
         return default
 
-    def _load(self):
-        self.load_calls += 1
+    def reload(self):
+        self.reload_calls += 1
 
     def is_configured(self):
         return self.configured
@@ -176,7 +176,7 @@ def test_config_save_handler_stops_then_restarts_when_configured(monkeypatch):
         lambda: lifecycle_calls.append("start"),
     )
 
-    assert cfg.load_calls == 1
+    assert cfg.reload_calls == 1
     assert os.environ["TZ"] == "Europe/Berlin"
     assert storage.max_days == 30
     assert storage.tz_name == "Europe/Berlin"  # retention protects incident days in the saved timezone
