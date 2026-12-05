@@ -57,6 +57,16 @@ test('event messages render from details in the UI language', () => {
     assert.match(format(EVENTS[6]), /Speedtest ausgelöst durch Gesundheitsänderung/);
 });
 
+test('modem restarts show the declining channel count stored as a number or a list', () => {
+    const format = formatter();
+    const restart = details => format({event_type: 'modem_restart_detected', message: '', details});
+    assert.match(restart({affected_channels: 30, total_channels: 32}), /\(30 von 32 Kanälen\)/);
+    assert.match(restart({affected_channels: [1, 2, 3], total_channels: 4}), /\(3 von 4 Kanälen\)/);
+    assert.doesNotMatch(restart({affected_channels: 0, total_channels: 32}), /Kanälen/);
+    assert.doesNotMatch(restart({affected_channels: 30}), /Kanälen/);
+    assert.doesNotMatch(restart({affected_channels: '30', total_channels: 32}), /Kanälen/);
+});
+
 // Connection Monitor events name the target as it was when they happened (#1106).
 function rawFormatter() {
     const context = {

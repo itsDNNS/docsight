@@ -78,11 +78,7 @@ window.downloadIncidentPdf = function(incidentId, incidentName) {
             return r.blob();
         })
         .then(function(blob) {
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'DOCSight_Beschwerde_' + incidentName.replace(/[^a-zA-Z0-9]/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf';
-            a.click();
-            URL.revokeObjectURL(a.href);
+            docsightDownloadBlob(blob, 'DOCSight_Beschwerde_' + incidentName.replace(/[^a-zA-Z0-9]/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf');
         })
         .catch(function(e) {
             showToast(e.server || T.network_error, 'error');
@@ -127,8 +123,7 @@ function renderIncidentTimeline(data) {
 
     // -- 1. Header Card --
     var header = document.getElementById('incident-timeline-header');
-    var statusLabel = T['incident_status_' + inc.status] || inc.status;
-    var statusClass = 'incident-summary-status-' + inc.status;
+    var statusClass = 'incident-summary-status-' + journalCaseStatus(inc.status);
 
     var dateRange = '';
     var durationText = '';
@@ -146,24 +141,24 @@ function renderIncidentTimeline(data) {
 
     var hHtml = '<div class="incident-timeline-header-title">';
     hHtml += escapeHtml(inc.name);
-    hHtml += ' <span class="incident-summary-badge ' + statusClass + '">' + statusLabel + '</span>';
+    hHtml += ' <span class="incident-summary-badge ' + statusClass + '">' + journalCaseStatusLabel(inc.status) + '</span>';
     hHtml += '</div>';
     hHtml += '<div class="incident-timeline-meta">';
     if (dateRange) {
         hHtml += '<span class="incident-timeline-meta-item">';
         hHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
-        hHtml += dateRange;
+        hHtml += escapeHtml(dateRange);
         hHtml += '</span>';
     }
     if (durationText) {
         hHtml += '<span class="incident-timeline-meta-item">';
         hHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
-        hHtml += durationText;
+        hHtml += escapeHtml(durationText);
         hHtml += '</span>';
     }
     hHtml += '<span class="incident-timeline-meta-item">';
     hHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
-    hHtml += entries.length + ' ' + T.incident_entry_count;
+    hHtml += escapeHtml(entries.length + ' ' + T.incident_entry_count);
     hHtml += '</span>';
     hHtml += '</div>';
     if (inc.description) {
@@ -188,22 +183,22 @@ function renderIncidentTimeline(data) {
         entriesDiv.hidden = false;
         var eHtml = '<div class="incident-timeline-section-title">';
         eHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2z"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
-        eHtml += T.incident_journal_entries;
+        eHtml += escapeHtml(T.incident_journal_entries);
         eHtml += '</div>';
         eHtml += '<div class="incident-timeline-entries-grid">';
         entries.forEach(function(entry) {
             var icon = _getEntryIcon(entry);
-            eHtml += '<div class="incident-timeline-entry" role="button" tabindex="0" data-action="openEntryModal" data-action-args="[' + entry.id + ']">';
+            eHtml += '<div class="incident-timeline-entry" role="button" tabindex="0" data-action="openEntryModal" data-action-args="' + escapeHtml(JSON.stringify([entry.id])) + '">';
             eHtml += '<div class="incident-timeline-entry-icon">' + icon + '</div>';
             eHtml += '<div class="incident-timeline-entry-body">';
-            eHtml += '<div class="incident-timeline-entry-date">' + formatDateDE(entry.date) + '</div>';
+            eHtml += '<div class="incident-timeline-entry-date">' + escapeHtml(formatDateDE(entry.date)) + '</div>';
             eHtml += '<div class="incident-timeline-entry-title">' + escapeHtml(entry.title) + '</div>';
             if (entry.description) {
                 var desc = entry.description.length > 120 ? entry.description.substring(0, 120) + '\u2026' : entry.description;
                 eHtml += '<div class="incident-timeline-entry-desc">' + escapeHtml(desc) + '</div>';
             }
             if (entry.attachment_count) {
-                eHtml += '<div class="incident-timeline-entry-att">\uD83D\uDCCE ' + entry.attachment_count + '</div>';
+                eHtml += '<div class="incident-timeline-entry-att">\uD83D\uDCCE ' + escapeHtml(entry.attachment_count) + '</div>';
             }
             eHtml += '</div></div>';
         });
@@ -218,7 +213,7 @@ function renderIncidentTimeline(data) {
     var chartCard = document.getElementById('incident-timeline-chart-card');
     if (timeline.length === 0) {
         chartCard.querySelector('.incident-timeline-chart-wrap').innerHTML = docsightHTML(
-            '<div class="incident-timeline-empty">' + T.timeline_no_data + '</div>');
+            '<div class="incident-timeline-empty">' + escapeHtml(T.timeline_no_data) + '</div>');
     } else {
         chartCard.querySelector('.incident-timeline-chart-wrap').innerHTML = docsightHTML(
             '<canvas id="incident-timeline-canvas"></canvas>');
@@ -242,16 +237,16 @@ function renderIncidentTimeline(data) {
         bnetzDiv.hidden = false;
         var bHtml = '<div class="incident-timeline-section-title">';
         bHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>';
-        bHtml += T.incident_bnetz_measurements;
+        bHtml += escapeHtml(T.incident_bnetz_measurements);
         bHtml += '</div>';
         bnetz.forEach(function(m) {
-            var verdictText = T['bnetz_verdict_' + m.verdict];
-            var verdictClass = {deviation: 'val-crit', ok: 'val-good'}[m.verdict] || 'val-muted';
+            var verdictText = T['bnetz_verdict_' + m.verdict] || m.verdict || '';
+            var verdictClass = m.verdict === 'deviation' ? 'val-crit' : m.verdict === 'ok' ? 'val-good' : 'val-muted';
             bHtml += '<div class="incident-timeline-bnetz-item">';
             bHtml += '<span>' + escapeHtml(formatDateDE(m.date)) + '</span>';
             if (m.download_measured_avg != null) bHtml += '<span>\u2193 ' + m.download_measured_avg.toFixed(1) + ' / ' + (m.download_max_tariff || 0).toFixed(0) + ' Mbps</span>';
             if (m.upload_measured_avg != null) bHtml += '<span>\u2191 ' + m.upload_measured_avg.toFixed(1) + ' / ' + (m.upload_max_tariff || 0).toFixed(0) + ' Mbps</span>';
-            bHtml += '<span class="incident-timeline-bnetz-verdict ' + verdictClass + '">' + verdictText + '</span>';
+            bHtml += '<span class="incident-timeline-bnetz-verdict ' + verdictClass + '">' + escapeHtml(verdictText) + '</span>';
             bHtml += '</div>';
         });
         bnetzDiv.innerHTML = docsightHTML(bHtml);
@@ -267,6 +262,16 @@ function _timelineMs(point) {
     return point._ms;
 }
 
+/* Math.min/max.apply overflow the call stack on very large arrays. */
+function _minMax(values) {
+    var min = Infinity, max = -Infinity;
+    for (var i = 0; i < values.length; i++) {
+        if (values[i] < min) min = values[i];
+        if (values[i] > max) max = values[i];
+    }
+    return { min: min, max: max };
+}
+
 /* Plot box and scales of the case chart: SNR on the left, speed on the right, time below. */
 function journalTimelineScales(data, width, height) {
     var pad = { top: 20, right: 60, bottom: 40, left: 60 };
@@ -275,17 +280,18 @@ function journalTimelineScales(data, width, height) {
     var modem = data.filter(function(d) { return d.source === 'modem'; });
     var speedtest = data.filter(function(d) { return d.source === 'speedtest'; });
 
-    var allTs = data.map(_timelineMs);
-    var tMin = Math.min.apply(null, allTs);
-    var tMax = Math.max.apply(null, allTs);
+    var tRange = _minMax(data.map(_timelineMs));
+    var tMin = tRange.min;
+    var tMax = tRange.max;
     if (tMin === tMax) tMax = tMin + 86400000;
 
     var snrValues = modem.map(function(d) { return d.ds_snr_min; }).filter(Number.isFinite);
-    var snrMin = snrValues.length ? Math.floor(Math.min.apply(null, snrValues) - 2) : 20;
-    var snrMax = snrValues.length ? Math.ceil(Math.max.apply(null, snrValues) + 2) : 45;
+    var snrRange = _minMax(snrValues);
+    var snrMin = snrValues.length ? Math.floor(snrRange.min - 2) : 20;
+    var snrMax = snrValues.length ? Math.ceil(snrRange.max + 2) : 45;
 
     var dlValues = speedtest.map(function(d) { return d.download_mbps || 0; });
-    var speedMax = dlValues.length ? Math.ceil(Math.max.apply(null, dlValues) * 1.1) : 500;
+    var speedMax = dlValues.length ? Math.ceil(_minMax(dlValues).max * 1.1) : 500;
     if (speedMax < 10) speedMax = 100;
 
     return {
@@ -482,12 +488,12 @@ function _renderTimelineTable(data) {
 
     var tHtml = '<div class="incident-timeline-section-title">';
     tHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
-    tHtml += T.correlation_timeline;
+    tHtml += escapeHtml(T.correlation_timeline);
     tHtml += '</div>';
     tHtml += '<table class="data-table data-table-compact data-table-list" id="incident-timeline-table"><thead><tr>';
-    tHtml += '<th>' + T.timestamp + '</th>';
-    tHtml += '<th>' + T.source + '</th>';
-    tHtml += '<th>' + T.event_details + '</th>';
+    tHtml += '<th>' + escapeHtml(T.timestamp) + '</th>';
+    tHtml += '<th>' + escapeHtml(T.source) + '</th>';
+    tHtml += '<th>' + escapeHtml(T.event_details) + '</th>';
     tHtml += '</tr></thead><tbody>';
 
     // Show newest first, limit to 200
@@ -513,20 +519,21 @@ function _renderTimelineTable(data) {
         var details = '';
 
         if (e.source === 'modem') {
-            srcBadge = '<span class="timeline-source-badge timeline-source-badge-modem">' + T.timeline_source_modem + '</span>';
-            var hLabel = healthLabels[e.health] || e.health;
-            details = '<span class="st-health-badge health-' + (e.health || 'unknown') + '">' + hLabel + '</span>';
-            details += ' SNR ' + (e.ds_snr_min != null ? e.ds_snr_min + ' dB' : '-');
-            details += ' | ' + T.event_power + ' ' + (e.ds_power_avg != null ? e.ds_power_avg + ' dBmV' : '-');
+            srcBadge = '<span class="timeline-source-badge timeline-source-badge-modem">' + escapeHtml(T.timeline_source_modem) + '</span>';
+            var health = docsightHealthClass(e.health);
+            var modemText = ' SNR ' + (e.ds_snr_min != null ? e.ds_snr_min + ' dB' : '-');
+            modemText += ' | ' + T.event_power + ' ' + (e.ds_power_avg != null ? e.ds_power_avg + ' dBmV' : '-');
             if (e.ds_uncorrectable_errors != null) {
-                details += ' | ' + T.correlation_tt_errors + ' ' + e.ds_uncorrectable_errors;
+                modemText += ' | ' + T.correlation_tt_errors + ' ' + e.ds_uncorrectable_errors;
             }
+            details = '<span class="st-health-badge health-' + health + '">' + escapeHtml(healthLabels[health] || health) + '</span>' + escapeHtml(modemText);
         } else if (e.source === 'speedtest') {
-            srcBadge = '<span class="timeline-source-badge timeline-source-badge-speedtest">' + T.timeline_source_speedtest + '</span>';
+            srcBadge = '<span class="timeline-source-badge timeline-source-badge-speedtest">' + escapeHtml(T.timeline_source_speedtest) + '</span>';
             details = (e.download_mbps ? e.download_mbps.toFixed(1) + ' / ' + (e.upload_mbps || 0).toFixed(1) + ' Mbps' : '');
             if (e.ping_ms) details += ' | Ping ' + e.ping_ms + ' ms';
+            details = escapeHtml(details);
         } else if (e.source === 'event') {
-            srcBadge = '<span class="timeline-source-badge timeline-source-badge-event">' + T.timeline_source_event + '</span>';
+            srcBadge = '<span class="timeline-source-badge timeline-source-badge-event">' + escapeHtml(T.timeline_source_event) + '</span>';
             details = typeof formatEventMessage === 'function' ? formatEventMessage(e) : escapeHtml(e.message || '');
         }
 

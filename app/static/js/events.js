@@ -194,7 +194,7 @@ function formatEventMessage(ev) {
 
         case 'error_spike': {
             var spikeDelta = d.delta || (d.current - d.prev);
-            return '<span class="ev-val ev-warn">+' + _fmtNum(spikeDelta) + '</span> ' + T.event_uncorrectable_errors + ' ' +
+            return '<span class="ev-val ev-warn">+' + _fmtNum(spikeDelta) + '</span> ' + escapeHtml(T.event_uncorrectable_errors) + ' ' +
                 '<span class="ev-muted">(' + _fmtNum(d.prev) + ' \u2192 ' + _fmtNum(d.current) + ')</span>';
         }
 
@@ -207,9 +207,11 @@ function formatEventMessage(ev) {
 
         case 'modem_restart_detected': {
             var restart = escapeHtml(T.event_modem_restart_msg);
-            if (Array.isArray(d.affected_channels) && d.total_channels) {
+            var count = Array.isArray(d.affected_channels) ? d.affected_channels.length
+                : (typeof d.affected_channels === 'number' ? d.affected_channels : 0);
+            if (count > 0 && d.total_channels) {
                 restart += ' <span class="ev-muted">(' + escapeHtml(T.event_channels_of
-                    .replace('{count}', d.affected_channels.length).replace('{total}', d.total_channels)) + ')</span>';
+                    .replace('{count}', count).replace('{total}', d.total_channels)) + ')</span>';
             }
             return restart;
         }
@@ -270,22 +272,16 @@ function _writeEventsViewState() {
 /* "#events?severity=warning&device=1&operational=shown" reopens the log with these filters. */
 function applyEventsViewState() {
     var state = docsightReadViewState('events');
-    if (['info', 'warning', 'critical'].indexOf(state.severity) !== -1) {
-        _currentSeverityFilter = state.severity;
-        document.querySelectorAll('#events-severity-tabs [data-severity]').forEach(function(tab) {
-            _setEventFilterPressed(tab, tab.getAttribute('data-severity') === state.severity);
-        });
-    }
-    if (state.device === '1') {
-        _deviceOnlyFilter = true;
-        var pill = document.getElementById('device-filter-pill');
-        if (pill) _setEventFilterPressed(pill, true);
-    }
-    if (state.operational === 'shown') {
-        _hideOperational = false;
-        var input = document.getElementById('hide-operational-toggle');
-        if (input) input.checked = false;
-    }
+    _currentSeverityFilter = ['info', 'warning', 'critical'].indexOf(state.severity) !== -1 ? state.severity : '';
+    document.querySelectorAll('#events-severity-tabs [data-severity]').forEach(function(tab) {
+        _setEventFilterPressed(tab, tab.getAttribute('data-severity') === _currentSeverityFilter);
+    });
+    _deviceOnlyFilter = state.device === '1';
+    var pill = document.getElementById('device-filter-pill');
+    if (pill) _setEventFilterPressed(pill, _deviceOnlyFilter);
+    _hideOperational = state.operational !== 'shown';
+    var input = document.getElementById('hide-operational-toggle');
+    if (input) input.checked = _hideOperational;
 }
 
 function toggleHideOperational() {
@@ -367,7 +363,7 @@ function _eventSelectable(events) {
 
 function _eventSelectBox(ids, label) {
     if (!ids.length) return '<span class="ev-select" aria-hidden="true"></span>';
-    return '<label class="ev-select"><input type="checkbox" data-ids="' + ids.join(',') + '" aria-label="' +
+    return '<label class="ev-select"><input type="checkbox" data-ids="' + escapeHtml(ids.join(',')) + '" aria-label="' +
         escapeHtml(T.event_select + ': ' + label) + '"></label>';
 }
 
@@ -378,7 +374,7 @@ function _eventAckButton(ids, label) {
             '<span class="sr-only">' + done + '</span></span>';
     }
     var text = T.event_acknowledge;
-    return '<button type="button" class="ev-ack" data-ack="' + ids.join(',') + '" title="' + escapeHtml(text) +
+    return '<button type="button" class="ev-ack" data-ack="' + escapeHtml(ids.join(',')) + '" title="' + escapeHtml(text) +
         '" aria-label="' + escapeHtml(text + ': ' + label) + '"><i data-lucide="check" aria-hidden="true"></i></button>';
 }
 
@@ -390,6 +386,7 @@ function _eventRowHtml(ev, inRun) {
     var clock = formatDocsightTime(ev.timestamp, 'time');
     var label = type + ', ' + clock;
     var key = 'e' + ev.id;
+    var keyAttr = escapeHtml(key);
     var message = formatEventMessage(ev);
     var unacked = ev.acknowledged ? [] : [ev.id];
     var content =
@@ -398,10 +395,10 @@ function _eventRowHtml(ev, inRun) {
         (inRun ? '' : '<span class="ev-type">' + escapeHtml(type) + '</span>') +
         '<span class="ev-msg">' + message + '</span>';
     var main = message.indexOf('class="ev-sub') !== -1
-        ? '<button type="button" class="ev-main" data-toggle="' + key + '" aria-expanded="' + !!_eventsExpanded[key] + '">' + content + EVENT_CHEVRON + '</button>'
-        : '<div class="ev-main" data-key="' + key + '">' + content + '</div>';
+        ? '<button type="button" class="ev-main" data-toggle="' + keyAttr + '" aria-expanded="' + !!_eventsExpanded[key] + '">' + content + EVENT_CHEVRON + '</button>'
+        : '<div class="ev-main" data-key="' + keyAttr + '">' + content + '</div>';
     return '<li class="ev-row ev-sev-' + DOCSightEventLogData.severity(ev) + (ev.acknowledged ? ' ev-acked' : '') +
-            '" data-event-id="' + ev.id + '" data-key="' + key + '">' +
+            '" data-event-id="' + escapeHtml(String(ev.id)) + '" data-key="' + keyAttr + '">' +
         _eventSelectBox(_eventSelectable([ev]), label) +
         main +
         _eventAckButton(unacked, label) +
@@ -412,7 +409,7 @@ function _eventRowHtml(ev, inRun) {
 function _eventNoteHtml(note) {
     var label = T.event_journal_note;
     var caseName = note.incident_id ? _eventCaseNames[note.incident_id] : '';
-    return '<li class="ev-row ev-note" data-key="n' + note.id + '">' +
+    return '<li class="ev-row ev-note" data-key="n' + escapeHtml(String(note.id)) + '">' +
         '<span class="ev-select" aria-hidden="true"></span>' +
         '<button type="button" class="ev-main" data-action="openEntryModal" data-action-args="[' + Number(note.id) + ']">' +
             '<span class="ev-time" aria-hidden="true"></span>' +
@@ -503,11 +500,12 @@ function _eventGroupHtml(group) {
     var run = _eventFmt('event_run_count', group.events.length);
     var label = type + ', ' + run + ', ' + span;
     var open = !!_eventsExpanded[group.key];
-    var listId = 'event-group-' + group.key;
+    var keyAttr = escapeHtml(group.key);
+    var listId = escapeHtml('event-group-' + group.key);
     var unacked = DOCSightEventLogData.unacknowledgedIds(group.events);
-    return '<li class="ev-row ev-group ev-sev-' + group.severity + (unacked.length ? '' : ' ev-acked') + '" data-key="' + group.key + '">' +
+    return '<li class="ev-row ev-group ev-sev-' + DOCSightEventLogData.severity(group) + (unacked.length ? '' : ' ev-acked') + '" data-key="' + keyAttr + '">' +
         _eventSelectBox(_eventSelectable(group.events), label) +
-        '<button type="button" class="ev-main" data-toggle="' + group.key + '" aria-expanded="' + open + '" aria-controls="' + listId + '">' +
+        '<button type="button" class="ev-main" data-toggle="' + keyAttr + '" aria-expanded="' + open + '" aria-controls="' + listId + '">' +
             '<time class="ev-time" datetime="' + escapeHtml(String(group.newest.timestamp)) + '">' + escapeHtml(newest) + '</time>' +
             _eventSevIcon(meta) +
             '<span class="ev-type">' + escapeHtml(type) + '</span>' +
@@ -523,7 +521,7 @@ function _eventGroupHtml(group) {
 }
 
 function _eventDayHtml(day) {
-    var headId = 'events-day-' + (day.day || 'unknown');
+    var headId = escapeHtml('events-day-' + (day.day || 'unknown'));
     var parts = _eventDayParts(day.day);
     return '<section class="ev-day" data-day="' + escapeHtml(day.day || 'unknown') + '" aria-labelledby="' + headId + '">' +
         '<h3 class="ev-day-head" id="' + headId + '"><span class="ev-day-name">' + escapeHtml(parts.name) + '</span>' +
@@ -872,7 +870,9 @@ window.refreshEventBadge = function() {
 refreshEventBadge();
 
 // Periodically refresh badge count
-setInterval(refreshEventBadge, 60000);
+setInterval(function() {
+    if (!document.hidden && navigator.onLine !== false) refreshEventBadge();
+}, 60000);
 
 /* ── Home: three most recent events ── */
 var _homeEventsRequestCount = 0;

@@ -1,6 +1,5 @@
 /* ═══ DOCSight BQM (Breitbandmessung Quality Monitor) ═══ */
 /* Calendar navigation, live refresh, graph display, and image import */
-/* Note: innerHTML usage is safe here — all data is from trusted server responses or internal state */
 
 /* bqm-chart.js is a separate request; if it fails, PNG graphs still load. */
 if (typeof BQMChart === 'undefined') {

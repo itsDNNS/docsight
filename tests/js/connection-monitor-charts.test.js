@@ -171,7 +171,7 @@ function withRealEngine() {
             createElement: element,
             documentElement: {getAttribute: () => 'dark'},
         },
-        uPlot: Chart, T: {}, setTimeout: fn => fn(), requestAnimationFrame: fn => fn(),
+        uPlot: Chart, T: {}, setTimeout: fn => fn(), clearTimeout() {}, requestAnimationFrame: fn => fn(),
         ResizeObserver: class {observe() {} disconnect() {}},
         DOCSightModal: {open() {}, close() {}},
         localStorage: {getItem: () => null, setItem() {}},

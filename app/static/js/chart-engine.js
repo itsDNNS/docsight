@@ -1315,6 +1315,7 @@ function renderChart(canvasId, labels, datasets, type, zones, opts) {
     var origDestroy = chart.destroy.bind(chart);
     chart.destroy = function() {
         if (chart._docsightResizeObs) { chart._docsightResizeObs.disconnect(); chart._docsightResizeObs = null; }
+        clearTimeout(resizeTimer);
         origDestroy();
     };
 }
@@ -1324,6 +1325,7 @@ var zoomChart = null;
 var zoomTimer = null;
 
 function openChartZoom(canvasId) {
+    clearTimeout(zoomTimer);
     var src = charts[canvasId];
     if (!src || !src._docsightParams) return;
     var params = src._docsightParams;

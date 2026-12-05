@@ -276,7 +276,7 @@ function renderJournalTable(data, searchQuery) {
                 var monthLabel = MONTH_NAMES[monthIdx] + ' ' + parts[0];
                 var groupTr = document.createElement('tr');
                 groupTr.className = 'journal-month-header dt-detail';
-                groupTr.innerHTML = docsightHTML('<td colspan="' + (_bulkMode ? 6 : 5) + '">' + monthLabel + '</td>');
+                groupTr.innerHTML = docsightHTML('<td colspan="' + (_bulkMode ? 6 : 5) + '">' + escapeHtml(monthLabel) + '</td>');
                 tbody.appendChild(groupTr);
             }
         }
@@ -290,14 +290,14 @@ function renderJournalTable(data, searchQuery) {
         };
         var desc = inc.description || '';
         if (desc.length > 80) desc = desc.substring(0, 80) + '\u2026';
-        var clipCell = inc.attachment_count > 0 ? '&#128206; ' + inc.attachment_count : '';
+        var clipCell = inc.attachment_count > 0 ? '&#128206; ' + escapeHtml(inc.attachment_count) : '';
         var iconMatch = resolveIcon(inc);
         var iconHtml = iconMatch ? iconMatch.icon : '<span class="incident-icon-placeholder"></span>';
         var titleHtml = q ? highlightText(inc.title, q) : escapeHtml(inc.title);
         var descHtml = q ? highlightText(desc, q) : escapeHtml(desc);
-        var dateHtml = q ? highlightText(formatDateDE(inc.date), q) : formatDateDE(inc.date);
+        var dateHtml = q ? highlightText(formatDateDE(inc.date), q) : escapeHtml(formatDateDE(inc.date));
         tr.innerHTML = docsightHTML(
-            (_bulkMode ? '<td class="journal-check-cell" data-label="' + escapeHtml(T.bulk_select) + '"><input type="checkbox" class="journal-row-check" data-entry-id="' + inc.id + '"' + (isSelected ? ' checked' : '') + ' data-action="toggleEntrySelection" data-action-pass="element" data-action-args="[' + inc.id + ']"></td>' : '') +
+            (_bulkMode ? '<td class="journal-check-cell" data-label="' + escapeHtml(T.bulk_select) + '"><input type="checkbox" class="journal-row-check" data-entry-id="' + escapeHtml(inc.id) + '"' + (isSelected ? ' checked' : '') + ' data-action="toggleEntrySelection" data-action-pass="element" data-action-args="' + escapeHtml(JSON.stringify([inc.id])) + '"></td>' : '') +
             '<td class="journal-icon-cell dt-lead" aria-hidden="true">' + iconHtml + '</td>' +
             '<td class="journal-date-cell" data-label="' + escapeHtml(T.incident_date) + '">' + dateHtml + '</td>' +
             '<td class="journal-title-cell dt-primary">' + titleHtml + '</td>' +
@@ -339,7 +339,7 @@ function renderJournalTable(data, searchQuery) {
 /* ── Delete All ── */
 function deleteAllEntries() {
     closeMoreActions();
-    var count = document.querySelectorAll('#journal-tbody tr').length;
+    var count = document.querySelectorAll('#journal-tbody tr[data-id]').length;
     if (count === 0) return;
     docsightConfirm({
         title: T.delete_all,

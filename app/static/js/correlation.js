@@ -46,7 +46,7 @@ function _corrFetchReachability(startEpoch, endEpoch, maxPoints) {
         })
         .catch(function() { return null; })
         .then(function(targets) {
-            if (!targets) return {state: 'fetch_error', targets: []};
+            if (!Array.isArray(targets)) return {state: 'fetch_error', targets: []};
             var enabled = targets.filter(function(target) { return !!target.enabled; });
             if (enabled.length === 0) return {state: 'targets_absent', targets: []};
             var requests = enabled.map(function(target) {
@@ -184,12 +184,9 @@ function loadCorrelationData() {
     var segmentUrl = docsightUrl('/api/fritzbox/segment-utilization/range?start=' + encodeURIComponent(wStart) + '&end=' + encodeURIComponent(wEnd));
 
     Promise.all([
-        fetch(docsightUrl('/api/correlation?hours=' + hours + '&sources=modem,speedtest,events,capture' + (endParam ? '&end=' + encodeURIComponent(endParam) : ''))).then(function(r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        }),
-        fetch(weatherUrl).then(function(r) { return r.json(); }).catch(function() { return []; }),
-        fetch(segmentUrl).then(function(r) { return r.json(); }).catch(function() { return []; }),
+        docsightJson('/api/correlation?hours=' + hours + '&sources=modem,speedtest,events,capture' + (endParam ? '&end=' + encodeURIComponent(endParam) : '')),
+        fetch(weatherUrl).then(function(r) { return r.ok ? r.json() : []; }).catch(function() { return []; }),
+        fetch(segmentUrl).then(function(r) { return r.ok ? r.json() : []; }).catch(function() { return []; }),
         _corrFetchReachability(startEpoch, endEpoch, 300).catch(function() {
             return {state: 'fetch_error', targets: []};
         })
@@ -198,8 +195,8 @@ function loadCorrelationData() {
             var data = Array.isArray(results[0]) ? results[0] : [];
             _corrCmState = results[3].state;
             _corrTargetData = results[3].targets;
-            _corrWeatherData = results[1] || [];
-            _corrSegmentData = results[2] || [];
+            _corrWeatherData = Array.isArray(results[1]) ? results[1] : [];
+            _corrSegmentData = Array.isArray(results[2]) ? results[2] : [];
             loading.hidden = true;
             _correlationData = data;
             var hasReachability = _corrTargetData.some(function(entry) { return entry.samples && entry.samples.length > 0; });
@@ -852,12 +849,7 @@ function _corrExportCSV() {
     var reachabilityBuckets = _corrChartState && _corrChartState.reachabilityBuckets ? _corrChartState.reachabilityBuckets : [];
     if ((!_correlationData || _correlationData.length === 0) && reachabilityBuckets.length === 0) return;
     var rows = CorrelationData.csvRows(_correlationData, reachabilityBuckets);
-    var blob = new Blob([rows.join('\n')], { type: 'text/csv' });
-    var link = document.createElement('a');
-    link.download = 'correlation-data-' + new Date().toISOString().slice(0, 10) + '.csv';
-    link.href = URL.createObjectURL(blob);
-    link.click();
-    URL.revokeObjectURL(link.href);
+    docsightDownloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), 'correlation-data-' + new Date().toISOString().slice(0, 10) + '.csv');
 }
 
 function renderCorrelationTable(data) {
@@ -904,10 +896,9 @@ function renderCorrelationTable(data) {
         var details = '';
 
         if (src === 'modem') {
-            var h = e.health || 'unknown';
-            var badge = '<span class="st-health-badge health-' + h + '">' + (_corrHealthLabels[h] || h) + '</span>';
+            var h = docsightHealthClass(e.health);
+            msg = '<span class="st-health-badge health-' + h + '">' + escapeHtml(_corrHealthLabels[h] || h) + '</span>';
             src = '<span class="corr-tone-accent">' + escapeHtml(T.correlation_source_modem) + '</span>';
-            msg = badge;
             var modemDetails = [
                 T.correlation_tt_snr + ' ' + (e.ds_snr_min != null ? e.ds_snr_min + ' dB' : ''),
                 T.event_power + ' ' + (e.ds_power_avg != null ? e.ds_power_avg + ' dBmV' : ''),
@@ -916,11 +907,11 @@ function renderCorrelationTable(data) {
             if (e.ds_uncorrectable_errors != null) {
                 modemDetails.push(T.correlation_tt_errors + ' ' + e.ds_uncorrectable_errors);
             }
-            details = modemDetails.join(' | ');
+            details = escapeHtml(modemDetails.join(' | '));
         } else if (src === 'speedtest') {
             src = '<span class="corr-tone-good">' + escapeHtml(T.correlation_source_speedtest) + '</span>';
-            msg = (e.download_mbps ? e.download_mbps.toFixed(1) + ' / ' + (e.upload_mbps || 0).toFixed(1) + ' Mbps' : '');
-            details = T.speedtest_ping + ' ' + (e.ping_ms || '') + ' ms | Jitter ' + (e.jitter_ms || '') + ' ms';
+            msg = escapeHtml(e.download_mbps ? e.download_mbps.toFixed(1) + ' / ' + (e.upload_mbps || 0).toFixed(1) + ' Mbps' : '');
+            details = escapeHtml(T.speedtest_ping + ' ' + (e.ping_ms || '') + ' ms | Jitter ' + (e.jitter_ms || '') + ' ms');
         } else if (src === 'capture') {
             var scStatus = e.status || '';
             var scTone = scStatus === 'completed' ? 'good'
@@ -930,7 +921,7 @@ function renderCorrelationTable(data) {
             src = '<span class="corr-tone-' + scTone + '">' + escapeHtml(T.correlation_source_capture) + '</span>';
             if (scStatus === 'completed' || scStatus === 'fired') {
                 msg = escapeHtml(T.sc_action_capture);
-                details = e.linked_result_id ? 'Result #' + e.linked_result_id : '';
+                details = e.linked_result_id ? 'Result #' + escapeHtml(String(e.linked_result_id)) : '';
             } else if (scStatus === 'suppressed') {
                 msg = escapeHtml(T.sc_status_suppressed);
                 details = escapeHtml(e.suppression_reason || '');
@@ -944,6 +935,8 @@ function renderCorrelationTable(data) {
             src = '<span class="corr-tone-' + sevTone + '">' + escapeHtml(_sevLabels[eventSeverity]) + '</span>';
             msg = formatEventMessage(e);
             details = escapeHtml(_eventTypeLabel(e.event_type) || '');
+        } else {
+            src = escapeHtml(String(src || ''));
         }
 
         tr.innerHTML = docsightHTML('<td data-label="' + escapeHtml(T.timestamp) + '" class="correlation-cell-timestamp">' + ts + '</td>'

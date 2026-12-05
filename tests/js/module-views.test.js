@@ -323,6 +323,7 @@ test('Journal and Speedtest activation does not rebind listeners or start timers
 
 test('Evidence retains unavailable status and hint while omitting impossible view actions', () => {
     const {context, elements} = browser(['evidence-items', 'view-journal']);
+    run(context, 'app/static/js/utils.js');
     run(context, 'app/modules/evidence/static/main.js');
     const items = ['journal', 'bqm', 'speedtest'].map(key => ({
         key, status: 'unavailable', hint_key: 'missing',

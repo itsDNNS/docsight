@@ -36,19 +36,21 @@ function loadSmartCaptureHistory() {
                 var tr = document.createElement('tr');
                 var ts = ex.created_at ? escapeHtml(formatDocsightTime(ex.created_at, 'datetime', true)) : '';
                 var trigger = escapeHtml(ex.trigger_type || '');
-                var label = statusLabels[ex.status] || ex.status;
+                var knownStatus = Object.prototype.hasOwnProperty.call(statusLabels, ex.status);
+                var statusClass = knownStatus ? ex.status : 'pending';
+                var label = (knownStatus && statusLabels[ex.status]) || String(ex.status || '');
                 var detail = '';
                 if (ex.suppression_reason) {
                     detail = escapeHtml(ex.suppression_reason);
                 } else if (ex.linked_result_id) {
-                    detail = 'Result #' + ex.linked_result_id;
+                    detail = 'Result #' + escapeHtml(String(ex.linked_result_id));
                 } else if (ex.last_error) {
                     detail = escapeHtml(ex.last_error);
                 }
                 // Dynamic content sanitized via escapeHtml before insertion
                 tr.innerHTML = docsightHTML('<td class="sc-history-time dt-primary">' + ts + '</td>'
                     + '<td>' + trigger + '</td>'
-                    + '<td class="dt-primary"><span class="sc-status-' + escapeHtml(ex.status) + '">' + escapeHtml(label) + '</span></td>'
+                    + '<td class="dt-primary"><span class="sc-status-' + statusClass + '">' + escapeHtml(label) + '</span></td>'
                     + '<td class="sc-history-detail">' + detail + '</td>');
                 tbody.appendChild(tr);
             });
@@ -63,6 +65,12 @@ function loadSmartCaptureHistory() {
 }
 
 /* ── Smart Capture Guardrails Summary ── */
+function formatDuration(seconds) {
+    if (seconds >= 3600) return Math.round(seconds / 3600) + 'h';
+    if (seconds >= 60) return Math.round(seconds / 60) + ' min';
+    return seconds + 's';
+}
+
 function updateGuardrailsSummary() {
     var el = document.getElementById('sc-guardrails-summary');
     var cooldownEl = document.getElementById('sc_global_cooldown');
@@ -74,23 +82,13 @@ function updateGuardrailsSummary() {
     var maxPerHour = parseInt(maxEl.value) || 1;
     var speedtestInterval = speedtestIntervalEl ? (parseInt(speedtestIntervalEl.value) || 0) : 0;
     var speedtestDaily = speedtestDailyEl ? (parseInt(speedtestDailyEl.value) || 0) : 0;
-    var cooldownStr;
-    if (cooldown >= 3600) cooldownStr = Math.round(cooldown / 3600) + 'h';
-    else if (cooldown >= 60) cooldownStr = Math.round(cooldown / 60) + ' min';
-    else cooldownStr = cooldown + 's';
-    var speedtestIntervalStr;
-    if (speedtestInterval >= 3600) speedtestIntervalStr = Math.round(speedtestInterval / 3600) + 'h';
-    else if (speedtestInterval >= 60) speedtestIntervalStr = Math.round(speedtestInterval / 60) + ' min';
-    else speedtestIntervalStr = speedtestInterval + 's';
-    var tpl = T.sc_guardrails_summary;
-    el.textContent = tpl
+    el.textContent = T.sc_guardrails_summary
         .replace('%max%', maxPerHour)
-        .replace('%cooldown%', cooldownStr)
+        .replace('%cooldown%', formatDuration(cooldown))
         .replace('%speedtestMax%', speedtestDaily)
-        .replace('%speedtestInterval%', speedtestIntervalStr);
+        .replace('%speedtestInterval%', formatDuration(speedtestInterval));
 }
 
-// Initialize guardrails summary on load and input
 function init() {
     updateGuardrailsSummary();
     ['sc_global_cooldown', 'sc_max_actions_per_hour', 'sc_speedtest_min_interval', 'sc_speedtest_max_actions_per_day'].forEach(function(id) {

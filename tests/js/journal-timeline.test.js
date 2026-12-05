@@ -40,6 +40,15 @@ test('a single moment spans a day; missing readings fall back to fixed scales', 
     assert.deepEqual([sc.speedMax, sc.speedStep], [100, 25]);
 });
 
+test('a case chart with far more points than the call stack holds still finds its scales', () => {
+    const data = Array.from({length: 150000}, (_, i) => ({source: i % 2 ? 'modem' : 'speedtest',
+        _ms: T0 + i * 1000, ds_snr_min: 30 + (i % 7), download_mbps: 100 + (i % 50)}));
+    const sc = load().journalTimelineScales(data, 800, 280);
+    assert.deepEqual([sc.tMin, sc.tMax], [T0, T0 + 149999 * 1000]);
+    assert.deepEqual([sc.snrMin, sc.snrMax], [28, 38]);
+    assert.equal(sc.speedMax, Math.ceil(148 * 1.1)); // speedtests sit on even indexes, the fastest at 148 Mbps
+});
+
 test('the case chart SNR line skips a missing value and plots a measured 0 at its position', () => {
     const context = load();
     const calls = [];

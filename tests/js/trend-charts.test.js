@@ -15,7 +15,7 @@ function engine() {
             getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
             documentElement: {getAttribute: () => 'dark'},
         },
-        uPlot: Chart, T: {}, setTimeout: fn => fn(),
+        uPlot: Chart, T: {}, setTimeout: fn => fn(), clearTimeout() {},
         DOCSightCorrelationData: require('../../app/static/js/correlation-data.js'),
         ResizeObserver: class { observe() {} disconnect() {} },
     };

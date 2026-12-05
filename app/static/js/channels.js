@@ -91,7 +91,11 @@ function parseChannelHash() {
     var qIdx = hash.indexOf('?');
     if (qIdx === -1) return {};
     var query = hash.substring(qIdx + 1);
-    decodeURI(query); // Preserve the prior URIError for malformed percent escapes.
+    try {
+        decodeURI(query);
+    } catch (e) {
+        return {};
+    }
     var params = {};
     new URLSearchParams(query.replace(/\+/g, '%2B')).forEach(function(value, key) {
         params[key] = value;
@@ -199,10 +203,10 @@ function initChannelView() {
                 var selectorKeys = params.selectors ? params.selectors.split(',') : [];
                 var channelIds = params.channels ? params.channels.split(',') : [];
                 var dir = params.dir || 'ds';
-                fetch(docsightUrl('/api/channels'))
-                    .then(function(r) { return r.json(); })
+                docsightJson('/api/channels')
                     .then(function(data) {
-                        var available = dir === 'ds' ? (data.ds_channels || []) : (data.us_channels || []);
+                        var available = dir === 'ds' ? data.ds_channels : data.us_channels;
+                        if (!Array.isArray(available)) available = [];
                         _compareChannels = [];
                         var requested = selectorKeys.length ? selectorKeys : channelIds;
                         requested.forEach(function(value) {
@@ -544,11 +548,7 @@ function loadChannelStatus() {
     var seq = ++_channelStatusRequestSeq;
     if (loading) loading.hidden = false;
     writeChannelHash();
-    return fetch(docsightUrl('/api/channel-status?range=' + encodeURIComponent(range)))
-        .then(function(r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        })
+    return docsightJson('/api/channel-status?range=' + encodeURIComponent(range))
         .then(function(data) {
             if (seq !== _channelStatusRequestSeq) return;
             renderChannelStatus(data, range);
@@ -607,11 +607,7 @@ function loadStatusTrack(container, query, options) {
     container._statusTrackSeq = seq;
     container.setAttribute('aria-busy', 'true');
     if (!container.firstChild) container.appendChild(_channelStatusEl('div', 'skeleton cs-track-skeleton'));
-    return fetch(docsightUrl('/api/channel-status?' + query))
-        .then(function(r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        })
+    return docsightJson('/api/channel-status?' + query)
         .catch(function() { return null; })
         .then(function(data) {
             if (container._statusTrackSeq !== seq) return false;
@@ -639,11 +635,7 @@ var _statusTrackDay = null;
 function _statusTrackDayData() {
     if (_statusTrackDay && Date.now() - _statusTrackDay.at < 60000) return _statusTrackDay.promise;
     var entry = { at: Date.now() };
-    entry.promise = fetch(docsightUrl('/api/channel-status?range=1d'))
-        .then(function(r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        })
+    entry.promise = docsightJson('/api/channel-status?range=1d')
         .catch(function() {
             if (_statusTrackDay === entry) _statusTrackDay = null;
             return null;
@@ -695,12 +687,11 @@ var _channelsLoaded = false;
 function loadChannelList(callback) {
     if (_channelsLoaded) { if (callback) callback(); return; }
     var sel = document.getElementById('channel-select');
-    fetch(docsightUrl('/api/channels'))
-        .then(function(r) { return r.json(); })
+    docsightJson('/api/channels')
         .then(function(data) {
-            sel.innerHTML = docsightHTML('<option value="">' + T.select_channel + '</option>');
-            var ds = data.ds_channels || [];
-            var us = data.us_channels || [];
+            sel.innerHTML = docsightHTML('<option value="">' + escapeHtml(T.select_channel) + '</option>');
+            var ds = Array.isArray(data.ds_channels) ? data.ds_channels : [];
+            var us = Array.isArray(data.us_channels) ? data.us_channels : [];
             if (ds.length) {
                 var grp = document.createElement('optgroup');
                 grp.label = T.downstream_channels;
@@ -815,7 +806,10 @@ function _fetchChannelWeatherForTimestamps(timestamps) {
     var wr = _getChannelWeatherRange(timestamps);
     if (!wr) return Promise.resolve([]);
     var url = docsightUrl('/api/weather/range?start=' + encodeURIComponent(wr.start) + '&end=' + encodeURIComponent(wr.end));
-    return fetch(url).then(function(r) { return r.json(); }).catch(function() { return []; });
+    return fetch(url)
+        .then(function(r) { return r.ok ? r.json() : []; })
+        .then(function(data) { return Array.isArray(data) ? data : []; })
+        .catch(function() { return []; });
 }
 
 function _updateChannelTempToggle() {
@@ -1027,12 +1021,11 @@ function loadChannelTimeline() {
     var identityParam = ref.usesSelector
         ? 'selector=' + encodeURIComponent(ref.selector)
         : 'channel_id=' + encodeURIComponent(ref.legacyId);
-    fetch(docsightUrl('/api/channel-history?' + identityParam + '&direction=' + direction + '&range=' + encodeURIComponent(days)))
-        .then(function(r) { return r.json(); })
+    docsightJson('/api/channel-history?' + identityParam + '&direction=' + direction + '&range=' + encodeURIComponent(days))
         .then(function(data) {
             if (requestId !== _channelTimelineRequestSeq) return;
             loadingEl.hidden = true;
-            if (!data || data.length === 0) {
+            if (!Array.isArray(data) || data.length === 0) {
                 _lastChannelTimelineData = null;
                 _lastChannelWeather = null;
                 _lastChannelTimelineContext = null;
@@ -1163,8 +1156,9 @@ function populateCompareChannelList(data) {
     var dir = getCompareDirection();
     var sel = document.getElementById('compare-channel-select');
     updateCompareActionLabels();
-    sel.innerHTML = docsightHTML('<option value="">' + T.select_channel + '</option>');
-    var channels = dir === 'ds' ? (data.ds_channels || []) : (data.us_channels || []);
+    sel.innerHTML = docsightHTML('<option value="">' + escapeHtml(T.select_channel) + '</option>');
+    var channels = dir === 'ds' ? data.ds_channels : data.us_channels;
+    if (!Array.isArray(channels)) channels = [];
     channels.forEach(function(ch) {
         var ref = _channelReference(ch);
         var already = _compareChannels.some(function(c) { return c.key === ref.key; });
@@ -1188,8 +1182,7 @@ function loadCompareChannelList(data) {
         populateCompareChannelList(data);
         return;
     }
-    fetch(docsightUrl('/api/channels'))
-        .then(function(r) { return r.json(); })
+    docsightJson('/api/channels')
         .then(function(payload) {
             populateCompareChannelList(payload);
         })
@@ -1258,10 +1251,10 @@ window.addCompareChannel = addCompareChannel;
 
 function addAllCompareChannels() {
     var dir = getCompareDirection();
-    fetch(docsightUrl('/api/channels'))
-        .then(function(r) { return r.json(); })
+    docsightJson('/api/channels')
         .then(function(data) {
-            var channels = dir === 'ds' ? (data.ds_channels || []) : (data.us_channels || []);
+            var channels = dir === 'ds' ? data.ds_channels : data.us_channels;
+            if (!Array.isArray(channels)) channels = [];
             if (channels.length === 0) {
                 clearCompareChannels();
                 _showCompareEmpty('select');
@@ -1510,16 +1503,18 @@ function loadCompareCharts() {
     chartsEl.hidden = true;
     DOCSightEmptyState.hide(emptyEl);
 
-    fetch(docsightUrl('/api/channel-compare?' + identityName + '=' + encodeURIComponent(identities) + '&direction=' + dir + '&range=' + encodeURIComponent(days)))
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
+    docsightJson('/api/channel-compare?' + identityName + '=' + encodeURIComponent(identities) + '&direction=' + dir + '&range=' + encodeURIComponent(days))
+        .then(function(raw) {
             if (requestId !== _compareRequestSeq) return;
             loadingEl.hidden = true;
 
             // Build unified timestamp list from all channels
+            var data = {};
             var tsSet = {};
             _compareChannels.forEach(function(ch) {
-                var chData = data[_compareDataKey(ch, usesSelectors)] || [];
+                var key = _compareDataKey(ch, usesSelectors);
+                var chData = raw && Array.isArray(raw[key]) ? raw[key] : [];
+                data[key] = chData;
                 chData.forEach(function(d) { tsSet[d.timestamp] = true; });
             });
             var timestamps = Object.keys(tsSet).sort();
