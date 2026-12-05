@@ -245,6 +245,18 @@ class TestAdapterDispatch:
         assert isinstance(call_args[0][0], int)  # execution_id
         assert call_args[0][1] == event  # event dict
 
+    def test_adapter_crash_expires_the_execution(self, storage):
+        engine = SmartCaptureEngine(storage, _make_config())
+        engine.register_trigger(Trigger(event_type="modulation_change"))
+        adapter = MagicMock()
+        adapter.execute.side_effect = RuntimeError("token=secret-value")
+        engine.register_speedtest_adapter(adapter)
+        engine.evaluate([{"event_type": "modulation_change", "severity": "warning",
+                          "timestamp": "2026-03-15T10:00:00Z", "message": "drop"}])
+        row = storage.get_executions()[0]
+        assert row["status"] == "expired"
+        assert row["last_error"] == "adapter error: RuntimeError"
+
     def test_no_adapter_registered_stays_pending(self, storage):
         config = _make_config()
         engine = SmartCaptureEngine(storage, config)

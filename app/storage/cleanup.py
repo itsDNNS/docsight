@@ -2,11 +2,11 @@
 
 import logging
 import os
-import shutil
 from datetime import datetime, timedelta
 
 from ..tz import local_today, utc_now, utc_cutoff, local_to_utc, local_date_to_utc_range
 from .migrations import table_columns, table_exists
+from .sqlite import consistent_copy
 
 log = logging.getLogger("docsis.storage")
 
@@ -98,7 +98,7 @@ class CleanupMethods:
         # Safety backup
         backup_path = self.db_path + ".pre_utc_migration"
         if not os.path.exists(backup_path):
-            shutil.copy2(self.db_path, backup_path)
+            consistent_copy(self.db_path, backup_path)
             log.info("UTC migration: backup created at %s", backup_path)
 
         migrated_count = 0

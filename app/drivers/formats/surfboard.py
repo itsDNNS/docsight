@@ -4,18 +4,23 @@ from __future__ import annotations
 
 from ...types import DocsisDataFritz, RawChannel
 from .contract import ParseDiagnostic, ParseResult, diagnostic, docsis_split, ofdm_downstream
-from .primitives import hz_to_mhz
+from .primitives import hz_to_mhz, parse_finite_float
 
 
 _DOWNSTREAM_FIELDS = 9
 _UPSTREAM_FIELDS = 7
 
 
+def _entries(raw: object) -> list[str]:
+    """Split an HNAP channel string; a non-string payload yields no entries."""
+    return raw.split("|+|") if isinstance(raw, str) else []
+
+
 def parse_surfboard_downstream(raw: str) -> ParseResult[tuple[list[RawChannel], list[RawChannel]]]:
     docsis30: list[RawChannel] = []
     docsis31: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
-    for index, entry in enumerate((raw or "").split("|+|")):
+    for index, entry in enumerate(_entries(raw)):
         if not entry.strip():
             continue
         fields = entry.strip().split("^")
@@ -27,8 +32,8 @@ def parse_surfboard_downstream(raw: str) -> ParseResult[tuple[list[RawChannel], 
             modulation = fields[2].strip()
             channel_id = int(fields[3])
             frequency = hz_to_mhz(int(fields[4]))
-            power = float(fields[5].strip())
-            snr = float(fields[6].strip())
+            power = parse_finite_float(fields[5])
+            snr = parse_finite_float(fields[6])
             corrected = int(fields[7])
             uncorrected = int(fields[8])
             if "OFDM" in modulation.upper():
@@ -51,7 +56,7 @@ def parse_surfboard_upstream(raw: str) -> ParseResult[tuple[list[RawChannel], li
     docsis30: list[RawChannel] = []
     docsis31: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
-    for index, entry in enumerate((raw or "").split("|+|")):
+    for index, entry in enumerate(_entries(raw)):
         if not entry.strip():
             continue
         fields = entry.strip().split("^")
@@ -63,7 +68,7 @@ def parse_surfboard_upstream(raw: str) -> ParseResult[tuple[list[RawChannel], li
             channel_type = fields[2].strip()
             channel_id = int(fields[3])
             frequency = hz_to_mhz(int(fields[5]))
-            power = float(fields[6].strip())
+            power = parse_finite_float(fields[6])
             if "OFDMA" in channel_type.upper():
                 docsis31.append({
                     "channelID": channel_id, "type": "OFDMA", "frequency": frequency,

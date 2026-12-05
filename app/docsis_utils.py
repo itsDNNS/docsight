@@ -45,6 +45,8 @@ SUMMARY_HEALTH_RANK = {"good": 0, "tolerated": 1, "marginal": 2, "critical": 3}
 
 def to_float(value: Any) -> float | None:
     """Return ``value`` as a finite float, or ``None`` when it cannot be converted or is not finite."""
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):

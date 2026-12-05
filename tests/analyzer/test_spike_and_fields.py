@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from app.analyzer import analyze, _metric_healths
 from app.types import AnalysisResult
+from app.tz import parse_utc
 from tests.analyzer.factories import (
     make_data as _make_data,
     make_ds30 as _make_ds30,
@@ -44,6 +45,14 @@ class TestSpikeSuppression:
             "us_channels": [],
         }
 
+    def test_unparseable_spike_timestamp_no_change(self):
+        from app.analyzer import apply_spike_suppression
+        analysis = self._make_analysis_with_uncorr()
+        apply_spike_suppression(analysis, "not-a-timestamp")
+        assert analysis["summary"]["ds_uncorr_pct"] == 86.6
+        assert "uncorr_errors_critical" in analysis["summary"]["health_issues"]
+        assert "spike_suppression" not in analysis["summary"]
+
     def test_no_spike_no_change(self):
         """No spike timestamp — analysis stays unchanged."""
         from app.analyzer import apply_spike_suppression
@@ -54,11 +63,11 @@ class TestSpikeSuppression:
         assert analysis["summary"]["health"] == "critical"
         assert "spike_suppression" not in analysis["summary"]
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_recent_spike_no_suppression(self, mock_now):
         """Spike < 48h ago — still in observation period, no suppression."""
         from app.analyzer import apply_spike_suppression
-        mock_now.return_value = "2026-02-28T12:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-02-28T12:00:00Z")
         analysis = self._make_analysis_with_uncorr()
         apply_spike_suppression(analysis, "2026-02-27T14:00:00Z")
         assert analysis["summary"]["ds_uncorr_pct"] == 86.6
@@ -66,11 +75,11 @@ class TestSpikeSuppression:
         assert analysis["summary"]["health"] == "critical"
         assert "spike_suppression" not in analysis["summary"]
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_expired_spike_suppresses(self, mock_now):
         """Spike >= 48h ago — suppression active."""
         from app.analyzer import apply_spike_suppression
-        mock_now.return_value = "2026-03-01T15:00:00Z"  # 72.5h after spike
+        mock_now.now.return_value = parse_utc("2026-03-01T15:00:00Z")  # 72.5h after spike
         analysis = self._make_analysis_with_uncorr()
         apply_spike_suppression(analysis, "2026-02-27T14:30:00Z")
         assert analysis["summary"]["ds_uncorr_pct"] == 0.0
@@ -82,11 +91,11 @@ class TestSpikeSuppression:
         assert sup["last_spike"] == "2026-02-27T14:30:00Z"
         assert sup["expiry_hours"] == 48
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_expired_spike_other_issues_remain(self, mock_now):
         """Spike expired but other critical issues exist — health stays poor."""
         from app.analyzer import apply_spike_suppression
-        mock_now.return_value = "2026-03-01T15:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-03-01T15:00:00Z")
         analysis = self._make_analysis_with_uncorr(
             extra_issues=["snr_critical"]
         )
@@ -97,31 +106,31 @@ class TestSpikeSuppression:
         assert analysis["summary"]["health"] == "critical"
         assert analysis["summary"]["spike_suppression"]["active"] is True
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_expired_spike_warning_issues_marginal(self, mock_now):
         """Spike expired, only marginal issues remain — health becomes marginal."""
         from app.analyzer import apply_spike_suppression
-        mock_now.return_value = "2026-03-01T15:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-03-01T15:00:00Z")
         analysis = self._make_analysis_with_uncorr(
             extra_issues=["snr_marginal"]
         )
         apply_spike_suppression(analysis, "2026-02-27T14:00:00Z")
         assert analysis["summary"]["health"] == "marginal"
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_spike_at_exact_boundary(self, mock_now):
         """Spike exactly 48h ago — suppressed (>= boundary)."""
         from app.analyzer import apply_spike_suppression
-        mock_now.return_value = "2026-03-01T14:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-03-01T14:00:00Z")
         analysis = self._make_analysis_with_uncorr()
         apply_spike_suppression(analysis, "2026-02-27T14:00:00Z")
         assert analysis["summary"]["ds_uncorr_pct"] == 0.0
         assert analysis["summary"]["spike_suppression"]["active"] is True
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_expired_spike_preserves_uncomputable_uncorr_pct(self, mock_now):
         """Spike expiry must not turn partial/unsupported error rates into fake 0%."""
         from app.analyzer import apply_spike_suppression
-        mock_now.return_value = "2026-03-01T15:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-03-01T15:00:00Z")
         analysis = self._make_analysis_with_uncorr(uncorr_pct=None)
         analysis["summary"]["ds_correctable_errors"] = None
         analysis["summary"]["ds_uncorrectable_errors"] = 1000000
@@ -133,11 +142,11 @@ class TestSpikeSuppression:
         assert "uncorr_errors_critical" not in analysis["summary"]["health_issues"]
         assert analysis["summary"]["spike_suppression"]["active"] is True
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_expired_spike_does_not_hide_new_baseline_growth(self, mock_now):
         """Expired old spikes must not suppress new DOCSight-observed growth."""
         from app.analyzer import apply_cumulative_error_baseline, apply_spike_suppression
-        mock_now.return_value = "2026-03-01T15:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-03-01T15:00:00Z")
         previous = {
             "analysis_meta": {"analyzer_schema": 3},
             "summary": {
@@ -200,11 +209,11 @@ class TestSpikeSuppression:
         assert "uncorr_errors_critical" in analysis["summary"]["health_issues"]
         assert "spike_suppression" not in analysis["summary"]
 
-    @patch("app.analyzer.utc_now")
+    @patch("app.analyzer.datetime")
     def test_expired_spike_still_suppresses_old_baseline_delta(self, mock_now):
         """An expired observed spike is suppressed when no newer errors grew."""
         from app.analyzer import apply_cumulative_error_baseline, apply_spike_suppression
-        mock_now.return_value = "2026-03-01T15:00:00Z"
+        mock_now.now.return_value = parse_utc("2026-03-01T15:00:00Z")
         previous = cast(AnalysisResult, {
             "analysis_meta": {"analyzer_schema": 3},
             "summary": {

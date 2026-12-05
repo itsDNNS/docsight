@@ -15,7 +15,9 @@ def source_coverage(
     count = 0
     latest: tuple[str, Any] | None = None
     for row in rows:
-        raw_count = row.get("sample_count") or row.get("count") or 1
+        raw_count = row["sample_count"] if row.get("sample_count") is not None else row.get("count", 1)
+        if raw_count is None:
+            raw_count = 1
         try:
             count += int(raw_count)
         except (TypeError, ValueError):

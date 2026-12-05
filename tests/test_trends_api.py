@@ -158,6 +158,17 @@ class TestTrendsRangeEndpoint:
             resp = flask_client.get(f"/api/trends?range={range_name}")
             assert resp.status_code == 200, range_name
 
+    @pytest.mark.parametrize("query", ["", "&date="])
+    def test_legacy_day_defaults_to_today_in_the_configured_timezone(self, client, monkeypatch, query):
+        flask_client, storage = client
+        current_runtime().config_manager.save({"timezone": "Pacific/Kiritimati"})
+        days = []
+        monkeypatch.setattr("app.blueprints.data_bp.local_today", lambda tz: days.append(tz) or "2026-10-03")
+        monkeypatch.setattr(storage, "get_intraday_data", lambda day: days.append(day) or [])
+
+        assert flask_client.get(f"/api/trends?range=day{query}").status_code == 200
+        assert days == ["Pacific/Kiritimati", "2026-10-03"]
+
     def test_normalized_ranges_ignore_legacy_date_parameter(self, client):
         flask_client, storage = client
         storage.save_snapshot(_analysis(2.0))

@@ -28,16 +28,17 @@ import hmac
 import logging
 import ssl
 import time
+from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 import requests
-from requests.adapters import HTTPAdapter
 
 from .base import ModemDriver
 from .format_compat import unwrap
 from .formats.surfboard import parse_surfboard_hnap
 from ..types import DocsisData, DeviceInfo, ConnectionInfo
-from .utils import request_error_summary
+from .utils import make_legacy_tls_adapter, request_error_summary
 
 log = logging.getLogger("docsis.driver.surfboard")
 
@@ -54,27 +55,6 @@ _HNAP_MULTI_URI = '"http://purenetworks.com/HNAP1/GetMultipleHNAPs"'
 _HNAP_PRELOGIN_KEY = "withoutloginkey"
 
 _HAS_LEGACY_TLS = hasattr(ssl, "OP_LEGACY_SERVER_CONNECT")
-
-
-class _LegacyTLSAdapter(HTTPAdapter):
-    """HTTPS adapter for SURFboard modems with old TLS stacks.
-
-    Some SB8200 firmware only supports TLS 1.0/1.1 with legacy ciphers
-    that OpenSSL 3.x rejects at default security level 2.  This adapter
-    lowers the requirements just enough to allow the handshake.
-
-    Only mounted on the driver's session after a normal TLS handshake fails.
-    """
-
-    def init_poolmanager(self, *args, **kwargs):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        ctx.options |= ssl.OP_LEGACY_SERVER_CONNECT
-        ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
-        ctx.set_ciphers("DEFAULT:@SECLEVEL=1")
-        kwargs["ssl_context"] = ctx
-        super().init_poolmanager(*args, **kwargs)
 
 
 class SurfboardDriver(ModemDriver):
@@ -168,8 +148,14 @@ class SurfboardDriver(ModemDriver):
         return True
 
     def _mount_legacy_tls(self) -> None:
-        """Mount the legacy TLS adapter on the current session."""
-        self._session.mount("https://", _LegacyTLSAdapter())
+        """Mount the legacy TLS adapter on the current session.
+
+        Some SB8200 firmware only speaks TLS 1.0/1.1 with legacy ciphers and
+        no secure renegotiation, which OpenSSL 3.x rejects by default.
+        """
+        self._session.mount("https://", make_legacy_tls_adapter(
+            sec_level=1, legacy_server_connect=True, minimum_supported_version=True,
+        ))
 
     def _legacy_tls_active(self) -> bool:
         """Return True once legacy TLS has been tried or successfully used."""
@@ -533,6 +519,8 @@ class SurfboardDriver(ModemDriver):
             self._fresh_session()
             self._logged_in = False
             self.login()
+            if self._html_mode:
+                return self._html_get_docsis_data()
             try:
                 return self._fetch_docsis_data()
             except requests.ConnectionError:
@@ -560,6 +548,8 @@ class SurfboardDriver(ModemDriver):
             )
             self._logged_in = False
             self.login()
+            if self._html_mode:
+                return self._html_get_docsis_data()
             return self._fetch_docsis_data()
 
     def _fetch_docsis_data(self) -> DocsisData:
@@ -676,7 +666,7 @@ class SurfboardDriver(ModemDriver):
     # -- HNAP transport --
 
     def _hnap_post(self, action: str, body: dict[str, str], *,
-                   auth_algo: str | None = None) -> dict[str, object]:
+                   auth_algo: Callable[..., Any] | None = None) -> dict[str, object]:
         """Send an HNAP1 JSON POST request.
 
         HNAP_AUTH is sent on **every** request.  Before login the
@@ -750,5 +740,6 @@ class SurfboardDriver(ModemDriver):
             except requests.ConnectionError as e:
                 last_err = e
 
-        assert last_err is not None
+        if last_err is None:
+            raise RuntimeError(f"HNAP {action} request failed")
         raise last_err

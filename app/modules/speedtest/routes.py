@@ -1,6 +1,7 @@
 """Speedtest module routes."""
 
 import logging
+import threading
 import time
 
 import requests
@@ -96,7 +97,8 @@ def api_speedtest():
     if not ss:  # fetch directly without the local cache
         if demo:
             return jsonify([])
-        results, _ = SpeedtestClient.from_config(_config_manager).get_results_with_error(count)
+        with SpeedtestClient.from_config(_config_manager) as client:
+            results, _ = client.get_results_with_error(count)
         return jsonify([_enrich_speedtest(r) for r in results])
     # Sync through the collector that polling publishes once Smart Capture listens to it; while
     # another sync runs, or in demo mode, the page shows the cache at once
@@ -185,17 +187,25 @@ def api_speedtest_run():
     if _config_manager.is_demo_mode():
         return jsonify({"success": False, "error": "Not available in demo mode"}), 400
 
-    now = time.time()
-    runtime = current_runtime()
-    last_trigger_ts = runtime.derived_storage.value("speedtest_last_trigger", 0.0)
-    if now - last_trigger_ts < _TRIGGER_COOLDOWN:
-        remaining = int(_TRIGGER_COOLDOWN - (now - last_trigger_ts))
-        return jsonify({"success": False, "error": f"Rate limited, retry in {remaining}s"}), 429
+    derived = current_runtime().derived_storage
+    trigger_lock = derived.get("speedtest_trigger_lock", threading.Lock)
+    with trigger_lock:  # reserve the cooldown before the request, so concurrent clicks start one test
+        now = time.time()
+        last_trigger_ts = derived.value("speedtest_last_trigger", 0.0)
+        if now - last_trigger_ts < _TRIGGER_COOLDOWN:
+            remaining = int(_TRIGGER_COOLDOWN - (now - last_trigger_ts))
+            return jsonify({"success": False, "error": f"Rate limited, retry in {remaining}s"}), 429
+        derived.set_value("speedtest_last_trigger", now)
+
+    def release_cooldown():
+        with trigger_lock:
+            if derived.value("speedtest_last_trigger", 0.0) == now:
+                derived.set_value("speedtest_last_trigger", last_trigger_ts)
 
     try:
-        resp = SpeedtestClient.from_config(_config_manager).run(timeout=90)
+        with SpeedtestClient.from_config(_config_manager) as client:
+            resp = client.run(timeout=90)
         if resp.status_code in RUN_ACCEPTED:
-            runtime.derived_storage.set_value("speedtest_last_trigger", now)
             log.info("Speedtest manually triggered via UI")
             try:  # the queued result, so the page can wait for exactly this test
                 result_id = resp.json()["data"]["id"]
@@ -203,10 +213,13 @@ def api_speedtest_run():
                 result_id = None
             return jsonify({"success": True, "result_id": result_id if type(result_id) is int else None})
         else:
+            release_cooldown()
             error = f"Speedtest Tracker returned {resp.status_code}"
             log.warning("Manual speedtest trigger failed: %s", error)
             return jsonify({"success": False, "error": error}), 502
     except Exception as exc:
+        if not isinstance(exc, requests.ReadTimeout):  # the Tracker may have started a test after all
+            release_cooldown()
         # Exception texts can carry the Authorization header, so only the type is logged.
         log.warning("Manual speedtest trigger error: %s (%s)", public_error(exc), type(exc).__name__)
         if isinstance(exc, requests.Timeout):  # ConnectTimeout is also a ConnectionError

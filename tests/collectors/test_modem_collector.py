@@ -74,6 +74,14 @@ class TestModemCollector:
         assert m.driver.get_device_info.call_count == 2
         assert m.driver.get_connection_info.call_count == 1
 
+    def test_connection_info_with_unknown_speeds_is_kept(self):
+        m = _make_collector()
+        info = {"max_downstream_kbps": None, "max_upstream_kbps": None, "connection_type": "Cable"}
+        m.driver.get_connection_info.return_value = info
+
+        assert m.collector.collect().success is True
+        m.web.update_state.assert_any_call(connection_info=info)
+
     def test_collect_with_events(self):
         m = _make_collector()
         m.event_detector.check.return_value = [{"type": "power_change"}]

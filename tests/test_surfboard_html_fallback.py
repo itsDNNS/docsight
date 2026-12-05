@@ -358,6 +358,25 @@ class TestHtmlDeviceInfo:
 # -- Existing HNAP unchanged --
 
 
+class TestRecoverySwitchesToHtml:
+    @pytest.mark.parametrize("error", [
+        requests.ConnectionError("reset"),
+        requests.HTTPError(response=MagicMock(status_code=401)),
+    ], ids=["connection-error", "http-error"])
+    def test_relogin_into_html_mode_fetches_html_data(self, driver, error):
+        def login_into_html():
+            driver._html_mode = True
+
+        with patch.object(driver, "_fetch_docsis_data", side_effect=error) as hnap_fetch, \
+             patch.object(driver, "_fresh_session"), \
+             patch.object(driver, "login", side_effect=login_into_html), \
+             patch.object(driver, "_html_get_docsis_data", return_value={"html": True}) as html_fetch:
+            assert driver.get_docsis_data() == {"html": True}
+
+        hnap_fetch.assert_called_once()
+        html_fetch.assert_called_once()
+
+
 class TestExistingHnapUnchanged:
     def test_normal_hnap_login_unchanged(self, driver):
         """Verify the existing HNAP login flow still works when _do_login succeeds."""

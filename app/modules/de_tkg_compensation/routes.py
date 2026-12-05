@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from app.runtime import current_runtime
-from datetime import date, datetime, timezone
+from app.runtime import core_derived_storage, current_runtime
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -34,6 +34,8 @@ _ELIGIBILITY_FIELDS = {
     "force_majeure", "lawful_interruption", "missed_appointments",
 }
 MAX_MISSED_APPOINTMENTS = 100
+MAX_MONTHLY_FEE_CENTS = 10_000_000
+MAX_WINDOW_SPAN = timedelta(days=3653)
 _LETTER_FACT_FIELDS = CLAIM_FIELDS - {"status", "letter_text"}
 _GENERIC_VALIDATION_ERROR = (
     "technical_validation_failed",
@@ -63,6 +65,7 @@ _PUBLIC_VALIDATION_ERRORS = {
     "technical_missed_appointments_invalid": "Missed appointment count must be a non-negative integer",
     "technical_missed_appointments_limit": "Missed appointment count exceeds the technical maximum of 100",
     "technical_monthly_fee_invalid": "Monthly fee must be integer cents",
+    "technical_monthly_fee_limit": "Monthly fee exceeds the technical maximum of 10000000 cents",
     "technical_monthly_fee_negative": "Monthly fee cannot be negative",
     "technical_monthly_fee_required": "Monthly fee is required",
     "technical_origin_invalid": "Unknown candidate origin",
@@ -83,6 +86,7 @@ _PUBLIC_VALIDATION_ERRORS = {
     "technical_user_responsibility_invalid": "User-responsibility confirmation must be boolean",
     "technical_window_from_invalid": "Claim-window start must be a timestamp",
     "technical_window_from_timezone_invalid": "Claim-window start cannot be interpreted in the configured timezone",
+    "technical_window_limit": "Window exceeds the technical maximum of 3653 days",
     "technical_window_reversed": "Window end cannot precede window start",
     "technical_window_to_invalid": "Claim-window end must be a timestamp",
     "technical_window_to_timezone_invalid": "Claim-window end cannot be interpreted in the configured timezone",
@@ -95,15 +99,14 @@ def _error(code: str, message: str, status: int = 400):
 
 def _validation_error_response(exc: RuleValidationError, status: int = 400):
     # Answer with the catalog's own code and message, never with exception data.
-    for code, message in _PUBLIC_VALIDATION_ERRORS.items():
-        if exc.code == code:
-            return _error(code, message, status)
-    return _error(*_GENERIC_VALIDATION_ERROR, status)
+    message = _PUBLIC_VALIDATION_ERRORS.get(exc.code)
+    if message is None:
+        return _error(*_GENERIC_VALIDATION_ERROR, status)
+    return _error(exc.code, message, status)
 
 
 def _storage() -> ClaimStorage | None:
-    core = current_runtime().storage
-    return ClaimStorage(core.db_path) if core else None
+    return core_derived_storage(ClaimStorage)
 
 
 def _capabilities() -> dict[str, bool]:
@@ -160,6 +163,25 @@ def _missed_appointment_count(eligibility: dict) -> int:
     return count
 
 
+def _check_window(window_from, window_to) -> None:
+    if not window_from or not window_to:
+        return
+    try:
+        start, end = parse_timestamp(window_from), parse_timestamp(window_to)
+        reversed_window = end < start
+    except (TypeError, ValueError):  # a stored legacy value; the calculation validates it
+        return
+    if reversed_window:
+        raise RuleValidationError(
+            "technical_window_reversed", "Window end cannot precede window start"
+        )
+    if end - start > MAX_WINDOW_SPAN:
+        raise RuleValidationError(
+            "technical_window_limit",
+            f"Window exceeds the technical maximum of {MAX_WINDOW_SPAN.days} days",
+        )
+
+
 def _normalise_claim_payload(data, tz_name: str) -> dict:
     if not isinstance(data, dict):
         raise RuleValidationError("technical_json_object_required", "JSON object required")
@@ -189,18 +211,17 @@ def _normalise_claim_payload(data, tz_name: str) -> dict:
     for field in ("window_from", "window_to"):
         if field in payload:
             payload[field] = _utc_timestamp(payload[field], field, tz_name)
-    if payload.get("window_from") and payload.get("window_to"):
-        start = datetime.fromisoformat(payload["window_from"])
-        end = datetime.fromisoformat(payload["window_to"])
-        if end < start:
-            raise RuleValidationError(
-                "technical_window_reversed", "Window end cannot precede window start"
-            )
+    _check_window(payload.get("window_from"), payload.get("window_to"))
     if "monthly_fee_cents" in payload:
         fee = payload["monthly_fee_cents"]
         if fee is not None and (isinstance(fee, bool) or not isinstance(fee, int)):
             raise RuleValidationError(
                 "technical_monthly_fee_invalid", "Monthly fee must be integer cents"
+            )
+        if fee is not None and fee > MAX_MONTHLY_FEE_CENTS:
+            raise RuleValidationError(
+                "technical_monthly_fee_limit",
+                f"Monthly fee exceeds the technical maximum of {MAX_MONTHLY_FEE_CENTS} cents",
             )
     if "confirmed_days" in payload:
         days = payload["confirmed_days"]
@@ -455,6 +476,13 @@ def api_claim_update(claim_id):
     existing = storage.get(claim_id)
     if not existing:
         return _error("technical_claim_not_found", "Claim not found", 404)
+    try:
+        _check_window(
+            payload.get("window_from", existing.get("window_from")),
+            payload.get("window_to", existing.get("window_to")),
+        )
+    except RuleValidationError as exc:
+        return _validation_error_response(exc)
     if payload.get("letter_text") and not existing.get("letter_text"):
         return _error(
             "technical_letter_not_generated",

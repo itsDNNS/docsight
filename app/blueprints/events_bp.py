@@ -93,8 +93,8 @@ def api_events_list():
     _storage = current_runtime().storage
     if not _storage:
         return jsonify({"events": [], "unacknowledged_count": 0})
-    limit = request.args.get("limit", 200, type=int)
-    offset = request.args.get("offset", 0, type=int)
+    limit = max(1, min(request.args.get("limit", 200, type=int), 1000))
+    offset = max(0, request.args.get("offset", 0, type=int))
     try:
         filters = _event_filters_from_request()
     except ValueError:
@@ -105,7 +105,8 @@ def api_events_list():
         acknowledged=0,
         exclude_operational=filters["exclude_operational"],
         event_prefix=filters["event_prefix"],
-        severity=filters["severity"]
+        severity=filters["severity"],
+        event_type=filters["event_type"],
     )
     localize_timestamps(events, get_tz_name(current_runtime().config_manager))
     return jsonify({"events": events, "unacknowledged_count": unack})

@@ -1,4 +1,4 @@
-from app.aggregation import ThresholdContext, Window, aggregate_snapshot_period
+from app.aggregation import ThresholdContext, Window, aggregate_snapshot_period, source_coverage
 
 WINDOW = Window("2026-05-01T00:00:00Z", "2026-05-05T00:00:00Z")
 
@@ -192,3 +192,39 @@ def test_worst_power_and_snr_ignore_snapshots_without_measured_values():
 
     assert aggregate["worst"]["ds_snr_min"] == 34.0
     assert aggregate["worst"]["ds_power_min"] == 2.0
+
+
+def test_cumulative_error_counters_report_net_growth_not_raw_sum():
+    constant = [
+        _snapshot(f"2026-05-01T{hour:02d}:00:00Z", ds_correctable_errors=500, ds_uncorrectable_errors=500)
+        for hour in range(10)
+    ]
+    assert aggregate_snapshot_period(constant, window=WINDOW, thresholds=_thresholds())["totals"][
+        "ds_uncorrectable_errors"
+    ] == 0
+
+    growing = [
+        _snapshot("2026-05-01T00:00:00Z", ds_uncorrectable_errors=100),
+        _snapshot("2026-05-01T01:00:00Z", ds_uncorrectable_errors=130),
+        _snapshot("2026-05-01T02:00:00Z", ds_uncorrectable_errors=4),
+        _snapshot("2026-05-01T03:00:00Z", ds_uncorrectable_errors=9),
+    ]
+    totals = aggregate_snapshot_period(growing, window=WINDOW, thresholds=_thresholds())["totals"]
+    assert totals["ds_uncorrectable_errors"] == 30 + 4 + 5
+
+
+def test_single_snapshot_counter_growth_is_unknown():
+    snapshot = _snapshot("2026-05-01T00:00:00Z", ds_uncorrectable_errors=42)
+    totals = aggregate_snapshot_period([snapshot], window=WINDOW, thresholds=_thresholds())["totals"]
+    assert totals["ds_uncorrectable_errors"] is None
+    assert totals["uncorrectable_supported"] is True
+
+
+def test_source_coverage_keeps_explicit_zero_sample_count():
+    rows = [
+        {"timestamp": "2026-05-01T00:00:00Z", "sample_count": 0, "count": 5},
+        {"timestamp": "2026-05-01T01:00:00Z", "count": 0},
+        {"timestamp": "2026-05-01T02:00:00Z", "sample_count": None},
+        {"timestamp": "2026-05-01T03:00:00Z"},
+    ]
+    assert source_coverage(rows)["count"] == 0 + 0 + 1 + 1

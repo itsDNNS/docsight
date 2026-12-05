@@ -8,7 +8,7 @@ from typing import Any
 
 from ...types import DocsisDataFritz, RawChannel
 from .contract import ParseDiagnostic, ParseResult, diagnostic, docsis_result
-from .primitives import hz_to_mhz, normalize_modulation, parse_optional_finite_float
+from .primitives import hz_to_mhz, normalize_modulation, parse_finite_float, parse_optional_finite_float
 
 
 _CODA56_MODULATION = MappingProxyType({
@@ -52,10 +52,10 @@ def _is_plc_locked(row: dict[str, Any]) -> bool:
 
 def _coda56_ds_scqam(row: dict[str, Any]) -> RawChannel:
     code = int(row.get("modulation", -1))
-    snr = float(row["snr"])
+    snr = parse_finite_float(row["snr"])
     return {
         "channelID": int(row["channelId"]), "frequency": hz_to_mhz(row["frequency"]),
-        "powerLevel": float(row["signalStrength"]),
+        "powerLevel": parse_finite_float(row["signalStrength"]),
         "modulation": _CODA56_MODULATION.get(code, f"Unknown({code})"),
         "mer": snr, "mse": -snr,
         "corrErrors": int(row["correcteds"]), "nonCorrErrors": int(row["uncorrect"]),
@@ -65,7 +65,7 @@ def _coda56_ds_scqam(row: dict[str, Any]) -> RawChannel:
 def _coda56_us_scqam(row: dict[str, Any]) -> RawChannel:
     return {
         "channelID": int(row["channelId"]), "frequency": hz_to_mhz(row["frequency"]),
-        "powerLevel": float(row["signalStrength"]),
+        "powerLevel": parse_finite_float(row["signalStrength"]),
         "modulation": row.get("modtype", ""), "multiplex": row.get("scdmaMode", ""),
     }
 
@@ -74,8 +74,8 @@ def _coda56_ds_ofdm(row: dict[str, Any]) -> RawChannel:
     return {
         "channelID": int(row["receive"]), "type": "OFDM",
         "frequency": hz_to_mhz(row.get("Subcarr0freqFreq", "0")),
-        "powerLevel": float(row["plcpower"]), "modulation": "OFDM",
-        "mer": float(row["SNR"]), "mse": None,
+        "powerLevel": parse_finite_float(row["plcpower"]), "modulation": "OFDM",
+        "mer": parse_finite_float(row["SNR"]), "mse": None,
         "corrErrors": int(row["correcteds"]), "nonCorrErrors": int(row["uncorrect"]),
     }
 
@@ -111,6 +111,9 @@ def parse_coda56_us_ofdma(rows: list[dict[str, Any]]) -> ParseResult[list[RawCha
     channels: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
     for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append(_invalid("hitron_coda56_json", "upstream", index))
+            continue
         if str(row.get("state", "")).strip().upper() != "OPERATE":
             continue
         try:
@@ -140,10 +143,10 @@ def parse_hitron_coda56_json(
 
 
 def _coda4680_ds_scqam(row: dict[str, Any]) -> RawChannel:
-    snr = float(row["snr"])
+    snr = parse_finite_float(row["snr"])
     return {
         "channelID": int(row["channelId"]), "frequency": hz_to_mhz(row["frequency"]),
-        "powerLevel": float(row["signalStrength"]),
+        "powerLevel": parse_finite_float(row["signalStrength"]),
         "modulation": normalize_modulation(row.get("modulation", "")),
         "mer": snr, "mse": -snr,
         "corrErrors": int(row["correcteds"]), "nonCorrErrors": int(row["uncorrect"]),
@@ -154,7 +157,7 @@ def _coda4680_us_scqam(row: dict[str, Any]) -> RawChannel:
     modulation = normalize_modulation(row.get("modulationType") or row.get("modtype") or "")
     channel: RawChannel = {
         "channelID": int(row["channelId"]), "frequency": hz_to_mhz(row["frequency"]),
-        "powerLevel": float(row["signalStrength"]), "modulation": modulation,
+        "powerLevel": parse_finite_float(row["signalStrength"]), "modulation": modulation,
         "multiplex": "ATDMA",
     }
     if row.get("symbolrate") is not None:
@@ -166,7 +169,7 @@ def _coda4680_ds_ofdm(row: dict[str, Any]) -> RawChannel:
     return {
         "channelID": int(row["receive"]), "type": "OFDM",
         "frequency": hz_to_mhz(row.get("Subcarr0freqFreq", "")),
-        "powerLevel": float(row["plcpower"]), "modulation": "OFDM",
+        "powerLevel": parse_finite_float(row["plcpower"]), "modulation": "OFDM",
         "mer": None, "mse": None, "corrErrors": None, "nonCorrErrors": None,
     }
 
@@ -193,6 +196,9 @@ def parse_coda4680_us_ofdma(rows: list[dict[str, Any]]) -> ParseResult[list[RawC
     channels: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
     for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append(_invalid("hitron_coda4680_json", "upstream", index))
+            continue
         if str(row.get("state", "")).strip().upper() != "OPERATE":
             continue
         try:

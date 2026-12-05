@@ -283,6 +283,13 @@ class TestIndexRoute:
         assert resp.status_code == 200
         assert b"DOCSight" in resp.data
 
+    def test_index_renders_without_a_modem_reported_upstream_speed(self, client, sample_analysis):
+        current_runtime().update_state(
+            analysis=sample_analysis, connection_info={"max_downstream_kbps": 1000000, "max_upstream_kbps": None},
+        )
+        resp = client.get("/?lang=en")
+        assert (resp.status_code, "1000/0 MBit/s" in resp.get_data(as_text=True)) == (200, True)
+
     def test_dashboard_fragment_holds_only_what_the_refresh_swaps(self, client, sample_analysis):
         current_runtime().update_state(analysis=sample_analysis)
         full = client.get("/").get_data(as_text=True)
@@ -1328,8 +1335,10 @@ class TestIndexRoute:
         rendered, bootstrap = html.split('id="docsight-dashboard-bootstrap">', 1)
         assert issue not in rendered
         if issue.endswith("_tolerated"):
-            # Tolerated findings stay out of the findings list; only the snapshot panel labels them.
-            assert expected_label not in rendered
+            # Tolerated findings stay out of the findings list; only the modulation card labels them.
+            ds_card = rendered.split('data-modulation-dir="ds"', 1)[1].split('class="hero-modulation-card ', 1)[0]
+            assert expected_label in ds_card
+            assert rendered.count(expected_label) == 1
             translations = json.loads(bootstrap.split("</script>", 1)[0])["translations"]
             assert translations[f"issue_{issue}"] == expected_label
         else:

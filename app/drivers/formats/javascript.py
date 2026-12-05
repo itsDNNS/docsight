@@ -22,8 +22,8 @@ _STRING_LITERAL = re.compile(
     r"'(?P<single>(?:\\.|[^'\\])*)'|\"(?P<double>(?:\\.|[^\"\\])*)\"",
     re.DOTALL,
 )
-_CM3000_SINGLE = re.compile(r"'([^'\\]*(?:\\.[^'\\]*)*)'", re.DOTALL)
-_CM3000_DOUBLE = re.compile(r'"([^"\\]*(?:\\.[^"\\]*)*)"', re.DOTALL)
+_JS_ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)", re.DOTALL)
+_JS_SIMPLE_ESCAPES = MappingProxyType({"n": "\n", "r": "\r", "t": "\t"})
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _CM1000_FIELDS = 7
 _CM3000_FIELDS = MappingProxyType({
@@ -112,13 +112,10 @@ def extract_cm1000_tag_value_list(html: str, function_name: str) -> ParseResult[
     assignment = _CM1000_ASSIGNMENT.search(strip_javascript_comments(body))
     if assignment is None:
         return ParseResult(None)
-    literals: list[str] = []
-    for match in _STRING_LITERAL.finditer(assignment.group("value")):
-        value = match.group("single")
-        if value is None:
-            value = match.group("double")
-        literals.append(value.replace(r"\'", "'").replace(r'\"', '"').replace(r"\\", "\\"))
-    payload = "".join(literals)
+    payload = "".join(
+        value.replace(r"\'", "'").replace(r'\"', '"').replace(r"\\", "\\")
+        for value in _string_literals(assignment.group("value"))
+    )
     if not payload:
         return ParseResult(None)
     if split_cm1000_rows(payload) is None:
@@ -192,6 +189,26 @@ def parse_cm1000_javascript(html: str) -> ParseResult[DocsisDataFritz]:
     )
 
 
+def _string_literals(expression: str) -> list[str]:
+    """Raw contents of the quoted string literals in ``expression``, in source order."""
+    return [
+        match.group("single") if match.group("single") is not None else match.group("double")
+        for match in _STRING_LITERAL.finditer(expression)
+    ]
+
+
+def _js_unescape_char(match: re.Match[str]) -> str:
+    escape = match.group(1)
+    if escape[0] in "xu" and len(escape) > 1:
+        return chr(int(escape[1:], 16))
+    return _JS_SIMPLE_ESCAPES.get(escape, escape)
+
+
+def _js_unescape(value: str) -> str:
+    """Decode JavaScript string escapes without re-encoding non-ASCII text."""
+    return _JS_ESCAPE.sub(_js_unescape_char, value)
+
+
 def extract_cm3000_tag_value_list(html: str, function_name: str) -> str | None:
     body = extract_function_body(html, function_name)
     if not body:
@@ -208,10 +225,10 @@ def extract_cm3000_tag_value_list(html: str, function_name: str) -> str | None:
     if return_index != -1:
         expression = expression[:return_index]
     expression = expression.strip().rstrip(";").strip()
-    literals = _CM3000_SINGLE.findall(expression) + _CM3000_DOUBLE.findall(expression)
+    literals = _string_literals(expression)
     if not literals:
         return None
-    return "".join(bytes(value, "utf-8").decode("unicode_escape") for value in literals)
+    return "".join(_js_unescape(value) for value in literals)
 
 
 def split_cm3000_channels(raw: str, fields_per_channel: int) -> list[list[str]]:

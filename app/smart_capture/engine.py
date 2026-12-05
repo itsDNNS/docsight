@@ -94,7 +94,16 @@ class SmartCaptureEngine:
                         self._speedtest_adapter.execute(execution_id, ev)
                     except Exception as e:
                         log.error("Smart Capture: speedtest adapter error for #%d: %s",
-                                  execution_id, e)
+                                  execution_id, type(e).__name__)
+                        try:
+                            self._storage.update_execution(
+                                execution_id,
+                                status=ExecutionStatus.EXPIRED,
+                                last_error=f"adapter error: {type(e).__name__}",
+                                attempt_count=1,
+                            )
+                        except Exception:
+                            log.exception("Smart Capture: could not expire execution #%d", execution_id)
             else:
                 log.info("Smart Capture: suppressed %s -> %s (%s)",
                          ev["event_type"], CAPTURE_ACTION_TYPE, reason)

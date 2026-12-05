@@ -173,6 +173,32 @@ class TestBnetzWatcherCollect:
         assert marker.exists()
         assert "test.pdf" in marker.read_text()
 
+    @patch("app.modules.bnetz.collector.BnetzWatcherCollector._import_pdf")
+    def test_skips_a_directory_named_like_a_measurement(self, mock_import, tmp_path):
+        (tmp_path / "folder.pdf").mkdir()
+
+        c, *_ = self._make_collector(str(tmp_path))
+        result = c.collect()
+
+        assert result.data == {"imported": 0, "errors": 0}
+        mock_import.assert_not_called()
+        assert not (tmp_path / ".imported").exists()
+
+    @patch("app.modules.bnetz.collector.shutil.move", side_effect=OSError("read-only"))
+    @patch("app.modules.bnetz.collector.BnetzWatcherCollector._import_pdf")
+    def test_a_stored_file_that_cannot_be_moved_is_not_imported_again(self, mock_import, mock_move, tmp_path):
+        (tmp_path / "test.pdf").write_bytes(b"%PDF-test")
+
+        c, *_ = self._make_collector(str(tmp_path))
+        result = c.collect()
+
+        assert result.success is True
+        assert result.data == {"imported": 1, "errors": 0}
+        assert "test.pdf" in (tmp_path / ".imported").read_text()
+        assert (tmp_path / "test.pdf").exists()
+        assert c.collect().data == {"imported": 0, "errors": 0}
+        mock_import.assert_called_once()
+
     def test_get_status_includes_watch_dir(self):
         config_mgr = MagicMock()
         config_mgr.is_bnetz_watch_configured.return_value = True

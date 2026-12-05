@@ -24,6 +24,10 @@ class TestHelpers:
     def test_convert_date_rejects_trailing_text(self):
         assert _convert_date("2025-02-04<b>x</b>") is None
         assert _convert_date("04.02.2025 extra") is None
+
+    def test_convert_date_rejects_impossible_dates(self):
+        assert _convert_date("32.13.2026") is None
+        assert _convert_date("2026-99-99") is None
         assert _convert_date("not a date") is None
 
 

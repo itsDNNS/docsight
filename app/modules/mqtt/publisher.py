@@ -37,11 +37,11 @@ _ISSUE_LABELS = {
 _MQTT_UNSAFE_RE = re.compile(r"[#+\x00]")
 
 
-def _sanitize_topic(topic):
-    """Remove MQTT wildcard characters and normalize slashes."""
-    topic = _MQTT_UNSAFE_RE.sub("", topic)
+def _sanitize_topic(topic, default):
+    """Remove MQTT wildcard characters and normalize slashes; ``default`` when nothing is left."""
+    topic = _MQTT_UNSAFE_RE.sub("", topic or "")
     topic = re.sub(r"/+", "/", topic).strip("/")
-    return topic[:200]
+    return topic[:200].strip("/") or default
 
 
 def create_client(client_id, port, user=None, password=None, tls_insecure=False):
@@ -64,8 +64,8 @@ class MQTTPublisher:
                  tls_insecure=False, web_port=8765, public_url=""):
         self.host = host
         self.port = port
-        self.topic_prefix = _sanitize_topic(topic_prefix)
-        self.ha_prefix = _sanitize_topic(ha_prefix)
+        self.topic_prefix = _sanitize_topic(topic_prefix, "fritzbox/docsis")
+        self.ha_prefix = _sanitize_topic(ha_prefix, "homeassistant")
         self.public_url = public_url.rstrip("/") if public_url else f"http://docsight:{web_port}"
 
         self.client = create_client("docsight", port, user, password, tls_insecure)
@@ -129,9 +129,13 @@ class MQTTPublisher:
 
     def disconnect(self):
         if self._connected:
-            self.client.publish(self._status_topic, "offline", retain=True)
-        self.client.loop_stop()
+            info = self.client.publish(self._status_topic, "offline", retain=True)
+            try:
+                info.wait_for_publish(timeout=2)
+            except (RuntimeError, ValueError):
+                log.debug("MQTT offline status was not confirmed before disconnecting")
         self.client.disconnect()
+        self.client.loop_stop()
 
     def _build_device(self, device_info=None):
         """Build HA device object from device_info."""

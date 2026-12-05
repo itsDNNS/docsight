@@ -111,6 +111,9 @@ class TestLocalToUtc:
         result = local_to_utc("2026-01-15T12:00:00", "")
         assert result == "2026-01-15T12:00:00Z"
 
+    def test_empty_tz_keeps_a_single_z(self):
+        assert local_to_utc("2026-01-15T12:00:00Z", "") == "2026-01-15T12:00:00Z"
+
     def test_empty_ts(self):
         result = local_to_utc("", "Europe/Berlin")
         assert result == ""
@@ -131,6 +134,13 @@ class TestLocalToUtc:
     ("2025-06-01T12:00", None, datetime(2025, 6, 1, 12, 0, tzinfo=timezone.utc)),
     ("2999-01-01T00:00", "Europe/Berlin", None),
     ("garbage", "Europe/Berlin", False),
+    ("2025-06-01T12:00:00garbage", "Europe/Berlin", False),
+    ("2025-06-01T12:00:00+05:00", "Europe/Berlin", False),
+    ("2025-06-01T12:00Z", "Europe/Berlin", False),
+    ("2025-06-01T12:00:00.", "Europe/Berlin", False),
+    ("2025-06-01T12", "Europe/Berlin", False),
+    ("2025-6-1T12:00", "Europe/Berlin", False),
+    ("2025-06-01T12:00:60", "Europe/Berlin", False),
 ])
 def test_parse_window_end(value, tz_name, expected):
     assert parse_window_end(value, tz_name) == expected

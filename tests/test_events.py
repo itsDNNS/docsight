@@ -1294,6 +1294,35 @@ class TestEventsAPI:
         assert data["events"][0]["event_type"] == "device_reboot"
         assert data["unacknowledged_count"] == 1
 
+    @pytest.mark.parametrize(("query", "limit", "offset"), [
+        ("limit=0&offset=-5", 1, 0),
+        ("limit=-1", 1, 0),
+        ("limit=1000000&offset=3", 1000, 3),
+    ])
+    def test_event_list_clamps_paging(self, client, api_storage, monkeypatch, query, limit, offset):
+        calls = []
+        monkeypatch.setattr(api_storage, "get_events", lambda **kwargs: calls.append(kwargs) or [])
+        assert client.get(f"/api/events?{query}").status_code == 200
+        assert (calls[0]["limit"], calls[0]["offset"]) == (limit, offset)
+
+    def test_unacknowledged_count_follows_the_event_type_filter(self, client, api_storage):
+        ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        api_storage.save_event(ts, "warning", "power_change", "Power")
+        api_storage.save_event(ts, "warning", "snr_change", "SNR")
+        data = client.get("/api/events?event_type=power_change").get_json()
+        assert [e["event_type"] for e in data["events"]] == ["power_change"]
+        assert data["unacknowledged_count"] == 1
+
+    @pytest.mark.parametrize("prefix", ["%", "_", "power%", "\\"])
+    def test_event_prefix_wildcards_match_literally(self, client, api_storage, prefix):
+        ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        api_storage.save_event(ts, "info", "power_change", "Power")
+        api_storage.save_event(ts, "info", "xpower", "Other")
+        assert api_storage.get_events(event_prefix=prefix) == []
+        assert api_storage.get_event_count(event_prefix=prefix) == 0
+        assert [e["event_type"] for e in api_storage.get_events(event_prefix="power_")] == ["power_change"]
+        assert api_storage.get_event_count(event_prefix="power_") == 1
+
     def test_events_count_with_prefix(self, client, api_storage):
         ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         api_storage.save_event(ts, "info", "device_reboot", "Device rebooted")

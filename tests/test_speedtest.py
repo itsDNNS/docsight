@@ -298,6 +298,13 @@ class TestSpeedtestClient:
         client = SpeedtestClient("http://example.com:8999/", "tok")
         assert client.base_url == "http://example.com:8999"
 
+    def test_context_manager_closes_the_session(self):
+        with patch("app.modules.speedtest.client.requests.Session.close") as close:
+            with SpeedtestClient("http://example.com:8999", "tok") as client:
+                assert isinstance(client, SpeedtestClient)
+                close.assert_not_called()
+            close.assert_called_once_with()
+
     @pytest.mark.parametrize(("raised", "expected"), [
         (requests.ConnectionError("Connection refused"), "Cannot reach Speedtest Tracker"),
         (requests.Timeout("timed out"), "Speedtest Tracker timeout"),
@@ -615,7 +622,7 @@ class TestSpeedtestAPI:
 
     @patch("app.blueprints.polling_bp.SpeedtestClient")
     def test_api_test_speedtest_uses_saved_credentials(self, mock_client, speedtest_client):
-        mock_client.return_value.get_latest_with_error.return_value = ([], None)
+        mock_client.return_value.__enter__.return_value.get_latest_with_error.return_value = ([], None)
 
         resp = speedtest_client.post("/api/test-speedtest", json={
             "speedtest_tracker_url": "http://speedtest.local:8999",
@@ -627,6 +634,7 @@ class TestSpeedtestAPI:
         mock_client.assert_called_once_with(
             "http://speedtest.local:8999", "test-token", tls_insecure=False
         )
+        mock_client.return_value.__exit__.assert_called_once()
 
     @patch("app.modules.speedtest.client.requests.Session.get")
     def test_api_test_speedtest_allows_saved_destination_trailing_slash(
@@ -645,6 +653,14 @@ class TestSpeedtestAPI:
         assert resp.status_code == 200
         assert resp.get_json() == {"success": True, "results": 0}
         assert mock_get.call_args.args[0] == "http://speedtest.local:8999/api/v1/results"
+
+    @pytest.mark.parametrize("body", ["[]", "null", '{"speedtest_tracker_url": ["http://speedtest.local:8999"]}',
+                                      '{"speedtest_tracker_url": 5}'])
+    @patch("app.blueprints.polling_bp.SpeedtestClient")
+    def test_api_test_speedtest_needs_a_url_string(self, mock_client, speedtest_client, body):
+        resp = speedtest_client.post("/api/test-speedtest", data=body, content_type="application/json")
+        assert resp.get_json() == {"success": False, "error": "URL and token are required"}
+        mock_client.assert_not_called()
 
     @patch("app.blueprints.polling_bp.SpeedtestClient")
     def test_api_test_speedtest_keeps_the_saved_tls_policy(self, mock_client, speedtest_client):
@@ -828,6 +844,28 @@ class TestSpeedtestRun:
         resp = speedtest_client.post("/api/speedtest/run")
         assert resp.status_code == 502
         assert resp.get_json()["success"] is False
+        # A refused start frees the cooldown again.
+        assert current_runtime().derived_storage.value("speedtest_last_trigger", None) == 0.0
+
+    @patch("app.modules.speedtest.client.requests.Session.post")
+    def test_run_reserves_the_cooldown_before_the_request(self, mock_post, speedtest_client):
+        self._reset_rate_limit()
+        reserved = []
+
+        def post(*args, **kwargs):  # a second click now would see the cooldown
+            reserved.append(current_runtime().derived_storage.value("speedtest_last_trigger", 0.0))
+            return MagicMock(status_code=201)
+
+        mock_post.side_effect = post
+        assert speedtest_client.post("/api/speedtest/run").status_code == 200
+        assert len(reserved) == 1 and reserved[0] > 0.0
+
+    @patch("app.modules.speedtest.client.requests.Session.post")
+    def test_run_keeps_the_cooldown_when_the_reply_timed_out(self, mock_post, speedtest_client):
+        self._reset_rate_limit()
+        mock_post.side_effect = requests.ReadTimeout("read timed out")
+        assert speedtest_client.post("/api/speedtest/run").status_code == 504
+        assert current_runtime().derived_storage.value("speedtest_last_trigger", 0.0) > 0.0
 
     @pytest.mark.parametrize(("raised", "status", "error"), [
         (requests.ConnectionError("refused"), 502, "Cannot reach Speedtest Tracker"),

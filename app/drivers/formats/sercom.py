@@ -7,7 +7,7 @@ from typing import Any
 
 from ...types import DocsisDataFritz, RawChannel
 from .contract import ParseDiagnostic, ParseResult, diagnostic, docsis_result
-from .primitives import hz_to_mhz, normalize_modulation, parse_optional_finite_float
+from .primitives import hz_to_mhz, normalize_modulation, parse_finite_float, parse_optional_finite_float
 
 
 def _issue(direction: str, index: int, field: str | None = None, code: str = "invalid_row") -> ParseDiagnostic:
@@ -21,14 +21,17 @@ def parse_sercom_ds_scqam(rows: list[dict[str, Any]]) -> ParseResult[list[RawCha
     channels: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
     for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append(_issue("downstream", index))
+            continue
         try:
             modulation = normalize_modulation(row.get("qamD", ""))
             if not modulation or modulation in {"QAM_NONE", "NONE"}:
                 continue
-            snr = float(row["SNRD"])
+            snr = parse_finite_float(row["SNRD"])
             channels.append({
                 "channelID": int(row["DCIDD"]), "frequency": hz_to_mhz(row.get("FreqD", "")),
-                "powerLevel": float(row["PowerD"]), "modulation": modulation,
+                "powerLevel": parse_finite_float(row["PowerD"]), "modulation": modulation,
                 "mer": snr, "mse": -snr,
                 "corrErrors": int(row["correctedsD"]),
                 "nonCorrErrors": int(row["uncorrectedsD"]),
@@ -42,6 +45,9 @@ def parse_sercom_ds_ofdm(rows: list[dict[str, Any]]) -> ParseResult[list[RawChan
     channels: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
     for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append(_issue("downstream", index))
+            continue
         if str(row.get("PLC", "")).strip().upper() != "YES":
             continue
         if str(row.get("MDC1", "")).strip().upper() != "YES":
@@ -55,7 +61,7 @@ def parse_sercom_ds_ofdm(rows: list[dict[str, Any]]) -> ParseResult[list[RawChan
             channels.append({
                 "channelID": int(row["num"]), "type": "OFDM",
                 "frequency": hz_to_mhz(row.get("OFDMFreq", "")),
-                "powerLevel": float(row["PLC_power"]), "modulation": "OFDM",
+                "powerLevel": parse_finite_float(row["PLC_power"]), "modulation": "OFDM",
                 "mer": mer, "mse": None, "corrErrors": None, "nonCorrErrors": None,
             })
         except (KeyError, TypeError, ValueError):
@@ -72,6 +78,9 @@ def parse_sercom_us_scqam(rows: list[dict[str, Any]]) -> ParseResult[list[RawCha
     channels: list[RawChannel] = []
     diagnostics: list[ParseDiagnostic] = []
     for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append(_issue("upstream", index))
+            continue
         try:
             modulation = normalize_modulation(row.get("modulation", ""))
             upstream = str(row.get("upstream", "")).strip()
@@ -106,6 +115,8 @@ def _index_sort_key(name: str) -> int:
 def pivot_sercom_indexed_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     pivot: dict[str, dict[str, Any]] = {}
     for row in rows:
+        if not isinstance(row, dict):
+            continue
         name = str(row.get("name") or "").strip()
         if not name:
             continue

@@ -343,7 +343,7 @@ class SnapshotMethods:
             rows = conn.execute(
                 "SELECT timestamp, summary_json FROM snapshots "
                 "WHERE timestamp >= ? ORDER BY timestamp",
-                (anchor_start,),
+                (min(cutoff, anchor_start),),
             ).fetchall()
         return self._summary_rows_to_entries(rows, start_ts=cutoff)
 
@@ -354,7 +354,7 @@ class SnapshotMethods:
                 "SELECT timestamp, summary_json FROM snapshots "
                 "WHERE timestamp >= ? AND timestamp <= ? "
                 "ORDER BY timestamp",
-                (_unwrap_anchor_start(end_ts), end_ts),
+                (min(start_ts, _unwrap_anchor_start(end_ts)), end_ts),
             ).fetchall()
         return self._summary_rows_to_entries(rows, start_ts=start_ts, end_ts=end_ts)
 
@@ -371,7 +371,7 @@ class SnapshotMethods:
                 "SELECT timestamp, summary_json FROM snapshots "
                 "WHERE timestamp >= ? AND timestamp <= ? "
                 "ORDER BY timestamp",
-                (anchor_start, range_end),
+                (min(range_start, anchor_start), range_end),
             ).fetchall()
         return self._summary_rows_to_entries(
             rows,

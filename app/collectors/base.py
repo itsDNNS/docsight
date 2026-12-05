@@ -80,7 +80,7 @@ class Collector:
             return 0
 
         return min(
-            30 * (2 ** (self._consecutive_failures - 1)),
+            30 * (2 ** min(self._consecutive_failures - 1, 10)),
             self.MAX_PENALTY_SECONDS,
         )
 

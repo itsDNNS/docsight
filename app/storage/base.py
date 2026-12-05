@@ -21,7 +21,8 @@ class StorageBase(DatabaseAccess):
         self.db_path = db_path
         self.max_days = max_days
         self.tz_name = ""
-        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        if parent := os.path.dirname(db_path):
+            os.makedirs(parent, exist_ok=True)
         self._init_db()
 
     def _init_db(self):

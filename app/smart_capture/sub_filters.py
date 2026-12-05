@@ -11,21 +11,21 @@ from ..docsis_utils import qam_rank
 def modulation_sub_filter(config, event):
     """Filter modulation_change by direction and min QAM level."""
     details = event.get("details") or {}
-    changes = details.get("changes", [])
+    changes = details.get("changes") or []
     if not changes:
         return True
 
-    direction = config.get("sc_trigger_modulation_direction", "both")
-    min_qam = config.get("sc_trigger_modulation_min_qam", "")
+    direction = config.get("sc_trigger_modulation_direction") or "both"
+    min_qam = config.get("sc_trigger_modulation_min_qam") or ""
     min_rank = qam_rank(min_qam) if min_qam else 0
 
     qualifying = []
     for c in changes:
         # Direction filter
-        if direction != "both" and c.get("direction", "").upper() != direction.upper():
+        if direction != "both" and (c.get("direction") or "").upper() != direction.upper():
             continue
         # QAM threshold filter: trigger if current rank is at or below min_rank
-        if min_rank > 0 and c.get("current_rank", 0) > min_rank:
+        if min_rank > 0 and (c.get("current_rank") or 0) > min_rank:
             continue
         qualifying.append(c)
 
@@ -34,16 +34,19 @@ def modulation_sub_filter(config, event):
 
 def error_spike_sub_filter(config, event):
     """Filter error_spike by minimum delta."""
-    min_delta = int(config.get("sc_trigger_error_spike_min_delta", 0))
+    try:
+        min_delta = int(config.get("sc_trigger_error_spike_min_delta") or 0)
+    except (ValueError, TypeError):
+        min_delta = 0
     if min_delta <= 0:
         return True
     details = event.get("details") or {}
-    return details.get("delta", 0) >= min_delta
+    return (details.get("delta") or 0) >= min_delta
 
 
 def health_sub_filter(config, event):
     """Filter health_change by level (any_degradation or critical_only)."""
-    level = config.get("sc_trigger_health_level", "any_degradation")
+    level = config.get("sc_trigger_health_level") or "any_degradation"
     if level == "any_degradation":
         return True
     details = event.get("details") or {}
@@ -57,4 +60,4 @@ def packet_loss_sub_filter(config, event):
     except (ValueError, TypeError):
         min_pct = 5.0
     details = event.get("details") or {}
-    return details.get("packet_loss_pct", 0) >= min_pct
+    return (details.get("packet_loss_pct") or 0) >= min_pct

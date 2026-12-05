@@ -43,7 +43,7 @@ class BnetzStorage:
                 "verdict_download, verdict_upload, measurements_json, pdf_blob, source) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
-                    parsed_data.get("date", now[:10]),
+                    parsed_data.get("date") or now[:10],
                     now,
                     parsed_data.get("provider"),
                     parsed_data.get("tariff"),
@@ -73,33 +73,42 @@ class BnetzStorage:
         d["verdict"] = "deviation" if "deviation" in directions else "ok" if directions == ("ok", "ok") else "unknown"
         return d
 
+    _MEASUREMENT_COLUMNS = (
+        "SELECT id, date, timestamp, provider, tariff, "
+        "download_max_tariff, download_normal_tariff, download_min_tariff, "
+        "upload_max_tariff, upload_normal_tariff, upload_min_tariff, "
+        "download_measured_avg, upload_measured_avg, measurement_count, "
+        "verdict_download, verdict_upload, measurements_json, source, "
+        "length(pdf_blob) > 0 AS has_pdf "
+        "FROM bnetz_measurements "
+    )
+
+    @classmethod
+    def _hydrate_row(cls, row):
+        d = cls._summarized(row)
+        d["has_pdf"] = bool(d["has_pdf"])
+        raw = d.pop("measurements_json", None)
+        try:
+            d["measurements"] = json.loads(raw) if raw else None
+        except (json.JSONDecodeError, TypeError):
+            d["measurements"] = None
+        return d
+
     def get_bnetz_measurements(self, limit=50):
         """Return list of BNetzA measurements (without PDF blob), newest first."""
         with open_read(self.db_path) as conn:
             rows = conn.execute(
-                "SELECT id, date, timestamp, provider, tariff, "
-                "download_max_tariff, download_normal_tariff, download_min_tariff, "
-                "upload_max_tariff, upload_normal_tariff, upload_min_tariff, "
-                "download_measured_avg, upload_measured_avg, measurement_count, "
-                "verdict_download, verdict_upload, measurements_json, source, "
-                "length(pdf_blob) > 0 AS has_pdf "
-                "FROM bnetz_measurements ORDER BY date DESC LIMIT ?",
-                (limit,),
+                self._MEASUREMENT_COLUMNS + "ORDER BY date DESC LIMIT ?", (limit,),
             ).fetchall()
-        results = []
-        for r in rows:
-            d = self._summarized(r)
-            d["has_pdf"] = bool(d["has_pdf"])
-            raw = d.pop("measurements_json", None)
-            if raw:
-                try:
-                    d["measurements"] = json.loads(raw)
-                except (json.JSONDecodeError, TypeError):
-                    d["measurements"] = None
-            else:
-                d["measurements"] = None
-            results.append(d)
-        return results
+        return [self._hydrate_row(r) for r in rows]
+
+    def get_bnetz_measurement(self, measurement_id):
+        """Return one BNetzA measurement (without PDF blob) like get_bnetz_measurements, or None."""
+        with open_read(self.db_path) as conn:
+            row = conn.execute(
+                self._MEASUREMENT_COLUMNS + "WHERE id = ?", (measurement_id,),
+            ).fetchone()
+        return self._hydrate_row(row) if row else None
 
     def get_bnetz_pdf(self, measurement_id):
         """Return the original PDF bytes for a BNetzA measurement, or None."""

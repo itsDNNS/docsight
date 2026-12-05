@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from app import analyzer
@@ -662,11 +663,23 @@ class TestBnetzStorage:
         assert [bnetz_storage.get_bnetz_measurements()[0]["verdict"], bnetz_storage.get_latest_bnetz()["verdict"],
                 in_range[0]["verdict"]] == [verdict] * 3
 
+    def test_a_measurement_without_a_date_is_dated_today(self, bnetz_storage, sample_bnetz_parsed):
+        bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": None})
+        assert bnetz_storage.get_bnetz_measurements()[0]["date"] == datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
     def test_list_says_which_measurements_keep_their_protocol_pdf(self, bnetz_storage, sample_bnetz_parsed):
         bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": "2025-01-01"}, b"%PDF-1")
         bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": "2025-01-02"}, None, source="upload")
 
         assert [m["has_pdf"] for m in bnetz_storage.get_bnetz_measurements()] == [False, True]
+
+    def test_get_one_measurement_by_id_like_the_list(self, bnetz_storage, sample_bnetz_parsed):
+        older = bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": "2025-01-01"}, b"%PDF-1")
+        bnetz_storage.save_bnetz_measurement({**sample_bnetz_parsed, "date": "2025-01-02"})
+
+        listed = next(m for m in bnetz_storage.get_bnetz_measurements() if m["id"] == older)
+        assert bnetz_storage.get_bnetz_measurement(older) == listed
+        assert bnetz_storage.get_bnetz_measurement(9999) is None
 
     def test_get_pdf(self, bnetz_storage, sample_bnetz_parsed):
         mid = bnetz_storage.save_bnetz_measurement(sample_bnetz_parsed, b"%PDF-test-content")
@@ -760,3 +773,21 @@ class TestSignalSummary:
         assert len(materialized) == len(visible)
         assert len(decoded) <= len(visible)
         assert all('999' not in value for value in decoded)
+
+    def test_summary_queries_keep_rows_older_than_the_unwrap_anchor(self, storage):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        fmt = "%Y-%m-%dT%H:%M:%SZ"
+        old_ts = (now - timedelta(days=150)).strftime(fmt)
+        new_ts = (now - timedelta(days=1)).strftime(fmt)
+        with sqlite3.connect(storage.db_path) as conn:
+            conn.executemany(
+                'INSERT INTO snapshots (timestamp, summary_json, ds_channels_json, us_channels_json) VALUES (?, ?, ?, ?)',
+                [(ts, json.dumps({'ds_power_avg': 1.0}), '[]', '[]') for ts in (old_ts, new_ts)],
+            )
+        start = (now - timedelta(days=200)).strftime(fmt)
+        end = now.strftime(fmt)
+
+        assert [r['timestamp'] for r in storage.get_summary_since(200 * 24)] == [old_ts, new_ts]
+        assert [r['timestamp'] for r in storage.get_summary_between(start, end)] == [old_ts, new_ts]
+        range_rows = storage.get_summary_range(start[:10], end[:10])
+        assert [r['timestamp'] for r in range_rows] == [old_ts, new_ts]

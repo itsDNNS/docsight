@@ -71,7 +71,9 @@ def local_to_utc(local_ts, tz_name):
     """
     if not local_ts or not tz_name:
         # No timezone info: assume already UTC, just add Z
-        return local_ts + "Z" if local_ts else ""
+        if not local_ts:
+            return ""
+        return local_ts if local_ts.endswith("Z") else local_ts + "Z"
     local_dt = parse_utc(local_ts).replace(tzinfo=ZoneInfo(tz_name))
     return local_dt.astimezone(timezone.utc).strftime(UTC_FMT)
 

@@ -1,7 +1,9 @@
 """Focused MQTT regressions for error-counter null and raw semantics."""
 
 import json
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
+
+import pytest
 
 from app.analyzer import analyze
 from app.modules.mqtt.publisher import MQTTPublisher
@@ -83,3 +85,41 @@ def test_only_low_upstream_power_publishes_marginal_health():
     assert published["docsight/health"] == "marginal"
     assert published["docsight/health_details"] == "US power below ideal"
     assert json.loads(published["docsight/channel/us_ch3"])["health"] == "warning"
+
+
+@pytest.mark.parametrize(("prefix", "ha_prefix", "expected"), [
+    ("#/+", "///", ("fritzbox/docsis", "homeassistant")),
+    ("", "", ("fritzbox/docsis", "homeassistant")),
+    ("/home//docsight/", "ha/", ("home/docsight", "ha")),
+])
+def test_topics_without_a_usable_name_fall_back_to_the_defaults(prefix, ha_prefix, expected):
+    with patch("app.modules.mqtt.publisher.create_client"):
+        publisher = MQTTPublisher("broker", topic_prefix=prefix, ha_prefix=ha_prefix)
+    assert (publisher.topic_prefix, publisher.ha_prefix) == expected
+
+
+def test_disconnect_waits_for_the_offline_status_before_stopping_the_loop():
+    publisher = object.__new__(MQTTPublisher)
+    publisher.topic_prefix = "docsight"
+    publisher._connected = True
+    publisher.client = MagicMock()
+    publisher.disconnect()
+    info = publisher.client.publish.return_value
+    assert publisher.client.mock_calls == [
+        call.publish("docsight/status", "offline", retain=True),
+        call.publish().wait_for_publish(timeout=2),
+        call.disconnect(),
+        call.loop_stop(),
+    ]
+    info.wait_for_publish.assert_called_once_with(timeout=2)
+
+
+def test_disconnect_goes_ahead_when_the_offline_status_cannot_be_sent():
+    publisher = object.__new__(MQTTPublisher)
+    publisher.topic_prefix = "docsight"
+    publisher._connected = True
+    publisher.client = MagicMock()
+    publisher.client.publish.return_value.wait_for_publish.side_effect = RuntimeError("not queued")
+    publisher.disconnect()
+    publisher.client.disconnect.assert_called_once_with()
+    publisher.client.loop_stop.assert_called_once_with()

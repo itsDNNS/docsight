@@ -10,6 +10,8 @@ to file complaints with German ISPs.
 import logging
 import re
 
+from app.tz import valid_date
+
 log = logging.getLogger("docsis.bnetz_parser")
 
 # ── Regex patterns (verified against real BNetzA PDFs) ──
@@ -73,11 +75,14 @@ def _parse_de_float(s):
 
 
 def _convert_date(date_str):
-    """Convert DD.MM.YYYY to YYYY-MM-DD."""
-    parts = date_str.strip().split(".")
-    if len(parts) == 3:
-        return f"{parts[2]}-{parts[1]}-{parts[0]}"
-    return date_str
+    """Convert DD.MM.YYYY to YYYY-MM-DD, keep YYYY-MM-DD, reject anything else."""
+    if not date_str:
+        return None
+    date_str = date_str.strip()
+    m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", date_str)
+    if m:
+        date_str = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+    return date_str if valid_date(date_str) else None
 
 
 def _finding(clause):
@@ -133,16 +138,11 @@ def parse_bnetz_pdf(pdf_bytes):
         from pypdf import PdfReader
         from io import BytesIO
         reader = PdfReader(BytesIO(pdf_bytes))
+        page_texts = [page.extract_text() or "" for page in reader.pages]
     except Exception as e:
         raise ValueError(f"Cannot read PDF: {e}") from e
 
-    # Extract text from all pages
-    full_text = ""
-    page_texts = []
-    for page in reader.pages:
-        text = page.extract_text() or ""
-        page_texts.append(text)
-        full_text += text + "\n"
+    full_text = "".join(text + "\n" for text in page_texts)
 
     # ── Validate: is this a BNetzA Messprotokoll? ──
     if "Messprotokoll der Breitbandmessung" not in full_text:

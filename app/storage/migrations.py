@@ -41,7 +41,7 @@ def add_column_if_missing(
     conn: sqlite3.Connection, table: str, column: str, declaration: str
 ) -> bool:
     columns = table_columns(conn, table)
-    if not columns or column in columns:
+    if not columns or column.lower() in columns:
         return False
     quoted = table.replace('"', '""')
     conn.execute(f'ALTER TABLE "{quoted}" ADD COLUMN {declaration}')

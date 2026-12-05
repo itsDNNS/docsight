@@ -528,6 +528,40 @@ class TestEdgeCases:
         assert not _has_metric_approx(out, 'docsight_downstream_power_dbmv{')
         assert not _has_metric_approx(out, 'docsight_upstream_power_dbmv{')
 
+    def test_family_without_values_emits_no_help_or_type(self):
+        analysis = {
+            "summary": {"health": "good"},
+            "ds_channels": [{"channel_id": 1, "frequency": "474000000", "power": 3.0, "snr": None}],
+            "us_channels": [],
+        }
+        out = format_metrics(analysis, None, None, 0.0)
+        assert _has_metric(out, 'docsight_downstream_power_dbmv{channel_id="1",frequency="474"} 3.0')
+        assert "docsight_downstream_snr_db" not in out
+        assert "docsight_downstream_corrected_errors_total" not in out
+
+    def test_colliding_channel_labels_are_disambiguated_and_deduplicated(self):
+        analysis = {
+            "summary": {"health": "good"},
+            "ds_channels": [
+                {"channel_id": 1, "frequency": "474000000", "power": 3.0, "snr": 40.0, "docsis_version": "3.0"},
+                {"channel_id": 1, "frequency": "474000000", "power": 4.0, "snr": None, "docsis_version": "3.1"},
+                {"channel_id": 1, "frequency": "474000000", "power": 5.0, "snr": 38.0, "docsis_version": "3.1"},
+                {"channel_id": 2, "frequency": "482000000", "power": 1.0, "docsis_version": "3.0"},
+            ],
+            "us_channels": [],
+        }
+        out = format_metrics(analysis, None, None, 0.0)
+        power_lines = [line for line in out.splitlines() if line.startswith("docsight_downstream_power_dbmv{")]
+        assert power_lines == [
+            'docsight_downstream_power_dbmv{channel_id="1",frequency="474",docsis_version="3.0"} 3.0',
+            'docsight_downstream_power_dbmv{channel_id="1",frequency="474",docsis_version="3.1"} 4.0',
+            'docsight_downstream_power_dbmv{channel_id="2",frequency="482"} 1.0',
+        ]
+        # The label set of a channel does not depend on which metric has a value.
+        assert _has_metric(out, 'docsight_downstream_snr_db{channel_id="1",frequency="474",docsis_version="3.0"} 40.0')
+        # An exact duplicate is dropped as a whole, so no metric mixes values of two entries.
+        assert 'docsight_downstream_snr_db{channel_id="1",frequency="474",docsis_version="3.1"}' not in out
+
     def test_no_flask_import(self):
         """prometheus.py must not import Flask."""
         import importlib.util
