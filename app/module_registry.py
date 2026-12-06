@@ -61,12 +61,9 @@ class ModuleInfo:
 
 
 def validate_manifest(
-    raw: dict[str, Any], module_path: str, *, builtin: bool | None = None
+    raw: dict[str, Any], module_path: str, *, builtin: bool = False
 ) -> ModuleInfo:
     """Validate a raw manifest dict and return stable module metadata."""
-    if builtin is None:
-        norm = os.path.normpath(module_path).replace("\\", "/")
-        builtin = "/app/modules/" in norm
     errors = validate_manifest_contract(raw, builtin=builtin)
     if errors:
         raise ManifestError(errors[0])

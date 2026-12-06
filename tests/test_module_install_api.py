@@ -181,16 +181,112 @@ class TestModulesRegistry:
             assert isinstance(data, list)
 
 
+def _registry_entry(entry_id, download_url):
+    return {"id": entry_id, "name": entry_id, "version": "1.0.0",
+            "download_url": download_url, "min_app_version": "2026.1"}
+
+
+@pytest.mark.parametrize("route", ["/api/themes/install", "/api/modules/install", "/api/modules/uninstall"])
+def test_install_routes_refuse_api_tokens(route_app, route):
+    endpoint, _ = route_app.url_map.bind("localhost").match(route, method="POST")
+    assert route_app.view_functions[endpoint].docsight_token_access == "none"
+
+
+@pytest.mark.parametrize("route", ["/api/themes/install", "/api/modules/install", "/api/modules/uninstall"])
+@pytest.mark.parametrize("body", ["[]", '["id"]', '"id"', "not json", ""])
+def test_install_routes_reject_non_object_bodies(client, route, body):
+    with patch("app.blueprints.modules_bp.download_github_directory") as download, \
+         patch("app.blueprints.modules_bp.download_theme") as download_theme_mock:
+        response = client.post(route, data=body, content_type="application/json")
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+    download.assert_not_called()
+    download_theme_mock.assert_not_called()
+
+
 class TestModulesInstall:
+    REGISTRY_URL = "https://api.github.com/repos/itsDNNS/docsight-modules/contents/"
+
     @pytest.fixture(autouse=True)
     def _isolated_modules_dir(self, monkeypatch, tmp_path):
         monkeypatch.setenv("MODULES_DIR", str(tmp_path / "modules"))
+
+    @pytest.fixture(autouse=True)
+    def registry(self):
+        entries = [_registry_entry(mod_id, self.REGISTRY_URL + mod_id)
+                   for mod_id in ("community.test", "community.invalid", "community.claimant")]
+        with patch("app.blueprints.modules_bp.fetch_module_registry", return_value=entries) as fetch:
+            yield fetch
 
     def test_rejects_missing_fields(self, client):
         resp = client.post("/api/modules/install",
                            data=json.dumps({}),
                            content_type="application/json")
         assert resp.status_code == 400
+
+    def test_downloads_from_the_registry_not_the_browser(self, client, tmp_path):
+        calls = []
+
+        def fake_download(url, target_dir):
+            calls.append(url)
+            _write_manifest(target_dir, "1.0.0")
+            return True
+
+        with patch("app.blueprints.modules_bp.download_github_directory", side_effect=fake_download):
+            resp = client.post("/api/modules/install",
+                               json={"id": "community.test", "download_url": "https://api.github.com/attacker"})
+
+        assert resp.status_code == 200
+        assert calls == [self.REGISTRY_URL + "community.test"]
+
+    def test_module_missing_from_registry_is_not_downloaded(self, client, tmp_path):
+        with patch("app.blueprints.modules_bp.download_github_directory") as download:
+            resp = client.post("/api/modules/install",
+                               json={"id": "community.unlisted", "download_url": "https://api.github.com/x"})
+
+        assert resp.status_code == 404
+        assert resp.get_json() == {"success": False, "error": "Module is not in the registry"}
+        download.assert_not_called()
+        assert not (tmp_path / "modules" / "community.unlisted").exists()
+
+    @pytest.mark.parametrize("mod_id", [["community.test"], {"id": "x"}, 7, None, "community.test\n"])
+    def test_rejects_non_string_or_malformed_ids(self, client, mod_id):
+        with patch("app.blueprints.modules_bp.download_github_directory") as download:
+            resp = client.post("/api/modules/install", json={"id": mod_id})
+        assert resp.status_code == 400
+        download.assert_not_called()
+
+    @pytest.mark.parametrize("link_kind", ["dangling", "inside"])
+    def test_existing_symlink_target_is_untouched(self, client, tmp_path, link_kind):
+        modules_dir = tmp_path / "modules"
+        modules_dir.mkdir()
+        link_target = modules_dir / ("missing" if link_kind == "dangling" else "existing")
+        if link_kind == "inside":
+            link_target.mkdir()
+        entry = modules_dir / "community.test"
+        symlink_or_skip(entry, link_target, target_is_directory=True)
+
+        with patch("app.blueprints.modules_bp.download_github_directory") as download:
+            resp = client.post("/api/modules/install", json={"id": "community.test"})
+
+        assert resp.status_code == 409
+        assert resp.get_json() == {"success": False, "error": "Module already installed"}
+        download.assert_not_called()
+        assert entry.is_symlink()
+        assert link_target.exists() is (link_kind == "inside")
+
+    def test_install_holds_the_modules_lock(self, client):
+        from app.blueprints import modules_bp
+
+        def locked_download(_url, target_dir):
+            assert modules_bp._MODULES_LOCK.locked()
+            _write_manifest(target_dir, "1.0.0")
+            return True
+
+        with patch("app.blueprints.modules_bp.download_github_directory", side_effect=locked_download):
+            resp = client.post("/api/modules/install", json={"id": "community.test"})
+        assert resp.status_code == 200
+        assert not modules_bp._MODULES_LOCK.locked()
 
     def test_rejects_path_traversal(self, client):
         resp = client.post("/api/modules/install",
@@ -386,6 +482,12 @@ class TestModulesInstall:
 class TestThemesInstall:
     download_url = "https://api.github.com/repos/example/themes/contents/theme"
 
+    @pytest.fixture(autouse=True)
+    def registry(self):
+        entries = [_registry_entry(theme_id, self.download_url) for theme_id in ("fresh.theme", "root.alias")]
+        with patch("app.blueprints.modules_bp.fetch_theme_registry", return_value=entries) as fetch:
+            yield fetch
+
     @pytest.mark.parametrize("path_module,base,expected", [
         (posixpath, "/", "/root_alias"),
         (posixpath, "//", "//root_alias"),
@@ -481,7 +583,7 @@ class TestThemesInstall:
             symlink_or_skip(target, link_target, target_is_directory=True)
             original_link = os.readlink(target)
 
-        with patch("app.module_download.urllib.request.urlopen") as transport, \
+        with patch("app.module_download._open_trusted_url") as transport, \
              patch("app.blueprints.modules_bp.download_theme", wraps=download_theme) as download, \
              patch("shutil.rmtree") as remove:
             transport.return_value = BytesIO(b"[]")
@@ -513,7 +615,7 @@ class TestThemesInstall:
     def test_failed_fresh_install_cleans_only_new_target(self, client, modules_dir, download_result):
         sentinel = modules_dir / "keep.txt"
         sentinel.write_text("keep", encoding="utf-8")
-        with patch("app.module_download.urllib.request.urlopen") as transport, \
+        with patch("app.module_download._open_trusted_url") as transport, \
              patch("shutil.rmtree", wraps=shutil.rmtree) as remove:
             transport.return_value = BytesIO(b"[]")
             if download_result == "failed":
@@ -549,30 +651,99 @@ class TestThemesInstall:
         assert not (modules_dir / "fresh_theme").exists()
         assert sentinel.read_text(encoding="utf-8") == "keep"
 
-    def test_fresh_install_downloads_theme(self, client, modules_dir):
-        files = {
-            "manifest.json": {"id": "fresh.theme", "name": "Fresh", "description": "Test theme",
-                              "version": "1.0.0", "author": "DOCSight", "minAppVersion": "2026.2",
-                              "type": "theme", "contributes": {"theme": "theme.json"}},
-            "theme.json": {"dark": {"--bg": "#111"}, "light": {"--bg": "#fff"}},
-        }
+    THEME_MANIFEST = {"id": "fresh.theme", "name": "Fresh", "description": "Test theme",
+                      "version": "1.0.0", "author": "DOCSight", "minAppVersion": "2026.2",
+                      "type": "theme", "contributes": {"theme": "theme.json"}}
+    THEME_DATA = {"dark": {"--bg": "#111"}, "light": {"--bg": "#fff"}}
+
+    def _serve_theme(self, files):
         listing = [
             {"type": "file", "name": name,
              "download_url": f"https://raw.githubusercontent.com/example/themes/main/{name}"}
             for name in files
         ]
         responses = [BytesIO(json.dumps(data).encode()) for data in [listing, *files.values()]]
-        with patch("app.module_download.urllib.request.urlopen", side_effect=responses) as transport, \
+        return patch("app.module_download._open_trusted_url", side_effect=responses)
+
+    def test_fresh_install_downloads_theme(self, client, modules_dir):
+        files = {"manifest.json": self.THEME_MANIFEST, "theme.json": self.THEME_DATA}
+        with self._serve_theme(files) as transport, \
              patch("shutil.rmtree") as remove:
-            response = client.post("/api/themes/install", json={
-                "id": "fresh.theme", "download_url": self.download_url,
-            })
+            response = client.post("/api/themes/install", json={"id": "fresh.theme"})
             assert response.status_code == 200
             assert response.get_json() == {"success": True, "restart_required": True}
             assert transport.call_count == 3
+            assert transport.call_args_list[0].args == (self.download_url,)
             remove.assert_not_called()
         for name, data in files.items():
             assert json.loads((modules_dir / "fresh_theme" / name).read_text(encoding="utf-8")) == data
+
+    def test_downloads_from_the_registry_not_the_browser(self, client, modules_dir):
+        with patch("app.blueprints.modules_bp.download_theme", return_value=False) as download:
+            client.post("/api/themes/install", json={
+                "id": "fresh.theme", "download_url": "https://api.github.com/attacker",
+            })
+        download.assert_called_once_with(self.download_url, str(modules_dir.resolve() / "fresh_theme"))
+
+    def test_theme_missing_from_registry_is_not_downloaded(self, client, modules_dir):
+        with patch("app.blueprints.modules_bp.download_theme") as download:
+            response = client.post("/api/themes/install", json={
+                "id": "unlisted.theme", "download_url": self.download_url,
+            })
+        assert response.status_code == 404
+        assert response.get_json() == {"success": False, "error": "Theme is not in the registry"}
+        download.assert_not_called()
+        assert not (modules_dir / "unlisted_theme").exists()
+
+    @pytest.mark.parametrize("manifest,theme", [
+        ({"type": "analysis", "contributes": {}}, THEME_DATA),
+        ({"type": "analysis", "contributes": {"theme": "theme.json"}}, THEME_DATA),
+        ({"type": "theme", "contributes": {"theme": "theme.json"}, "id": "other.theme"}, THEME_DATA),
+        ({"contributes": {"theme": "theme.json"}, "version": None}, THEME_DATA),
+        ({}, {"dark": {"--bg": "#111"}}),
+        ({}, {"dark": {"--bg": 1}, "light": {"--bg": "#fff"}}),
+        ({}, ["not", "a", "theme"]),
+    ], ids=["not-a-theme", "theme-json-on-other-type", "other-id", "broken-manifest",
+            "missing-section", "non-string-value", "not-an-object"])
+    def test_invalid_theme_download_is_rejected_and_removed(self, client, modules_dir, manifest, theme):
+        sentinel = modules_dir / "keep.txt"
+        sentinel.write_text("keep", encoding="utf-8")
+        files = {"manifest.json": {**self.THEME_MANIFEST, **manifest}, "theme.json": theme}
+        with self._serve_theme(files):
+            response = client.post("/api/themes/install", json={"id": "fresh.theme"})
+
+        assert response.status_code == 422
+        assert response.get_json() == {"success": False, "error": "Invalid theme manifest"}
+        assert not (modules_dir / "fresh_theme").exists()
+        assert sentinel.read_text(encoding="utf-8") == "keep"
+
+    def test_theme_json_with_invalid_utf8_is_rejected_and_removed(self, client, modules_dir):
+        listing = [
+            {"type": "file", "name": name,
+             "download_url": f"https://raw.githubusercontent.com/example/themes/main/{name}"}
+            for name in ("manifest.json", "theme.json")
+        ]
+        responses = [BytesIO(json.dumps(listing).encode()),
+                     BytesIO(json.dumps(self.THEME_MANIFEST).encode()),
+                     BytesIO(b'{"dark": {"--bg": "\xff\xfe"}}')]
+        with patch("app.module_download._open_trusted_url", side_effect=responses):
+            response = client.post("/api/themes/install", json={"id": "fresh.theme"})
+
+        assert response.status_code == 422
+        assert response.get_json() == {"success": False, "error": "Invalid theme manifest"}
+        assert not (modules_dir / "fresh_theme").exists()
+
+    def test_install_holds_the_modules_lock(self, client, modules_dir):
+        from app.blueprints import modules_bp
+
+        def locked_download(_url, _target_dir):
+            assert modules_bp._MODULES_LOCK.locked()
+            return False
+
+        with patch("app.blueprints.modules_bp.download_theme", side_effect=locked_download) as download:
+            client.post("/api/themes/install", json={"id": "fresh.theme"})
+        download.assert_called_once()
+        assert not modules_bp._MODULES_LOCK.locked()
 
     def test_rejects_invalid_theme_id(self, client):
         """Theme ID with special chars or traversal patterns is rejected with 400."""

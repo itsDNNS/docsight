@@ -9,6 +9,7 @@ policy relaxes that rule and Doctor names the module. A module declares
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -50,7 +51,7 @@ def template_has_inline_code(text: str, external: bool = False) -> bool:
         for name, value in tag.attrs.items():
             if name.lower().startswith("on") and len(name) > 2:
                 return True
-            if name.lower() in URL_ATTRIBUTES and str(value).strip().lower().startswith("javascript:"):
+            if name.lower() in URL_ATTRIBUTES and re.sub(r"[\x00-\x20]+", "", str(value)).lower().startswith("javascript:"):
                 return True
     return False
 

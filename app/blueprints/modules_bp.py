@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request
 from app.module_download import download_github_directory, fetch_registry as fetch_module_registry
 from app.manifest_contract import ID_PATTERN
 from app.module_config_registry import evaluate_module_secret_ownership
+from app.module_contributions import _read_json_contribution, validate_theme
 from app.module_registry import ManifestError, discover_modules, validate_manifest
 from app.module_paths import get_modules_dir
 from app.path_safety import safe_child_path
@@ -230,18 +231,19 @@ def api_themes_list():
     return jsonify(result)
 
 
+def _fetch_theme_registry():
+    registry_url = current_runtime().config_manager.get(
+        "theme_registry_url",
+        "https://raw.githubusercontent.com/itsDNNS/docsight-themes/main/registry.json",
+    )
+    return fetch_theme_registry(registry_url)
+
+
 @modules_bp.route("/api/themes/registry")
 @require_auth
 def api_themes_registry():
     """Fetch available themes from the remote registry."""
-    config_mgr = current_runtime().config_manager
-
-    registry_url = config_mgr.get(
-        "theme_registry_url",
-        "https://raw.githubusercontent.com/itsDNNS/docsight-themes/main/registry.json",
-    )
-
-    themes = fetch_theme_registry(registry_url)
+    themes = _fetch_theme_registry()
 
     loader = current_runtime().module_loader
     installed_ids = set()
@@ -252,50 +254,73 @@ def api_themes_registry():
     return jsonify(available)
 
 
+def _unresolved_entry(modules_dir, name):
+    """The unresolved path of *name* in *modules_dir*, so lexists also sees dangling symlinks; None if it escapes."""
+    entry_path = os.path.abspath(os.path.join(modules_dir, name))
+    entry_root = os.path.abspath(modules_dir)
+    if entry_path == entry_root or not entry_path.startswith(entry_root.rstrip(os.sep) + os.sep):
+        return None
+    return entry_path
+
+
 @modules_bp.route("/api/themes/install", methods=["POST"])
-@require_auth
+@require_auth(session_only=True)
 def api_themes_install():
     """Install a theme from the registry."""
-    data = request.get_json()
-    if not data or "download_url" not in data or "id" not in data:
-        return jsonify({"success": False, "error": "Missing download_url or id"}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "id" not in data:
+        return jsonify({"success": False, "error": "Missing id"}), 400
 
     theme_id = data["id"]
-    if not isinstance(theme_id, str) or not ID_PATTERN.match(theme_id):
+    if not isinstance(theme_id, str) or not ID_PATTERN.fullmatch(theme_id):
         return jsonify({"success": False, "error": "Invalid theme ID"}), 400
 
     modules_dir = get_modules_dir()
     dir_name = theme_id.replace(".", "_")
 
-    # Guard the unresolved entry before checking even dangling/root symlinks.
-    # Preserve spelling for lexists; both paths use the same configured root.
-    entry_path = os.path.abspath(os.path.join(modules_dir, dir_name))
-    entry_root = os.path.abspath(modules_dir)
-    if entry_path == entry_root or not entry_path.startswith(entry_root.rstrip(os.sep) + os.sep):
+    entry_path = _unresolved_entry(modules_dir, dir_name)
+    if entry_path is None:
         return jsonify({"success": False, "error": "Invalid theme ID"}), 400
 
-    if os.path.lexists(entry_path):
-        return jsonify({"success": False, "error": "Theme already installed"}), 409
+    with _MODULES_LOCK:
+        if os.path.lexists(entry_path):
+            return jsonify({"success": False, "error": "Theme already installed"}), 409
 
+        try:
+            theme_dir = safe_child_path(modules_dir, dir_name)
+        except ValueError:
+            return jsonify({"success": False, "error": "Invalid theme ID"}), 400
+
+        # The download address comes from the registry, never from the browser.
+        entry = next((theme for theme in _fetch_theme_registry() if theme.get("id") == theme_id), None)
+        if entry is None:
+            return jsonify({"success": False, "error": "Theme is not in the registry"}), 404
+
+        if not download_theme(entry["download_url"], theme_dir):
+            _remove_downloaded_module(modules_dir, theme_dir)
+            return jsonify({"success": False, "error": "Download failed"}), 500
+
+        if not _is_valid_theme_download(modules_dir, theme_dir, theme_id):
+            _remove_downloaded_module(modules_dir, theme_dir)
+            return jsonify({"success": False, "error": "Invalid theme manifest"}), 422
+
+    return jsonify({"success": True, "restart_required": True})
+
+
+def _is_valid_theme_download(modules_dir, theme_dir, theme_id):
+    error, candidate = _validate_download(modules_dir, theme_dir, theme_id)
+    if error or candidate.type != "theme" or "theme" not in candidate.contributes:
+        return False
     try:
-        theme_dir = safe_child_path(modules_dir, dir_name)
-    except ValueError:
-        return jsonify({"success": False, "error": "Invalid theme ID"}), 400
-
-    if download_theme(data["download_url"], theme_dir):
-        return jsonify({"success": True, "restart_required": True})
-    else:
-        _remove_downloaded_module(modules_dir, theme_dir)
-        return jsonify({"success": False, "error": "Download failed"}), 500
-
-
-def _get_modules_dir():
-    return get_modules_dir()
+        _read_json_contribution(theme_dir, candidate.contributes["theme"], "theme", validate_theme)
+    except ManifestError:
+        return False
+    return True
 
 
 def _scan_installed_community_ids():
     """Scan MODULES_DIR for installed community modules: {id: (folder, version)}."""
-    modules_dir = _get_modules_dir()
+    modules_dir = get_modules_dir()
     installed = {}
     if not os.path.isdir(modules_dir):
         return installed
@@ -387,45 +412,49 @@ def _validate_download(modules_dir, module_dir, mod_id):
 
 
 @modules_bp.route("/api/modules/install", methods=["POST"])
-@require_auth
+@require_auth(session_only=True)
 def api_modules_install():
     """Download and install a community module."""
-    data = request.get_json()
-    if not data or "download_url" not in data or "id" not in data:
-        return jsonify({"success": False, "error": "Missing download_url or id"}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "id" not in data:
+        return jsonify({"success": False, "error": "Missing id"}), 400
 
     mod_id = data["id"]
-    modules_dir = _get_modules_dir()
-
-    try:
-        target_dir = safe_child_path(modules_dir, mod_id)
-    except ValueError:
+    if not isinstance(mod_id, str) or not ID_PATTERN.fullmatch(mod_id):
+        return jsonify({"success": False, "error": "Invalid module ID"}), 400
+    modules_dir = get_modules_dir()
+    entry_path = _unresolved_entry(modules_dir, mod_id)
+    if entry_path is None:
         return jsonify({"success": False, "error": "Invalid module ID"}), 400
 
-    # Reject if directory already exists
-    if os.path.exists(target_dir):
-        return jsonify({"success": False, "error": "Module already installed"}), 409
+    with _MODULES_LOCK:
+        if os.path.lexists(entry_path):
+            return jsonify({"success": False, "error": "Module already installed"}), 409
 
-    # Reject if ID conflicts with existing modules
-    loader = current_runtime().module_loader
-    if loader:
-        existing_ids = {m.id for m in loader.get_modules()}
-        if mod_id in existing_ids:
+        try:
+            target_dir = safe_child_path(modules_dir, mod_id)
+        except ValueError:
+            return jsonify({"success": False, "error": "Invalid module ID"}), 400
+
+        loader = current_runtime().module_loader
+        if loader and mod_id in {m.id for m in loader.get_modules()}:
             return jsonify({"success": False, "error": "Module ID conflicts with existing module"}), 409
 
-    # Also check disk for already-installed community modules
-    installed_ids = _scan_installed_community_ids()
-    if mod_id in installed_ids:
-        return jsonify({"success": False, "error": "Module already installed"}), 409
+        if mod_id in _scan_installed_community_ids():
+            return jsonify({"success": False, "error": "Module already installed"}), 409
 
-    # Download
-    if not download_github_directory(data["download_url"], target_dir):
-        return jsonify({"success": False, "error": "Download failed"}), 500
+        # The download address comes from the registry, never from the browser.
+        entry = next((mod for mod in _fetch_community_registry() if mod.get("id") == mod_id), None)
+        if entry is None:
+            return jsonify({"success": False, "error": "Module is not in the registry"}), 404
 
-    error, _ = _validate_download(modules_dir, target_dir, mod_id)
-    if error:
-        _remove_downloaded_module(modules_dir, target_dir)
-        return error
+        if not download_github_directory(entry["download_url"], target_dir):
+            return jsonify({"success": False, "error": "Download failed"}), 500
+
+        error, _ = _validate_download(modules_dir, target_dir, mod_id)
+        if error:
+            _remove_downloaded_module(modules_dir, target_dir)
+            return error
 
     # Persist as disabled-by-default
     config_mgr = current_runtime().config_manager
@@ -441,7 +470,7 @@ def _installed_community_module(mod_id):
     if not isinstance(mod_id, str) or mod_id not in installed:
         return None, None, (jsonify({"success": False, "error": "Module not installed"}), 404)
     folder, version = installed[mod_id]
-    modules_dir = _get_modules_dir()
+    modules_dir = get_modules_dir()
     target_dir = os.path.join(modules_dir, folder)
 
     # Path traversal protection
@@ -459,7 +488,7 @@ def _installed_community_module(mod_id):
     return target_dir, version, None
 
 
-# Update and uninstall change installed folders; one at a time.
+# Install, update and uninstall change installed folders; one at a time.
 _MODULES_LOCK = threading.Lock()
 
 
@@ -484,11 +513,11 @@ def api_modules_update():
         staging, swapped_out = None, False
         try:
             # Two levels below the module root, so no module scan mistakes the download or the old copy for a module.
-            staging = tempfile.mkdtemp(prefix=".update-", dir=_get_modules_dir())
+            staging = tempfile.mkdtemp(prefix=".update-", dir=get_modules_dir())
             new_dir, previous = os.path.join(staging, "module"), os.path.join(staging, "previous")
             if not download_github_directory(entry["download_url"], new_dir):
                 return jsonify({"success": False, "error": "Download failed"}), 500
-            error, candidate = _validate_download(_get_modules_dir(), new_dir, mod_id)
+            error, candidate = _validate_download(get_modules_dir(), new_dir, mod_id)
             if error:
                 return error
             if not _is_newer(candidate.version, installed_version):
@@ -516,15 +545,15 @@ def api_modules_update():
 
 
 @modules_bp.route("/api/modules/uninstall", methods=["POST"])
-@require_auth
+@require_auth(session_only=True)
 def api_modules_uninstall():
     """Uninstall a community module."""
-    data = request.get_json()
-    if not data or "id" not in data:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "id" not in data:
         return jsonify({"success": False, "error": "Missing id"}), 400
 
     mod_id = data["id"]
-    modules_dir = _get_modules_dir()
+    modules_dir = get_modules_dir()
     with _MODULES_LOCK:
         target_dir, _, error = _installed_community_module(mod_id)
         if error:

@@ -65,10 +65,18 @@ def default_module_loader_factory(
 
 def apply_reverse_proxy(app: Flask, environ: Mapping[str, str]) -> None:
     """Install trusted reverse-proxy handling as the outer WSGI layer."""
-    reverse_proxy = environ.get("REVERSE_PROXY", "").strip()
-    if not reverse_proxy:
+    raw = environ.get("REVERSE_PROXY", "").strip().lower()
+    if raw in {"", "0", "false", "no", "off"}:
         return
-    num_proxies = int(reverse_proxy) if reverse_proxy.isdigit() else 1
+    if raw in {"true", "yes", "on"}:
+        num_proxies = 1
+    elif raw.isascii() and raw.isdigit():
+        num_proxies = int(raw)
+        if num_proxies <= 0:
+            return
+    else:
+        LOG.warning("Ignoring invalid REVERSE_PROXY value %r; reverse proxy mode stays off", raw)
+        return
     app.wsgi_app = ProxyFix(
         app.wsgi_app,
         x_for=num_proxies,
@@ -128,6 +136,7 @@ def create_app(
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=web_auth._session_lifetime_days(env)),
         SESSION_REFRESH_EACH_REQUEST=True,
+        MAX_CONTENT_LENGTH=512 * 1024 * 1024,
         TESTING=testing,
         DOCSIGHT_AUTH_DISABLED=web_auth.auth_disabled_requested(env),
         DOCSIGHT_DESKTOP_MODE=desktop_mode,

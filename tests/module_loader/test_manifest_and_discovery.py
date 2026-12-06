@@ -167,8 +167,8 @@ class TestValidateManifest:
         info = validate_manifest(raw, "/modules/mqtt")
         assert info.contributes["publisher"] == "publisher.py:MQTTPublisher"
 
-    def test_builtin_flag_from_path(self):
-        """Modules under app/modules/ should be marked as builtin."""
+    def test_builtin_flag_is_never_derived_from_path(self):
+        """Only the caller decides builtin; a path containing app/modules/ is not trusted."""
         raw = {
             "id": "docsight.weather",
             "name": "x",
@@ -179,11 +179,9 @@ class TestValidateManifest:
             "type": "integration",
             "contributes": {},
         }
-        info = validate_manifest(raw, "/app/app/modules/weather")
-        assert info.builtin is True
-
-        info2 = validate_manifest(raw, "/modules/weather")
-        assert info2.builtin is False
+        for path in ("/app/app/modules/weather", "/data/app/modules/evil", "/modules/weather"):
+            assert validate_manifest(raw, path).builtin is False
+        assert validate_manifest(raw, "/data/modules/weather", builtin=True).builtin is True
 
 
 class TestDiscoverModules:
