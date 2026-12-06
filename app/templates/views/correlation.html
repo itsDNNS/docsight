@@ -1,0 +1,115 @@
+<!-- ═══ View: Correlation Analysis ═══ -->
+{% if speedtest_configured or bqm_configured or connection_monitor_installed %}
+<div id="view-correlation" class="view">
+    <div class="view-page-header">
+        <div class="view-page-header-left">
+            <h2 class="view-page-title">{{ t.correlation_title }}</h2>
+            <span class="view-page-subtitle">{{ t.correlation_subtitle }}</span>
+        </div>
+        <div class="view-page-actions">
+            {% call window_shift('correlation') %}
+            <div class="segmented" data-pill-action="correlationRangeSelected" id="correlation-tabs" role="group" aria-label="{{ t.time_range }}">
+                <button class="segmented-option" data-value="1h" aria-pressed="false">1h</button>
+                <button class="segmented-option" data-value="6h" aria-pressed="false">6h</button>
+                <button class="segmented-option active" data-value="1d" aria-pressed="true">1d</button>
+                <button class="segmented-option" data-value="2d" aria-pressed="false">2d</button>
+                <button class="segmented-option" data-value="3d" aria-pressed="false">3d</button>
+                <button class="segmented-option" data-value="7d" aria-pressed="false">7d</button>
+                <button class="segmented-option" data-value="30d" aria-pressed="false">30d</button>
+                <button class="segmented-option" data-value="90d" aria-pressed="false">90d</button>
+            </div>
+            {% endcall %}
+        </div>
+    </div>
+    {{ window_past('correlation') }}
+
+    <div id="correlation-loading" class="waiting" hidden>
+        <div class="skeleton skel-chart"></div>
+    </div>
+    <div id="correlation-no-data" class="view-empty" hidden></div>
+
+    <!-- Signal Health Timeline Chart -->
+    <div id="correlation-chart-container" hidden>
+        <!-- Phase 4.4: Modern card wrapper for correlation chart -->
+        <div class="correlation-chart-card">
+            <div class="chart-card-header">
+                <div class="chart-header-content">
+                    <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 3v18h18"/>
+                        <path d="M18 17V9"/>
+                        <path d="M13 17V5"/>
+                        <path d="M8 17v-3"/>
+                    </svg>
+                    <div class="chart-label">{{ t.correlation_chart_title }}</div>
+                </div>
+                <div class="chart-export-buttons">
+                    <button class="chart-export-btn" data-action="_corrExportPNG" title="{{ t.chart_export_png }}">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        PNG
+                    </button>
+                    <button class="chart-export-btn" data-action="_corrExportCSV" title="{{ t.chart_export_csv }}">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        CSV
+                    </button>
+                    {% if has_evidence %}
+                    <button class="chart-export-btn" id="correlation-evidence-btn" type="button" data-action="_corrUseRangeAsEvidence"
+                            title="{{ t.correlation_use_as_evidence_hint }}">
+                        <i data-lucide="clipboard-check" aria-hidden="true"></i>
+                        {{ t.correlation_use_as_evidence }}
+                    </button>
+                    {% endif %}
+                    {% if modules|selectattr('id', 'equalto', 'docsight.journal')|list %}
+                    <button class="chart-export-btn" id="correlation-case-btn" type="button" data-action="_corrSaveRangeAsCase"
+                            title="{{ t.correlation_save_as_case_hint }}">
+                        <i data-lucide="folder-open" aria-hidden="true"></i>
+                        {{ t.correlation_save_as_case }}
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="correlation-chart-wrap">
+                <canvas id="correlation-chart"></canvas>
+                <canvas id="correlation-overlay" class="correlation-overlay" role="img" tabindex="0" aria-label="{{ t.correlation_chart_aria_label }}" aria-describedby="correlation-speedtest-hint{% if connection_monitor_installed %} correlation-reachability-hint{% endif %}"></canvas>
+                <div class="correlation-tooltip" id="correlation-tooltip"></div>
+                <button type="button" class="correlation-zoom-reset" id="correlation-zoom-reset" hidden data-action="_corrResetZoom">{{ t.chart_reset_zoom }}</button>
+                <div class="correlation-chart-legend" id="correlation-legend"></div>
+                <p class="correlation-speedtest-hint" id="correlation-speedtest-hint">{{ t.correlation_speedtest_hint }}</p>
+                {% if connection_monitor_installed %}
+                <p class="correlation-speedtest-hint" id="correlation-reachability-hint">{{ t.correlation_reachability_hint }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% if analysis and (analysis.ds_channels or analysis.us_channels) %}
+    <!-- Channel status for the same period, rows open the channel's charts -->
+    <section class="status-track-card glass" id="correlation-status" aria-labelledby="correlation-status-title" hidden>
+        <h3 id="correlation-status-title">{{ t.correlation_channel_status }}</h3>
+        <div id="correlation-status-track" class="status-track"></div>
+    </section>
+    {% endif %}
+
+    <!-- Unified Timeline Table -->
+    <div id="correlation-table-card" class="table-card" hidden>
+        <div class="table-card-header">
+            <div class="table-card-title">
+                <svg class="table-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                </svg>
+                <span>{{ t.correlation_timeline }}</span>
+            </div>
+        </div>
+        <div id="correlation-table-wrap">
+            <table id="correlation-table" class="data-table data-table-sticky">
+                <thead><tr>
+                    <th>{{ t.timestamp }}</th>
+                    <th>{{ t.source }}</th>
+                    <th>{{ t.event_message }}</th>
+                    <th>{{ t.event_details }}</th>
+                </tr></thead>
+                <tbody id="correlation-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}

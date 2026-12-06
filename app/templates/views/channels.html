@@ -1,0 +1,365 @@
+{% if not fragment %}
+<!-- ═══ View: Channel Timeline ═══ -->
+<div id="view-channels" class="view"{% if line_status and line_status.primary %} data-focus-direction="{{ line_status.primary.direction }}" data-focus-channel="{{ line_status.primary.channel_id }}"{% endif %}>
+    <div class="view-page-header">
+        <div class="view-page-header-left">
+            <h2 class="view-page-title">{{ t.channels }}</h2>
+        </div>
+        <div class="view-page-actions">
+        <div class="segmented segmented-fill" data-pill-action="switchChannelMode" id="channel-mode-tabs" role="group" aria-label="{{ t.view_mode }}">
+            <button class="segmented-option active" data-value="status" aria-pressed="true">{{ t.channel_mode_status }}</button>
+            <button class="segmented-option" data-value="timeline" aria-pressed="false">{{ t.channel_timeline }}</button>
+            <button class="segmented-option" data-value="compare" aria-pressed="false">{{ t.channel_compare }}</button>
+        </div>
+        <span id="channel-status-controls">
+            <div class="segmented" data-pill-action="loadChannelStatus" id="channel-status-time-tabs" role="group" aria-label="{{ t.time_range }}">
+                <button class="segmented-option" data-value="1h" aria-pressed="false">1h</button>
+                <button class="segmented-option" data-value="6h" aria-pressed="false">6h</button>
+                <button class="segmented-option active" data-value="1d" aria-pressed="true">1d</button>
+                <button class="segmented-option" data-value="2d" aria-pressed="false">2d</button>
+                <button class="segmented-option" data-value="3d" aria-pressed="false">3d</button>
+                <button class="segmented-option" data-value="7d" aria-pressed="false">7d</button>
+                <button class="segmented-option" data-value="30d" aria-pressed="false">30d</button>
+                <button class="segmented-option" data-value="90d" aria-pressed="false">90d</button>
+            </div>
+        </span>
+        <span id="channel-timeline-controls" hidden>
+            <select id="channel-select" class="channel-select-styled" data-change-action="loadChannelTimeline">
+                <option value="">{{ t.select_channel }}</option>
+            </select>
+            <div class="segmented" data-pill-action="loadChannelTimeline" id="channel-time-tabs" role="group" aria-label="{{ t.time_range }}" hidden>
+                <button class="segmented-option" data-value="1h" aria-pressed="false">1h</button>
+                <button class="segmented-option" data-value="6h" aria-pressed="false">6h</button>
+                <button class="segmented-option active" data-value="1d" aria-pressed="true">1d</button>
+                <button class="segmented-option" data-value="2d" aria-pressed="false">2d</button>
+                <button class="segmented-option" data-value="3d" aria-pressed="false">3d</button>
+                <button class="segmented-option" data-value="7d" aria-pressed="false">7d</button>
+                <button class="segmented-option" data-value="30d" aria-pressed="false">30d</button>
+                <button class="segmented-option" data-value="90d" aria-pressed="false">90d</button>
+            </div>
+            <button id="channel-temp-toggle-btn" class="btn btn-secondary btn-sm temp-toggle" data-action="toggleChannelTempOverlay" hidden aria-pressed="false" title="{{ t.temp_overlay_show }}" aria-label="{{ t.temperature }}">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>
+                </svg>
+            </button>
+        </span>
+        <span id="channel-compare-controls" hidden>
+            <div class="segmented" data-pill-action="onCompareDirectionChange" id="compare-dir-tabs" role="group" aria-label="{{ t.direction }}">
+                <button class="segmented-option active" data-value="ds" aria-pressed="true">{{ t.downstream }}</button>
+                <button class="segmented-option" data-value="us" aria-pressed="false">{{ t.upstream }}</button>
+            </div>
+            <select id="compare-channel-select" class="channel-select-styled"><option value="">{{ t.select_channel }}</option></select>
+            <button id="compare-add-btn" class="compare-add-btn" data-action="addCompareChannel">+ {{ t.add_channel }}</button>
+            <button id="compare-add-all-btn" class="compare-add-btn" data-action="addAllCompareChannels">{{ t.all_downstream }}</button>
+            <button id="compare-clear-btn" class="compare-add-btn" data-action="clearCompareChannels" hidden>{{ t.clear_selection }}</button>
+            <div class="segmented" data-pill-action="loadCompareCharts" id="compare-time-tabs" role="group" aria-label="{{ t.time_range }}" hidden>
+                <button class="segmented-option" data-value="1h" aria-pressed="false">1h</button>
+                <button class="segmented-option" data-value="6h" aria-pressed="false">6h</button>
+                <button class="segmented-option active" data-value="1d" aria-pressed="true">1d</button>
+                <button class="segmented-option" data-value="2d" aria-pressed="false">2d</button>
+                <button class="segmented-option" data-value="3d" aria-pressed="false">3d</button>
+                <button class="segmented-option" data-value="7d" aria-pressed="false">7d</button>
+                <button class="segmented-option" data-value="30d" aria-pressed="false">30d</button>
+                <button class="segmented-option" data-value="90d" aria-pressed="false">90d</button>
+            </div>
+            <button id="compare-temp-toggle-btn" class="btn btn-secondary btn-sm temp-toggle" data-action="toggleChannelTempOverlay" hidden aria-pressed="false" title="{{ t.temp_overlay_show }}" aria-label="{{ t.temperature }}">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>
+                </svg>
+            </button>
+        </span>
+        </div>
+    </div>
+
+    <!-- Channel info bar (populated by JS after channel selection) -->
+    <div id="channel-info-bar" class="ch-info-bar" hidden></div>
+
+    <!-- ── Status Sub-View ── -->
+    <div id="channel-panel-status">
+        <section class="channel-status glass" aria-labelledby="channel-status-title">
+            <div class="channel-status-head">
+                <h3 id="channel-status-title">{{ t.channel_status_title }}</h3>
+                <span class="channel-status-window" id="channel-status-window"></span>
+            </div>
+            <div id="channel-status-loading" class="skeleton skel-chart" hidden></div>
+            <div id="channel-status-empty" class="view-empty" hidden></div>
+            <div id="channel-status-body"></div>
+        </section>
+        {# Always present so the dashboard refresh can fill it once the first poll arrives. #}
+{% endif %}
+{% if rendered_channel_values is defined %}{{ rendered_channel_values }}{% else %}
+        <div id="channel-current-values">
+        {% if analysis and (analysis.ds_channels or analysis.us_channels) %}
+        <div class="channel-status-tables">
+            <h3 class="channel-status-subtitle">{{ t.channel_status_current_values }}</h3>
+            {% with ds = analysis.ds_channels, us = analysis.us_channels %}
+            {% include 'partials/channel_tables.html' %}
+            {% endwith %}
+        </div>
+        <details class="channel-families" id="channel-families">
+            <summary>
+                <span class="channel-status-subtitle">{{ t.channel_families_title }}</span>
+                <span class="channel-families-hint">{{ t.signal_family_average_section_hint }}</span>
+            </summary>
+            <div class="metrics-grid">
+                {% if not has_signal_family_metric_cards %}
+                {# Card 1: DS Power (legacy aggregate fallback) #}
+                <div class="metric-card glass">
+                    <div class="metric-header">
+                        <span class="metric-label">{{ t.signal_ds_power }}</span>
+                        <span class="glossary-hint" data-glossary-term-id="power_level" data-glossary-term-label="{{ t.glossary_page_title }}"><i data-lucide="info"></i><div class="glossary-popover">{{ t.glossary_ds_power }}</div></span>
+                        <div class="metric-icon purple"><i data-lucide="arrow-down"></i></div>
+                    </div>
+                    <div class="metric-value-row">
+                        {% set ds_pwr_class = 'muted' if ds_pwr_health == 'missing' else ds_pwr_health %}
+                        <div class="metric-value val-{{ ds_pwr_class }}">{{ s.ds_power_avg if s.ds_power_avg is not none else '—' }}<span class="unit">dBmV</span></div>
+                        <canvas class="metric-spark" id="spark-ds-power" width="144" height="56" aria-hidden="true"></canvas>
+                    </div>
+                    <div class="metric-sub metric-status-row">
+                        <span class="metric-context">
+                            <span class="metric-sub-label">{{ t.metric_status_label }}</span>
+                            <span class="badge badge-{{ ds_pwr_class }}">{{ health_labels[ds_pwr_health] }}</span>
+                        </span>
+                    </div>
+                    {% if s.ds_power_avg is not none %}{{ metric_range_viz(metric_ranges.ds_power, ds_pwr_health, health_labels.good, t.metric_channel_span, s.ds_power_min ~ ' — ' ~ s.ds_power_max) }}{% endif %}
+                </div>
+
+                {# Card 2: US Power (legacy aggregate fallback) #}
+                <div class="metric-card glass">
+                    <div class="metric-header">
+                        <span class="metric-label">{{ t.signal_us_power }}</span>
+                        <span class="glossary-hint" data-glossary-term-id="power_level" data-glossary-term-label="{{ t.glossary_page_title }}"><i data-lucide="info"></i><div class="glossary-popover">{{ t.glossary_us_power }}</div></span>
+                        <div class="metric-icon blue"><i data-lucide="arrow-up"></i></div>
+                    </div>
+                    <div class="metric-value-row">
+                        {% set us_class = 'muted' if us_health == 'missing' else us_health %}
+                        <div class="metric-value val-{{ us_class }}">{{ s.us_power_avg if s.us_power_avg is not none else '—' }}<span class="unit">dBmV</span></div>
+                        <canvas class="metric-spark" id="spark-us-power" width="144" height="56" aria-hidden="true"></canvas>
+                    </div>
+                    <div class="metric-sub metric-status-row">
+                        <span class="metric-context">
+                            <span class="metric-sub-label">{{ t.metric_status_label }}</span>
+                            <span class="badge badge-{{ us_class }}">{{ health_labels[us_health] }}</span>
+                        </span>
+                    </div>
+                    {% if s.us_power_avg is not none %}{{ metric_range_viz(metric_ranges.us_power, us_health, health_labels.good, t.metric_channel_span, s.us_power_min ~ ' — ' ~ s.us_power_max) }}{% endif %}
+                </div>
+
+                {# Card 3: SNR/MER legacy compact fallback #}
+                {% set snr_display = home_snr_display if home_snr_display is defined else {} %}
+                {% set snr_label = t.get(snr_display.label_key, 'SNR') if snr_display.label_key is defined else 'SNR' %}
+                {% set snr_value = snr_display.value if snr_display.value is defined and snr_display.value is not none else s.ds_snr_avg %}
+                {% set snr_min = snr_display.min if snr_display.min is defined and snr_display.min is not none else s.ds_snr_min %}
+                {% set snr_max = snr_display.max if snr_display.max is defined and snr_display.max is not none else s.ds_snr_max %}
+                <div class="metric-card glass">
+                    <div class="metric-header">
+                        <span class="metric-label">{{ snr_label }}</span>
+                        <span class="glossary-hint" data-glossary-term-id="snr_mer" data-glossary-term-label="{{ t.glossary_page_title }}"><i data-lucide="info"></i><div class="glossary-popover">{{ t.glossary_snr }}</div></span>
+                        <div class="metric-icon green"><i data-lucide="signal"></i></div>
+                    </div>
+                    <div class="metric-value-row">
+                        {% set snr_class = 'muted' if snr_health == 'missing' else snr_health %}
+                        <div class="metric-value val-{{ snr_class }}">{{ snr_value if snr_value is not none else '—' }}<span class="unit">dB</span></div>
+                        <canvas class="metric-spark" id="spark-snr" width="144" height="56" aria-hidden="true"></canvas>
+                    </div>
+                    <div class="metric-sub metric-status-row">
+                        <span class="metric-context">
+                            <span class="metric-sub-label">{{ t.metric_status_label }}</span>
+                            <span class="badge badge-{{ snr_class }}">{{ health_labels[snr_health] }}</span>
+                        </span>
+                    </div>
+                    {% if snr_value is not none %}{{ metric_range_viz(metric_ranges.snr, snr_health, health_labels.good, t.metric_channel_span, snr_min ~ ' — ' ~ snr_max) }}{% endif %}
+                </div>
+                {% endif %}
+
+                {# Family-aware signal cards: DS power, DS quality, then US power by DOCSIS family. #}
+                {% if ds_signal_families.get('sc_qam') %}
+                {{ signal_family_card('metric-ds-sc-qam-power-card', t.signal_family_ds_power_sc_qam, ds_signal_families.get('sc_qam'), 'power', 'dBmV', '', 'ds_scqam_power_avg', 'ds-signal', 'arrow-down', metric_ranges.get('ds_sc_qam_power'), t.glossary_ds_power, '#8b5cf6') }}
+                {% endif %}
+                {% if ds_signal_families.get('ofdm') %}
+                {{ signal_family_card('metric-ds-ofdm-power-card', t.signal_family_ds_power_ofdm, ds_signal_families.get('ofdm'), 'power', 'dBmV', '', 'ds_ofdm_power_avg', 'ds-signal', 'arrow-down', metric_ranges.get('ds_ofdm_power'), t.glossary_ds_power, '#8b5cf6') }}
+                {% endif %}
+                {% if ds_signal_families.get('sc_qam') %}
+                {{ signal_family_card('metric-ds-sc-qam-snr-card', t.signal_family_ds_snr_sc_qam, ds_signal_families.get('sc_qam'), 'snr', 'dB', '', 'ds_scqam_snr_avg', 'ds-signal', 'arrow-down', metric_ranges.get('ds_sc_qam_snr'), t.glossary_snr, '#8b5cf6') }}
+                {% endif %}
+                {% if ds_signal_families.get('ofdm') %}
+                {{ signal_family_card('metric-ds-ofdm-mer-card', t.signal_family_ds_mer_ofdm, ds_signal_families.get('ofdm'), 'mer', 'dB', '', 'ds_ofdm_mer_avg', 'ds-signal', 'arrow-down', metric_ranges.get('ds_ofdm_mer'), t.glossary_snr, '#8b5cf6') }}
+                {% endif %}
+                {% if us_signal_families.get('sc_qam') %}
+                {{ signal_family_card('metric-us-sc-qam-card', t.signal_family_us_power_sc_qam, us_signal_families.get('sc_qam'), 'power', 'dBmV', '', 'us_scqam_power_avg', 'us-signal', 'arrow-up', metric_ranges.get('us_sc_qam_power'), t.glossary_us_power, '#38bdf8') }}
+                {% endif %}
+                {% if us_signal_families.get('ofdma') %}
+                {{ signal_family_card('metric-us-ofdma-card', t.signal_family_us_power_ofdma, us_signal_families.get('ofdma'), 'power', 'dBmV', '', 'us_ofdma_power_avg', 'us-signal', 'arrow-up', metric_ranges.get('us_ofdma_power'), t.glossary_us_power, '#38bdf8') }}
+                {% endif %}
+
+                {# Card 4: Errors #}
+                {% if (s.errors_supported is not defined or s.errors_supported) and (s.ds_correctable_errors is not none or s.ds_uncorrectable_errors is not none) %}
+                {% set error_coverage = s.get('error_counter_coverage', {}) %}
+                {% set comparable_channels = error_coverage.get('comparable_channels', s.ds_total if s.ds_uncorr_pct is not none else 0) %}
+                {% set error_total_channels = error_coverage.get('total_channels', s.ds_total) %}
+                {% set error_coverage_text = t.error_ratio_coverage.replace('{comparable}', comparable_channels|string).replace('{total}', error_total_channels|string) %}
+                <div class="metric-card glass" id="metric-errors-card">
+                    <div class="metric-header">
+                        <span class="metric-label">{{ t.card_errors }}</span>
+                        <span class="glossary-hint" data-glossary-term-id="uncorrectable_errors" data-glossary-term-label="{{ t.glossary_page_title }}"><i data-lucide="info"></i><div class="glossary-popover">{{ t.glossary_errors }}</div></span>
+                        <div class="metric-icon amber"><i data-lucide="alert-triangle"></i></div>
+                    </div>
+                    <div class="metric-value-row">
+                        {% if s.ds_uncorr_pct is not none %}
+                        <div class="metric-value val-{{ error_health }}">{{ s.ds_uncorr_pct }}<span class="unit">%</span></div>
+                        {% else %}
+                        <div class="metric-value val-muted">{{ t.error_ratio_unavailable }}</div>
+                        {% endif %}
+                        <canvas class="metric-spark" id="spark-errors" width="144" height="56" aria-hidden="true"></canvas>
+                    </div>
+                    <div class="metric-sub metric-status-row">
+                        <span class="metric-context">
+                            <span class="metric-sub-label">{{ t.error_ratio_comparable_label }}</span>
+                            {% if s.ds_uncorr_pct is not none %}
+                            <span class="badge badge-{{ error_health }}">{{ health_labels[error_health] }}</span>
+                            {% endif %}
+                        </span>
+                        <span class="range">{{ error_coverage_text }}</span>
+                    </div>
+                    <div class="metric-range-caption">
+                        {% if s.ds_correctable_errors is not none %}
+                        <span>{{ t.error_raw_correctable_total }}</span>
+                        <strong>{{ s.ds_correctable_errors|fmt_k }}</strong>
+                        {% endif %}
+                    </div>
+                    <div class="metric-range-caption">
+                        {% if s.ds_uncorrectable_errors is not none %}
+                        <span>{{ t.error_raw_uncorrectable_total }}</span>
+                        <strong>{{ s.ds_uncorrectable_errors|fmt_k }}</strong>
+                        {% endif %}
+                    </div>
+                    {% if s.ds_uncorr_pct is not none %}
+                    {{ metric_range_viz(metric_ranges.errors, error_health, health_labels.good) }}
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </details>
+        {% endif %}
+        </div>
+{% endif %}
+{% if not fragment %}
+    </div>
+
+    <!-- ── Timeline Sub-View ── -->
+    <div id="channel-panel-timeline" hidden>
+        <div id="channel-loading" class="waiting" hidden>
+            <div class="skeleton skel-chart"></div>
+        </div>
+        {{ empty_state('channel-empty', 'layers', t.channel_onboarding_title, t.channel_onboarding_desc,
+                       action_label=t.channel_empty_action, action_focus="#channel-select",
+                       glossary='channel_timeline', hidden=True) }}
+        <div id="channel-no-data" class="view-empty" hidden></div>
+        <div id="channel-charts" class="charts-grid" hidden>
+            {% include 'partials/band_legend.html' %}
+            <div class="chart-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                        </svg>
+                        <div class="chart-label">{{ t.power_history }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-ch-power" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-ch-power"></canvas>
+            </div>
+            <div class="chart-card" id="channel-errors-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="12" y1="8" x2="12" y2="12"/>
+                            <line x1="12" y1="16" x2="12.01" y2="16"/>
+                        </svg>
+                        <div class="chart-label">{{ t.error_history }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-ch-errors" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-ch-errors"></canvas>
+            </div>
+            <div class="chart-card ch-full-width" id="channel-modulation-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M3 3v18h18"/>
+                            <path d="M7 12l4-4 4 4 4-4"/>
+                        </svg>
+                        <div class="chart-label">{{ t.modulation }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-ch-modulation" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-ch-modulation"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Compare Sub-View ── -->
+    <div id="channel-panel-compare" hidden>
+        <div id="compare-chips" class="compare-chips"></div>
+        <div id="compare-empty" class="view-empty" hidden></div>
+        <div id="compare-loading" class="waiting" hidden>
+            <div class="skeleton skel-chart"></div>
+        </div>
+        <div id="compare-charts" class="charts-grid" hidden>
+            {% include 'partials/band_legend.html' %}
+            <div class="chart-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                        </svg>
+                        <div class="chart-label">{{ t.power_dbmv }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-cmp-power" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-cmp-power"></canvas>
+            </div>
+            <div class="chart-card" id="compare-snr-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+                        </svg>
+                        <div class="chart-label">{{ t.snr_db }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-cmp-snr" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-cmp-snr"></canvas>
+            </div>
+            <div class="chart-card" id="compare-errors-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="12" y1="8" x2="12" y2="12"/>
+                            <line x1="12" y1="16" x2="12.01" y2="16"/>
+                        </svg>
+                        <div class="chart-label">{{ t.error_history }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-cmp-errors" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-cmp-errors"></canvas>
+            </div>
+            <div class="chart-card" id="compare-modulation-card">
+                <div class="chart-card-header">
+                    <div class="chart-header-content">
+                        <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M3 3v18h18"/>
+                            <path d="M7 12l4-4 4 4 4-4"/>
+                        </svg>
+                        <div class="chart-label">{{ t.modulation }}</div>
+                    </div>
+                    <button class="chart-expand-btn" data-chart="chart-cmp-modulation" title="{{ t.expand }}">&#x26F6;</button>
+                </div>
+                <canvas id="chart-cmp-modulation"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
