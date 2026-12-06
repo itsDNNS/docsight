@@ -1,0 +1,89 @@
+<!-- ═══ View: Trends ═══ -->
+<div id="view-trends" class="view">
+    <div class="view-page-header">
+        <div class="view-page-header-left">
+            <h2 class="view-page-title" id="trend-title">{{ t.signal_trends }}</h2>
+        </div>
+        <div class="view-page-actions">
+            {% call window_shift('trend') %}
+            <div class="segmented" id="trend-tabs" role="group" aria-label="{{ t.time_range }}">
+                <button class="segmented-option" data-range="1h" aria-pressed="false">1h</button>
+                <button class="segmented-option" data-range="6h" aria-pressed="false">6h</button>
+                <button class="segmented-option active" data-range="1d" aria-pressed="true">1d</button>
+                <button class="segmented-option" data-range="2d" aria-pressed="false">2d</button>
+                <button class="segmented-option" data-range="3d" aria-pressed="false">3d</button>
+                <button class="segmented-option" data-range="7d" aria-pressed="false">7d</button>
+                <button class="segmented-option" data-range="30d" aria-pressed="false">30d</button>
+                <button class="segmented-option" data-range="90d" aria-pressed="false">90d</button>
+            </div>
+            {% endcall %}
+            <button type="button" class="btn btn-secondary btn-sm temp-toggle" id="temp-toggle-btn" aria-pressed="false" hidden title="{{ t.temp_overlay_show }}">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+    {{ window_past('trend') }}
+    <div id="trend-no-data" class="view-empty" hidden></div>
+    <div class="charts-grid" id="charts-grid">
+        {% include 'partials/band_legend.html' %}
+        <!-- DS Power Chart -->
+        <div class="chart-card">
+            <div class="chart-card-header">
+                <div class="chart-header-content">
+                    <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                    </svg>
+                    <div class="chart-label">{{ t.ds_power_avg }}</div>
+                </div>
+                <button class="chart-expand-btn" data-chart="chart-ds-power" title="{{ t.expand }}">&#x26F6;</button>
+            </div>
+            <canvas id="chart-ds-power"></canvas>
+        </div>
+
+        <!-- DS SNR Chart -->
+        <div class="chart-card">
+            <div class="chart-card-header">
+                <div class="chart-header-content">
+                    <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2v20M2 12l10-10 10 10M2 12l10 10 10-10"/>
+                    </svg>
+                    <div class="chart-label">{{ t.ds_snr_avg }}</div>
+                </div>
+                <button class="chart-expand-btn" data-chart="chart-ds-snr" title="{{ t.expand }}">&#x26F6;</button>
+            </div>
+            <canvas id="chart-ds-snr"></canvas>
+        </div>
+
+        <!-- US Power Chart -->
+        <div class="chart-card">
+            <div class="chart-card-header">
+                <div class="chart-header-content">
+                    <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2v20M17 7l-5-5-5 5M7 17l5 5 5-5"/>
+                    </svg>
+                    <div class="chart-label">{{ t.us_power_avg }}</div>
+                </div>
+                <button class="chart-expand-btn" data-chart="chart-us-power" title="{{ t.expand }}">&#x26F6;</button>
+            </div>
+            <canvas id="chart-us-power"></canvas>
+        </div>
+
+        <!-- Errors Chart -->
+        <div class="chart-card" id="trend-errors-card">
+            <div class="chart-card-header">
+                <div class="chart-header-content">
+                    <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <div class="chart-label" id="trend-errors-title">{{ t.trend_errors_per_hour }}</div>
+                </div>
+                <button class="chart-expand-btn" data-chart="chart-errors" title="{{ t.expand }}">&#x26F6;</button>
+            </div>
+            <canvas id="chart-errors"></canvas>
+        </div>
+    </div>
+</div>

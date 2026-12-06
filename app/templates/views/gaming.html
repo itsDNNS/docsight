@@ -1,0 +1,56 @@
+{% if gaming_quality_enabled %}
+<div id="view-gaming" class="view">
+    <div class="view-page-header">
+        <div class="view-page-header-left">
+            <h2 class="view-page-title">{{ t.gaming_quality_label }}
+                <span class="glossary-hint" data-glossary-term-id="gaming_index" data-glossary-term-label="{{ t.glossary_page_title }}">
+                    <i data-lucide="info"></i><span class="glossary-popover">{{ t.glossary_gaming_index }}</span>
+                </span>
+            </h2>
+        </div>
+    </div>
+    {% if gaming_index %}
+    <p class="gaming-no-speedtest-hint">{{ t.timestamp }}: <time datetime="{{ speedtest_latest.timestamp }}" data-docsight-time="datetime">{{ speedtest_latest.timestamp|localtime }}</time></p>
+    {% set g = gaming_index.grade|lower %}
+    <div class="gaming-grade-big gaming-{{ g }}">
+        <span class="gaming-grade-letter">{{ gaming_index.grade }}</span>
+        <span class="gaming-grade-text">{{ t['gaming_grade_' ~ g] }} &middot; {{ gaming_index.score }}/100</span>
+    </div>
+
+    <!-- Compact score breakdown (collapsed descriptions) -->
+    <div class="gaming-components">
+        <h3 class="gaming-section-title">{{ t.gaming_components_title }}</h3>
+        <div class="gaming-comp-grid">
+        {% for key, comp in gaming_index.components.items() %}
+            <div class="gaming-comp-row" tabindex="0" role="button" aria-expanded="false" data-toggle-open>
+                <span class="gaming-comp-icon">
+                    {% if key == 'latency' %}<i data-lucide="timer"></i>
+                    {% elif key == 'jitter' %}<i data-lucide="waves"></i>
+                    {% elif key == 'packet_loss' %}<i data-lucide="package-x"></i>
+                    {% endif %}
+                </span>
+                <span class="gaming-comp-name">{{ t['gaming_comp_' ~ key] }}</span>
+                <span class="gaming-comp-value">{{ comp.value }} {{ comp.unit }}</span>
+                <div class="gaming-comp-bar-inline">
+                    <div class="gaming-comp-fill {% if comp.score >= 80 %}fill-good{% elif comp.score >= 50 %}fill-warn{% else %}fill-crit{% endif %}" style="--comp-score: {{ comp.score }}%;"></div>
+                </div>
+                <span class="gaming-comp-score {% if comp.score >= 80 %}score-good{% elif comp.score >= 50 %}score-warn{% else %}score-crit{% endif %}">{{ comp.score }}</span>
+                <i data-lucide="chevron-down" class="gaming-comp-chevron"></i>
+            </div>
+            <p class="gaming-comp-detail">{{ t['gaming_comp_' ~ key ~ '_detail'] }}</p>
+        {% endfor %}
+        </div>
+    </div>
+
+    {% elif gaming_missing %}
+    {% set _missing = namespace(names=[]) %}
+    {% for key in gaming_missing %}{% set _missing.names = _missing.names + [t['gaming_comp_' ~ key]] %}{% endfor %}
+    {{ empty_state('gaming-incomplete-speedtest', 'gamepad-2', t.gaming_incomplete_title,
+                   t.gaming_incomplete_detail.replace('{metrics}', _missing.names|join(', ')), glossary='gaming_index') }}
+    {% else %}
+    {{ empty_state('gaming-no-speedtest', 'gamepad-2', t.gaming_speedtest_title, t.gaming_no_speedtest_detail,
+                   action_label=t.gaming_speedtest_action, action_href=url_for('settings', _anchor='mod-docsight_speedtest'),
+                   glossary='gaming_index') }}
+    {% endif %}
+</div>
+{% endif %}

@@ -1,0 +1,40 @@
+<!-- ═══ View: Breitbandmessung (BNetzA) ═══ -->
+{% if bnetz_enabled %}
+<div id="view-bnetz" class="view">
+    <div class="view-page-header">
+        <div class="view-page-header-left">
+            <h2 class="view-page-title">{{ t.bnetz_title }}</h2>
+        </div>
+        <div class="view-page-actions">
+            <label class="btn btn-secondary bnetz-upload-btn">
+                <i data-lucide="upload"></i> {{ t.bnetz_upload }}
+                <input type="file" accept=".pdf,.csv" id="bnetz-file-input" hidden data-change-action="uploadBnetzFromView">
+            </label>
+            <button class="refresh-btn bnetz-refresh-btn" title="{{ t.refresh }}" data-action="loadBnetzData"><i data-lucide="refresh-cw"></i></button>
+        </div>
+    </div>
+    <div id="bnetz-watcher-status" hidden>
+        <i data-lucide="eye"></i>
+        <span id="bnetz-watcher-text"></span>
+    </div>
+    <div id="bnetz-loading" class="waiting" hidden>
+        <div class="skeleton skel-chart"></div>
+    </div>
+    <div id="bnetz-empty" class="view-empty" hidden></div>
+    <div id="bnetz-table-card" class="table-card" hidden>
+        <table id="bnetz-table" class="data-table">
+            <thead><tr>
+                <th>{{ t.bnetz_date }}</th>
+                <th>{{ t.bnetz_provider }}</th>
+                <th class="dt-num">{{ t.bnetz_download_target }}</th>
+                <th class="dt-num">{{ t.bnetz_download_actual }}</th>
+                <th class="dt-num">{{ t.bnetz_upload_target }}</th>
+                <th class="dt-num">{{ t.bnetz_upload_actual }}</th>
+                <th>{{ t.bnetz_verdict }}</th>
+                <th><span class="sr-only">{{ t.actions }}</span></th>
+            </tr></thead>
+            <tbody id="bnetz-tbody"></tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
