@@ -662,6 +662,87 @@ class TestDualStackFallback:
         assert result.method == "icmp"
         assert sock.recvfrom.call_count == 4
 
+    @staticmethod
+    def _raw_probe(sock, family=socket.AF_INET, sockaddr=("198.51.100.1", 0)):
+        with patch(
+            "app.modules.connection_monitor.probe.os.path.isfile", return_value=False
+        ), patch(
+            "app.modules.connection_monitor.probe.socket.getaddrinfo",
+            return_value=[(family, socket.SOCK_RAW, 0, "", sockaddr)],
+        ), patch(
+            "app.modules.connection_monitor.probe.socket.socket", return_value=sock,
+        ):
+            engine = ProbeEngine(method="icmp")
+            return engine, engine.probe("example.test")
+
+    def test_icmp_raw_reads_the_ipv4_header_length_from_ihl(self):
+        """An IPv4 header carrying options (IHL 6 = 24 bytes) still yields the reply."""
+        ident = os.getpid() & 0xFFFF
+        reply = struct.pack("!BBHHH", 0, 0, 0, ident, 1)
+        sock = MagicMock()
+        sock.recvfrom.side_effect = [
+            (b"\x44" + b"\x00" * 19 + reply, None),  # IHL 4 is invalid
+            (b"\x45" + b"\x00" * 19 + reply[:4], None),  # too short for the ICMP header
+            (b"\x46" + b"\x00" * 23 + reply, None),
+        ]
+
+        _, result = self._raw_probe(sock)
+
+        assert result.timeout is False
+        assert sock.recvfrom.call_count == 3
+
+    def test_icmp_raw_matches_the_sequence_it_sent(self):
+        """A concurrent probe advancing the shared counter must not make this reply look foreign."""
+        ident = os.getpid() & 0xFFFF
+        sock = MagicMock()
+        engine_ref = {}
+
+        def recvfrom(_size):
+            engine_ref["engine"]._seq = 42  # another probe thread sent in the meantime
+            return b"\x45" + b"\x00" * 19 + struct.pack("!BBHHH", 0, 0, 0, ident, 1), None
+
+        sock.recvfrom.side_effect = recvfrom
+        real_init = ProbeEngine.__init__
+
+        def init(self, *args, **kwargs):
+            real_init(self, *args, **kwargs)
+            engine_ref["engine"] = self
+
+        with patch.object(ProbeEngine, "__init__", init):
+            _, result = self._raw_probe(sock)
+
+        assert result.timeout is False
+        assert sock.recvfrom.call_count == 1
+
+    def test_icmp_raw_sequence_numbers_are_unique_across_threads(self):
+        import threading
+
+        engine = ProbeEngine(method="icmp")
+        sent = []
+        barrier = threading.Barrier(16)
+
+        def build(seq, ident, type_=8):
+            sent.append(seq)
+            return b""
+
+        sock = MagicMock()
+        sock.recvfrom.side_effect = socket.timeout
+
+        def run():
+            barrier.wait()
+            engine._icmp_raw(socket.AF_INET, ("198.51.100.1", 0))
+
+        with patch.object(engine, "_build_icmp_packet", side_effect=build), patch(
+            "app.modules.connection_monitor.probe.socket.socket", return_value=sock,
+        ):
+            threads = [threading.Thread(target=run) for _ in range(16)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        assert sorted(sent) == list(range(1, 17))
+
     def test_icmp_raw_fallback_all_addresses_failing_returns_timeout(self):
         """Every address failing still produces a timeout ProbeResult (method=icmp)."""
         infos = [

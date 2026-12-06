@@ -67,6 +67,15 @@ test('modem restarts show the declining channel count stored as a number or a li
     assert.doesNotMatch(restart({affected_channels: '30', total_channels: 32}), /Kanälen/);
 });
 
+test('a channel swap at equal count shows lost and added channels instead of +0', () => {
+    const format = formatter();
+    const change = details => format({event_type: 'channel_change', message: '', details: Object.assign({direction: 'downstream'}, details)});
+    const swap = change({prev: 3, current: 3, change: 'swap', lost_channels: [{channel: 5}], added_channels: [{channel: 7}, {channel: 8}]});
+    assert.match(swap, /▼ 1 ▲ 2$/);
+    assert.doesNotMatch(swap, /\+0/);
+    assert.match(change({prev: 3, current: 2, change: 'loss'}), /▼ -1$/);
+});
+
 // Connection Monitor events name the target as it was when they happened (#1106).
 function rawFormatter() {
     const context = {

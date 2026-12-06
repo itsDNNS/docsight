@@ -133,13 +133,47 @@ class TestCooldown:
         assert probe.run.call_count == 2
 
 
+    def test_events_in_the_same_cycle_start_one_trace(self, trigger, probe):
+        """The cooldown is claimed when the trace is queued, not when it starts running."""
+        import threading
+
+        release = threading.Event()
+        probe.run.side_effect = lambda host: release.wait(5) and _make_probe_result()
+
+        trigger.on_event(_outage_event())
+        trigger.on_event(_loss_event())
+        release.set()
+        trigger._executor.shutdown(wait=True)
+
+        assert probe.run.call_count == 1
+
+    def test_concurrent_events_start_one_trace(self, trigger, probe):
+        import threading
+
+        barrier = threading.Barrier(8)
+
+        def fire():
+            barrier.wait()
+            trigger.on_event(_outage_event())
+
+        threads = [threading.Thread(target=fire) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        trigger._executor.shutdown(wait=True)
+
+        assert probe.run.call_count == 1
+
+
 class TestEdgeCases:
     def test_deleted_target_handled(self, trigger, probe, storage):
-        """storage.get_target returns None, no crash."""
-        storage.get_target.return_value = None
+        """storage.get_target returns None: no crash and no cooldown for that target."""
+        storage.get_target.side_effect = [None, storage.get_target.return_value]
+        trigger.on_event(_outage_event())
         trigger.on_event(_outage_event())
         trigger._executor.shutdown(wait=True)
-        probe.run.assert_not_called()
+        assert probe.run.call_count == 1
 
     def test_shutdown_stops_executor(self, trigger):
         """executor.shutdown called."""

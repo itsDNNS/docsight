@@ -817,6 +817,118 @@ class TestEventDetector:
             },
         ]
 
+    def test_channel_swap_at_equal_count_reports_lost_and_added(self, detector):
+        prev = _make_analysis(ds_total=3)
+        cur = _make_analysis(ds_total=3)
+        cur["ds_channels"][2] = {**cur["ds_channels"][2], "channel_id": 4, "frequency": "626 MHz"}
+        detector.check(prev)
+
+        events = detector.check(cur)
+
+        channel_event = next(e for e in events if e["event_type"] == "channel_change")
+        assert channel_event["severity"] == "warning"
+        assert channel_event["message"] == "DS channels changed (1 lost, 1 added, 3 total)"
+        details = channel_event["details"]
+        assert (details["change"], details["prev"], details["current"]) == ("swap", 3, 3)
+        assert [c["channel"] for c in details["lost_channels"]] == [3]
+        assert [c["channel"] for c in details["added_channels"]] == [4]
+
+    def test_unchanged_channel_set_emits_no_channel_change(self, detector):
+        detector.check(_make_analysis(ds_total=3))
+        events = detector.check(_make_analysis(ds_total=3))
+        assert [e for e in events if e["event_type"] == "channel_change"] == []
+
+    @staticmethod
+    def _snr_health_channels(*values):
+        return [
+            {"channel_id": i, "frequency": f"{600 + i * 8} MHz", "power": 3.0, "modulation": "256QAM",
+             "snr": snr, "snr_health": health, "channel_family": "sc_qam", "correctable_errors": 10,
+             "uncorrectable_errors": 5, "docsis_version": "3.0", "health": "good", "health_detail": ""}
+            for i, (snr, health) in enumerate(values, start=1)
+        ]
+
+    def test_snr_drop_on_a_channel_above_the_minimum_is_detected(self, detector):
+        prev = self._snr_health_channels((30.0, "warning"), (37.0, "good"))
+        cur = self._snr_health_channels((30.0, "warning"), (31.0, "warning"))
+        detector.check(_make_analysis(ds_snr_min=30.0, ds_total=2, ds_channels=prev))
+
+        events = detector.check(_make_analysis(ds_snr_min=30.0, ds_total=2, ds_channels=cur))
+
+        snr_event = next(e for e in events if e["event_type"] == "snr_change")
+        assert snr_event["severity"] == "warning"
+        assert [c["channel"] for c in snr_event["details"]["affected_channels"]] == [2]
+
+    def test_equal_snr_minimum_without_health_degradation_emits_nothing(self, detector):
+        channels = self._snr_health_channels((30.0, "warning"), (37.0, "good"))
+        detector.check(_make_analysis(ds_snr_min=30.0, ds_total=2, ds_channels=channels))
+        events = detector.check(_make_analysis(ds_snr_min=30.0, ds_total=2, ds_channels=[dict(c) for c in channels]))
+        assert [e for e in events if e["event_type"] == "snr_change"] == []
+
+    @pytest.mark.parametrize("before,after", [("256-QAM", "256QAM"), ("qam_64", "64QAM")])
+    def test_modulation_spelling_change_at_equal_rank_is_no_event(self, detector, before, after):
+        prev, cur = _make_analysis(ds_total=1), _make_analysis(ds_total=1)
+        prev["ds_channels"][0]["modulation"] = before
+        cur["ds_channels"][0]["modulation"] = after
+        detector.check(prev)
+        events = detector.check(cur)
+        assert [e for e in events if e["event_type"] == "modulation_change"] == []
+
+    @staticmethod
+    def _ofdma(profile, health):
+        result = _make_analysis(us_total=1)
+        result["us_channels"][0].update(
+            modulation="OFDMA", profile_modulation=profile, modulation_health=health, docsis_version="3.1",
+        )
+        return result
+
+    def test_ofdma_profile_drop_into_a_worse_rating_is_detected(self, detector):
+        detector.check(self._ofdma("256QAM", "good"))
+        events = detector.check(self._ofdma("64QAM", "warning"))
+
+        mod_event = next(e for e in events if e["event_type"] == "modulation_change")
+        change = mod_event["details"]["changes"][0]
+        assert (mod_event["severity"], mod_event["details"]["direction"]) == ("warning", "downgrade")
+        assert (change["prev"], change["current"], change["rank_drop"]) == ("256QAM", "64QAM", 2)
+        assert (change["prev_modulation_health"], change["current_modulation_health"]) == ("good", "warning")
+
+    def test_ofdma_profile_recovery_is_reported_as_upgrade(self, detector):
+        detector.check(self._ofdma("64QAM", "warning"))
+        events = detector.check(self._ofdma("1024QAM", "good"))
+
+        mod_event = next(e for e in events if e["event_type"] == "modulation_change")
+        assert (mod_event["severity"], mod_event["details"]["direction"]) == ("info", "upgrade")
+
+    @pytest.mark.parametrize("before,after", [
+        (("1024QAM", "good"), ("512QAM", "good")),
+        (("1024QAM", None), ("256QAM", None)),
+        (("1024QAM", "good"), ("1024QAM", "good")),
+        ((None, "good"), ("64QAM", "warning")),
+        (("64QAM", "warning"), (None, "good")),
+    ], ids=["same-rating", "unrated", "unchanged", "profile-appears", "profile-disappears"])
+    def test_routine_ofdma_profile_adaptation_is_no_event(self, detector, before, after):
+        detector.check(self._ofdma(*before))
+        events = detector.check(self._ofdma(*after))
+        assert [e for e in events if e["event_type"] == "modulation_change"] == []
+
+    def test_seed_cannot_split_a_running_check(self, monkeypatch):
+        import app.event_detector as event_detector
+
+        detector = EventDetector(hysteresis=2)
+        detector.check(_make_analysis(health="good"))
+        seeds = [_make_analysis(health="good")]
+        real_now = event_detector.utc_now
+
+        def now_with_concurrent_seed():
+            if seeds:
+                detector.seed(seeds.pop())
+            return real_now()
+
+        monkeypatch.setattr(event_detector, "utc_now", now_with_concurrent_seed)
+        detector.check(_make_analysis(health="critical"))
+
+        # Either order of seed() and check() is fine, a mix of both is not.
+        assert (detector._prev["summary"]["health"], detector._pending_count) in [("critical", 1), ("good", 0)]
+
     @pytest.mark.parametrize("side,before,after,severity,word,rank_drop", [
         ("ds", "256QAM", "64QAM", "warning", "dropped", 2),
         ("ds", "256QAM", "16QAM", "critical", "dropped", 4),

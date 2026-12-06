@@ -3,7 +3,7 @@
 import logging
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from app.collectors.base import Collector, CollectorResult
 from app.modules.connection_monitor.event_rules import ConnectionEventRules
@@ -145,21 +145,26 @@ class ConnectionMonitorCollector(Collector):
     def _probe_targets(self, targets: list[dict], now: float) -> list[dict]:
         """Probe targets in parallel and return sample dicts."""
         samples = []
-        with ThreadPoolExecutor(
+        pool = ThreadPoolExecutor(
             max_workers=max(len(targets), 1),
             thread_name_prefix="cm-probe",
-        ) as pool:
+        )
+        try:
             futures = {
                 pool.submit(self._probe.probe, t["host"], t["tcp_port"]): t
                 for t in targets
             }
-            for future in as_completed(futures, timeout=5):
-                target = futures[future]
-                try:
-                    result = future.result()
-                except Exception as exc:
-                    logger.warning("Probe of target %s failed: %s", target["id"], exc)
-                    result = timeout_result("error")
+            done, _ = wait(futures, timeout=5)
+            for future, target in futures.items():
+                if future not in done:
+                    logger.warning("Probe of target %s did not finish in time", target["id"])
+                    result = timeout_result("timeout")
+                else:
+                    try:
+                        result = future.result()
+                    except Exception as exc:
+                        logger.warning("Probe of target %s failed: %s", target["id"], exc)
+                        result = timeout_result("error")
 
                 self._last_probe[target["id"]] = now
                 samples.append({
@@ -169,6 +174,8 @@ class ConnectionMonitorCollector(Collector):
                     "timeout": result.timeout,
                     "probe_method": result.method,
                 })
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
         return samples
 
     def _check_events(self, samples: list[dict], targets: list[dict]):

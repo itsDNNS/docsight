@@ -4,19 +4,27 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 import pytest
 from flask import session
 from werkzeug.security import generate_password_hash
+
+from app.blueprints import config_bp
+from app.config import PASSWORD_MASK
 from app.web_auth import (
     _LOGIN_CSRF_SESSION_KEY,
+    _LOGIN_MAX_ATTEMPTS,
     _LOGIN_MAX_TRACKED_IPS,
     _authenticate_login,
+    _get_client_ip,
     _keyed_sha256_hexdigest,
+    _sync_auth_state,
 )
-from app.config import ConfigManager
+import app.web_auth as web_auth
+from app.config import HASH_PREFIXES, ConfigManager
 from app.storage import SnapshotStorage
 from app.runtime import current_runtime
 
@@ -208,6 +216,31 @@ class TestAuthEnabled:
         current_runtime().config_manager = ConfigManager(str(data_dir))
         assert client.get("/").status_code == 200
 
+    @pytest.mark.parametrize("concurrent, expected", [
+        pytest.param("legacy-password", (None, 302), id="same-password"),
+        pytest.param("replacement-password", ("login_failed", 200), id="changed-password"),
+    ])
+    def test_plaintext_upgrade_keeps_a_password_saved_meanwhile(self, tmp_path, monkeypatch, route_app, concurrent, expected):
+        (tmp_path / "config.json").write_text(json.dumps({"admin_password": "legacy-password"}), encoding="utf-8")
+        manager = ConfigManager(str(tmp_path))
+        current_runtime().config_manager = manager
+        original = web_auth._admin_password_matches
+        saved = []
+
+        def matches_while_another_request_saves(stored, candidate):
+            if not stored.startswith(HASH_PREFIXES):
+                manager.save({"admin_password": concurrent})
+                saved.append(manager.get("admin_password"))
+            return original(stored, candidate)
+
+        monkeypatch.setattr(web_auth, "_admin_password_matches", matches_while_another_request_saves)
+        form = {"password": "legacy-password", "csrf_token": "t"}
+        with route_app.test_request_context("/login", method="POST", data=form):
+            session[_LOGIN_CSRF_SESSION_KEY] = "t"
+            assert _authenticate_login() == expected
+
+        assert [manager.get("admin_password")] == saved
+
     @pytest.mark.parametrize("stored, environment, password, expected", [
         pytest.param("secret123", None, "wrong", ("login_failed", 200), id="plaintext-wrong"),
         pytest.param("scrypt:abc$s$h", None, "x", ("login_failed", 200), id="malformed-scrypt"),
@@ -357,6 +390,81 @@ class TestAuthEnabled:
         resp = auth_client.post("/login", data={"password": "secret123", "csrf_token": "ü"})
         assert resp.status_code == 400
 
+    def test_invalid_csrf_during_lockout_does_not_extend_it(self, auth_config, route_app):
+        current_runtime().config_manager = auth_config
+        limiter = current_runtime().login_rate_limiter
+        form = {"password": "secret123", "csrf_token": "forged"}
+        with route_app.test_request_context("/login", method="POST", data=form):
+            session[_LOGIN_CSRF_SESSION_KEY] = "t"
+            for _ in range(_LOGIN_MAX_ATTEMPTS):
+                limiter.record_failure(_get_client_ip())
+            before = limiter.snapshot()
+
+            assert _authenticate_login() == ("login_rate_limited", 200)
+
+        assert limiter.snapshot() == before
+
+    def test_signing_key_rotation_waits_for_the_auth_state_lock(self, auth_config, route_app):
+        runtime = current_runtime()
+        runtime.config_manager = auth_config
+        runtime.auth_state.write_fingerprint("0" * 64)  # outdated, so the next sync rotates
+        original_key = route_app.secret_key
+
+        def sync():
+            with route_app.app_context():
+                _sync_auth_state()
+
+        worker = threading.Thread(target=sync)
+        with runtime.auth_state_lock:
+            worker.start()
+            worker.join(0.2)
+            assert worker.is_alive()
+            assert route_app.secret_key == original_key
+        worker.join(5)
+
+        assert not worker.is_alive()
+        assert route_app.secret_key != original_key
+
+    def test_password_change_is_saved_under_the_auth_state_lock(self, auth_client, auth_config, monkeypatch):
+        _login(auth_client)
+        lock = current_runtime().auth_state_lock
+        original = auth_config.save
+        held = []
+
+        def held_by_another_thread():
+            if lock.acquire(blocking=False):
+                lock.release()
+                return False
+            return True
+
+        def save(data):
+            probe = threading.Thread(target=lambda: held.append(held_by_another_thread()))
+            probe.start()
+            probe.join()
+            return original(data)
+
+        monkeypatch.setattr(auth_config, "save", save)
+        response = auth_client.post("/api/config", json={"admin_password": "replacement-password"})
+
+        assert (response.status_code, held) == (200, [True])
+
+    def test_a_save_without_a_new_password_keeps_sessions_when_the_password_changed_meanwhile(
+        self, auth_client, auth_config, monkeypatch
+    ):
+        _login(auth_client)
+        original = auth_config.save
+
+        def save(data):
+            original(data)
+            original({"admin_password": generate_password_hash("changed-by-another-request")})
+
+        invalidated = []
+        monkeypatch.setattr(auth_config, "save", save)
+        monkeypatch.setattr(config_bp, "_invalidate_admin_sessions", lambda: invalidated.append(True))
+        response = auth_client.post("/api/config", json={"admin_password": PASSWORD_MASK, "history_days": 7})
+
+        assert (response.status_code, invalidated) == (200, [])
+
     @pytest.mark.usefixtures("route_app")
     def test_login_attempt_tracking_is_bounded(self):
         limiter = current_runtime().login_rate_limiter
@@ -379,6 +487,12 @@ class TestApiTokenAuth:
             content_type="application/json",
         )
         assert resp.status_code == 401
+
+    @pytest.mark.parametrize("body", ["{not json", "[]", '"name"', '{"name": 5}', '{"name": null}', '{"name": "  "}'])
+    def test_create_token_rejects_a_malformed_name(self, auth_client_with_storage, body):
+        self._login(auth_client_with_storage)
+        resp = auth_client_with_storage.post("/api/tokens", data=body, content_type="application/json")
+        assert (resp.status_code, resp.get_json()) == (400, {"error": "Token name is required"})
 
     def test_create_and_use_bearer_token(self, auth_client_with_storage):
         """Create a token via session, then use it for Bearer auth."""

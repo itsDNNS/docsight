@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import logging
 import os
-import secrets
-import stat
 import threading
 import time
 from collections.abc import Callable, Hashable
@@ -15,6 +13,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import requests
 from flask import Flask, current_app
 
+from .config import write_private_file as _write_private_file
 from .drivers import create_driver_registry
 from .drivers.registry import DriverRegistry
 
@@ -25,43 +24,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("docsis.runtime")
 DOCSIGHT_EXTENSION_KEY = "docsight"
 _GITHUB_RELEASE_URL = "https://api.github.com/repos/itsDNNS/docsight/releases/latest"
+_SESSION_KEY_BYTES = 32
 _T = TypeVar("_T")
-
-
-def _write_private_file(path: str, value: bytes) -> None:
-    """Atomically replace a private state file with mode 0600."""
-    data_dir = os.path.dirname(path)
-    os.makedirs(data_dir, exist_ok=True)
-    temp_path = f"{path}.tmp-{os.getpid()}-{secrets.token_hex(8)}"
-    fd = None
-    try:
-        fd = os.open(
-            temp_path,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            stat.S_IRUSR | stat.S_IWUSR,
-        )
-        with os.fdopen(fd, "wb") as handle:
-            fd = None
-            handle.write(value)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_path, path)
-        try:
-            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-            directory_fd = os.open(data_dir, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except OSError:
-            pass
-    finally:
-        if fd is not None:
-            os.close(fd)
-        try:
-            os.unlink(temp_path)
-        except FileNotFoundError:
-            pass
 
 
 def _version_newer(latest: str, current: str) -> bool:
@@ -259,7 +223,12 @@ class UpdateChecker:
                 should_start = True
             latest = self._latest
         if should_start:
-            self._spawn(self._refresh)
+            try:
+                self._spawn(self._refresh)
+            except Exception:
+                with self._lock:
+                    self._checking = False
+                raise
         return latest
 
     def _refresh(self) -> None:
@@ -297,13 +266,13 @@ class AuthStateStore:
     def load_or_create_session_key(self) -> bytes:
         if os.path.exists(self.key_path):
             with open(self.key_path, "rb") as handle:
-                return handle.read()
-        key = os.urandom(32)
-        _write_private_file(self.key_path, key)
-        return key
+                key = handle.read()
+            if len(key) >= _SESSION_KEY_BYTES:
+                return key
+        return self.rotate_session_key()
 
     def rotate_session_key(self) -> bytes:
-        key = os.urandom(32)
+        key = os.urandom(_SESSION_KEY_BYTES)
         _write_private_file(self.key_path, key)
         return key
 
@@ -345,7 +314,7 @@ class DerivedStorageCache:
     def drop_storages(self, db_paths: set[str]) -> None:
         """Forget the cached ``(storage class, db path)`` entries of these databases."""
         with self._lock:
-            for key in [k for k in self._values if isinstance(k, tuple) and k[1] in db_paths]:
+            for key in [k for k in self._values if isinstance(k, tuple) and len(k) >= 2 and k[1] in db_paths]:
                 del self._values[key]
 
 
@@ -370,6 +339,9 @@ class DocsightRuntime:
     # time.monotonic() until which the first admin password may be set.
     password_setup_deadline: float = field(default=0.0, repr=False)
     password_setup_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    # Guards secret_key rotation and the persisted auth state; reentrant because
+    # the auth helpers that take it call each other.
+    auth_state_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
     _last_manual_poll_lock: threading.Lock = field(
         default_factory=threading.Lock,
         init=False,

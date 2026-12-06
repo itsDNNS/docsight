@@ -10,7 +10,7 @@ from flask import Blueprint, request, jsonify
 from werkzeug.security import generate_password_hash
 
 from app.web_auth import (
-    require_auth, _require_session_auth, _admin_password_matches, _open_without_password,
+    require_auth, _admin_password_matches, _open_without_password,
     _invalidate_admin_sessions, _secret_values_match, _get_client_ip,
 )
 from app.config import (
@@ -36,7 +36,7 @@ def run_bqm_initial_fetch(config_manager=None, storage=None):
 
 
 @config_bp.route("/api/config", methods=["POST"])
-@_require_session_auth
+@require_auth(session_only=True)
 def api_config():
     """Save configuration."""
     _config_manager = current_runtime().config_manager
@@ -82,7 +82,18 @@ def api_config():
         previous_bqm_url = (_config_manager.get("bqm_url") or "").strip()
         if error := _config_manager.validation_error(data):
             return jsonify({"success": False, "error": error}), 400
-        _config_manager.save(data)
+        # Only a password still in the request after the mask and unchanged values are dropped is a change.
+        new_admin_password = "admin_password" in data
+        # A login must not upgrade or bind the old password between saving and invalidating.
+        with current_runtime().auth_state_lock:
+            _config_manager.save(data)
+            effective_admin_password = _config_manager.get("admin_password", "")
+            admin_password_changed = (
+                new_admin_password
+                and not _secret_values_match(previous_admin_password, effective_admin_password)
+            )
+            if admin_password_changed:
+                _invalidate_admin_sessions()
         # Read back after save(), which has validated the submitted URL.
         requested_bqm_url = (_config_manager.get("bqm_url") or "").strip()
         should_fetch_bqm = (
@@ -90,13 +101,6 @@ def api_config():
             and requested_bqm_url != previous_bqm_url
             and is_share_url(requested_bqm_url, csv_only=True)
         )
-        effective_admin_password = _config_manager.get("admin_password", "")
-        admin_password_changed = (
-            admin_password_requested
-            and not _secret_values_match(previous_admin_password, effective_admin_password)
-        )
-        if admin_password_changed:
-            _invalidate_admin_sessions()
         audit_log.info("Config changed: ip=%s", _get_client_ip())
         _on_config_changed = current_runtime().on_config_changed
         if _on_config_changed:
@@ -136,14 +140,15 @@ def api_tokens_list():
 
 
 @config_bp.route("/api/tokens", methods=["POST"])
-@_require_session_auth
+@require_auth(session_only=True)
 def api_tokens_create():
     """Create a new API token. Session-only (no token auth)."""
     _storage = current_runtime().storage
     if not _storage:
         return jsonify({"error": "Storage not available"}), 500
-    data = request.get_json()
-    name = (data or {}).get("name", "").strip()
+    data = request.get_json(silent=True)
+    name = data.get("name") if isinstance(data, dict) else None
+    name = name.strip() if isinstance(name, str) else ""
     if not name:
         return jsonify({"error": "Token name is required"}), 400
     token_id, plaintext = _storage.create_api_token(name)
@@ -152,7 +157,7 @@ def api_tokens_create():
 
 
 @config_bp.route("/api/tokens/<int:token_id>", methods=["DELETE"])
-@_require_session_auth
+@require_auth(session_only=True)
 def api_tokens_revoke(token_id):
     """Revoke an API token. Session-only (no token auth)."""
     _storage = current_runtime().storage
@@ -166,7 +171,7 @@ def api_tokens_revoke(token_id):
 
 
 @config_bp.route("/api/demo/start", methods=["POST"])
-@_require_session_auth
+@require_auth(session_only=True)
 def api_demo_start():
     """Activate the local demo collector on an unconfigured instance."""
     if not request.is_json:
