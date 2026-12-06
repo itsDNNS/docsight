@@ -1,0 +1,1668 @@
+{
+  "categories": [
+    {
+      "id": "docsis_terms",
+      "title": "DOCSIS terms",
+      "description": "Cable/DOCSIS protocol, signal, channel, and event terms that DOCSight explains."
+    },
+    {
+      "id": "docsight_features",
+      "title": "DOCSight features",
+      "description": "Views, integrations, and evidence tools provided by DOCSight itself."
+    },
+    {
+      "id": "consumer_rights",
+      "title": "Consumer rights",
+      "description": "German telecommunications rights explained in practical DOCSight context."
+    }
+  ],
+  "terms": [
+    {
+      "id": "docsis",
+      "category": "docsis_terms",
+      "title": "DOCSIS",
+      "aliases": [
+        "Cable internet",
+        "Data Over Cable Service Interface Specification"
+      ],
+      "universal_aliases": [
+        "DOCSIS 3.0",
+        "DOCSIS 3.1",
+        "DOCSIS 4.0"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "DSL",
+        "DOCSight"
+      ],
+      "related": [
+        "downstream",
+        "upstream",
+        "sc_qam",
+        "ofdm",
+        "ofdma",
+        "cmts",
+        "shared_medium"
+      ],
+      "levels": {
+        "eli5": "DOCSIS is the cable-internet language spoken by a cable modem and the provider network.",
+        "basic": "DOCSIS carries internet service over coax cable. DOCSight reads modem, channel, and signal data from supported DOCSIS devices, so its evidence is about the cable access link rather than DSL.",
+        "advanced": "DOCSIS uses a mix of downstream and upstream channel families such as SC-QAM, OFDM, and OFDMA. Each family exposes different evidence, so DOCSight keeps channel type, direction, and support status separate.",
+        "technician": "Use DOCSIS evidence as modem-side RF/MAC context: channel lock, power, MER/SNR, modulation, errors, and events. Provider provisioning, CMTS policy, segment load, and IP routing still need explicit supporting sources."
+      },
+      "misconceptions": [
+        "DOCSIS is not DSL; DOCSIS channel values should not be read like DSL sync values."
+      ],
+      "tags": [
+        "docsis",
+        "cable-internet",
+        "access-layer",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_basics",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "downstream",
+      "category": "docsis_terms",
+      "title": "Downstream",
+      "aliases": [
+        "Download direction",
+        "DS",
+        "Downstream channels"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "SC-QAM",
+        "OFDM"
+      ],
+      "related": [
+        "upstream",
+        "sc_qam",
+        "ofdm",
+        "power_level",
+        "snr_mer"
+      ],
+      "levels": {
+        "eli5": "Downstream is data traveling from the provider network toward your modem.",
+        "basic": "Downstream channels carry downloads and other inbound traffic. DOCSight shows their lock state and signal quality separately from upstream channels.",
+        "advanced": "Downstream evidence can come from SC-QAM and OFDM channels. Power, SNR/MER, modulation/profile data, and channel lock describe whether the modem can receive the carrier cleanly.",
+        "technician": "Investigate downstream issues by correlating affected channels, MER/SNR changes, correctable/uncorrectable growth, OFDM profile changes, and event timestamps instead of treating one receive value as the whole diagnosis."
+      },
+      "misconceptions": [],
+      "tags": [
+        "direction",
+        "download",
+        "channels",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_signal_cards",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "upstream",
+      "category": "docsis_terms",
+      "title": "Upstream",
+      "aliases": [
+        "Upload direction",
+        "US",
+        "Upstream channels"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "SC-QAM",
+        "OFDMA"
+      ],
+      "related": [
+        "downstream",
+        "ofdma",
+        "power_level",
+        "return_path_interference",
+        "t3_t4_timeout"
+      ],
+      "levels": {
+        "eli5": "Upstream is data traveling from your modem back toward the provider network.",
+        "basic": "Upstream channels carry uploads, requests, and modem ranging. DOCSight uses them as upload-side signal evidence.",
+        "advanced": "Upstream may use SC-QAM or OFDMA. Transmit power, modulation drops, ranging behavior, and return-path noise symptoms often matter more than download-side values.",
+        "technician": "For upstream faults, compare power shifts, channel drops, OFDMA support gaps, T3/T4 events, and latency or packet-loss windows. Missing upstream fields mean unsupported or not reported, not automatically zero."
+      },
+      "misconceptions": [],
+      "tags": [
+        "direction",
+        "upload",
+        "channels",
+        "return-path",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_signal_cards",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "channel_bonding",
+      "category": "docsis_terms",
+      "title": "Channel bonding",
+      "aliases": [
+        "Bonded channels",
+        "Channel bundle",
+        "DOCSIS bonding"
+      ],
+      "universal_aliases": [
+        "Channels"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "SC-QAM",
+        "OFDM",
+        "OFDMA"
+      ],
+      "related": [
+        "downstream",
+        "upstream",
+        "sc_qam",
+        "ofdm",
+        "ofdma"
+      ],
+      "levels": {
+        "eli5": "Channel bonding lets a modem use several cable channels together.",
+        "basic": "DOCSIS modems often use multiple downstream and upstream channels at once. DOCSight groups visible channels so you can see what is bonded, locked, and healthy.",
+        "advanced": "Bonding combines channel capacity, but the usable result depends on direction, channel family, lock state, profiles, scheduler behavior, and service configuration.",
+        "technician": "When reviewing bonding evidence, look for missing or degraded members in the bundle, family-specific health, and whether symptoms affect one channel, one direction, or the whole service group."
+      },
+      "misconceptions": [],
+      "tags": [
+        "channels",
+        "bonding",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "sc_qam",
+      "category": "docsis_terms",
+      "title": "SC-QAM",
+      "aliases": [
+        "Single-carrier QAM",
+        "DOCSIS 3.0 channel",
+        "QAM channel"
+      ],
+      "protected_terms": [
+        "SC-QAM",
+        "DOCSIS",
+        "QAM"
+      ],
+      "related": [
+        "qam_modulation_order",
+        "channel_bonding",
+        "ofdm",
+        "mixed_mode"
+      ],
+      "levels": {
+        "eli5": "SC-QAM is the classic narrow DOCSIS channel type.",
+        "basic": "SC-QAM channels are traditional DOCSIS 3.0-style channels. DOCSight can usually show their power, SNR/MER, modulation, lock state, and health.",
+        "advanced": "SC-QAM uses one carrier with a fixed channel width and a QAM order. That makes gross channel context more straightforward than profile-based OFDM/OFDMA, when the modem exposes enough fields.",
+        "technician": "Use SC-QAM rows to isolate channel-specific impairment: compare adjacent channels, modulation changes, MER/SNR, and error growth before escalating from a single poor value to a plant-wide conclusion."
+      },
+      "misconceptions": [],
+      "tags": [
+        "sc-qam",
+        "docsis-3.0",
+        "modulation",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_group",
+        "modulation_view",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "ofdm",
+      "category": "docsis_terms",
+      "title": "OFDM",
+      "aliases": [
+        "DOCSIS 3.1 downstream",
+        "Orthogonal frequency-division multiplexing"
+      ],
+      "protected_terms": [
+        "OFDM",
+        "DOCSIS",
+        "SC-QAM"
+      ],
+      "related": [
+        "ofdma",
+        "sc_qam",
+        "mixed_mode",
+        "qam_modulation_order"
+      ],
+      "levels": {
+        "eli5": "OFDM is the DOCSIS 3.1 downstream channel type made from many small subcarriers.",
+        "basic": "DOCSIS 3.1 uses OFDM for wide downstream receive channels. DOCSight labels it separately because OFDM evidence differs from classic SC-QAM rows.",
+        "advanced": "OFDM health depends on profiles, excluded subcarriers, PLC/lock state, and profile availability. Missing profile information should stay unknown instead of being filled with guessed capacity.",
+        "technician": "For OFDM diagnostics, compare profile changes, MER-like indicators, codeword/error behavior, and adjacent SC-QAM evidence. Treat unsupported profile fields as a data boundary, not as proof of good or bad service."
+      },
+      "misconceptions": [],
+      "tags": [
+        "ofdm",
+        "docsis-3.1",
+        "downstream",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_group",
+        "modulation_view",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "ofdma",
+      "category": "docsis_terms",
+      "title": "OFDMA",
+      "aliases": [
+        "DOCSIS 3.1 upstream",
+        "Orthogonal frequency-division multiple access"
+      ],
+      "protected_terms": [
+        "OFDMA",
+        "DOCSIS",
+        "SC-QAM"
+      ],
+      "related": [
+        "ofdm",
+        "upstream",
+        "mixed_mode",
+        "return_path_interference"
+      ],
+      "levels": {
+        "eli5": "OFDMA is the DOCSIS 3.1 upstream channel type.",
+        "basic": "OFDMA lets many modems share parts of a wide upstream block. DOCSight labels it separately from SC-QAM upstream channels.",
+        "advanced": "OFDMA depends on profiles, subcarriers, minislots, return-path noise, and scheduler context. Missing, None, or null fields mean unsupported or not reported, not measured zero.",
+        "technician": "Diagnose OFDMA with upstream events, transmit behavior, profile availability, and latency/loss timing. Avoid SC-QAM-style capacity guesses unless the modem exposes the required OFDMA details."
+      },
+      "misconceptions": [],
+      "tags": [
+        "ofdma",
+        "docsis-3.1",
+        "upstream",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_group",
+        "modulation_view",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "mixed_mode",
+      "category": "docsis_terms",
+      "title": "Mixed mode (3.0 + 3.1)",
+      "aliases": [
+        "DOCSIS 3.0 + 3.1",
+        "Mixed DOCSIS mode",
+        "SC-QAM plus OFDM"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "SC-QAM",
+        "OFDM",
+        "OFDMA"
+      ],
+      "related": [
+        "docsis",
+        "sc_qam",
+        "ofdm",
+        "ofdma",
+        "channel_bonding"
+      ],
+      "levels": {
+        "eli5": "Mixed mode means DOCSIS 3.0 and DOCSIS 3.1 channel types appear together.",
+        "basic": "Many modern modems show SC-QAM channels next to OFDM downstream or OFDMA upstream. DOCSight keeps those families separate in the evidence.",
+        "advanced": "Mixed mode is normal during DOCSIS 3.1 deployments. Totals across SC-QAM, OFDM, and OFDMA should not be collapsed into one invented health or capacity number.",
+        "technician": "When mixed mode looks odd, check whether only one family or direction is degraded. A clean SC-QAM set does not prove OFDM/OFDMA is healthy, and a missing 3.1 field may only mean unsupported reporting."
+      },
+      "misconceptions": [],
+      "tags": [
+        "mixed-mode",
+        "docsis-3.0",
+        "docsis-3.1",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "channel_tables",
+        "modulation_view"
+      ]
+    },
+    {
+      "id": "qam_modulation_order",
+      "category": "docsis_terms",
+      "title": "QAM / modulation order",
+      "aliases": [
+        "QAM",
+        "256-QAM",
+        "4096-QAM",
+        "Modulation"
+      ],
+      "protected_terms": [
+        "QAM",
+        "DOCSIS",
+        "SC-QAM",
+        "OFDM",
+        "OFDMA"
+      ],
+      "related": [
+        "sc_qam",
+        "qpsk",
+        "snr_mer",
+        "ofdm",
+        "ofdma"
+      ],
+      "levels": {
+        "eli5": "Modulation is how much data is packed into each cable signal step.",
+        "basic": "Higher QAM levels can carry more bits per symbol, but they need a cleaner signal. DOCSight shows modulation so drops or low-QAM states are visible.",
+        "advanced": "QAM order must be interpreted with channel family and SNR/MER. SC-QAM has a simpler fixed-channel relationship than OFDM/OFDMA profile-based channels.",
+        "technician": "Use modulation changes as evidence, not as an isolated verdict. Correlate them with MER/SNR, power, error growth, channel family, and whether the value is current or only the modem’s last reported state."
+      },
+      "misconceptions": [],
+      "tags": [
+        "modulation",
+        "qam",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "modulation_view",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "qpsk",
+      "category": "docsis_terms",
+      "title": "QPSK (4QAM)",
+      "aliases": [
+        "4QAM",
+        "Quadrature Phase Shift Keying"
+      ],
+      "protected_terms": [
+        "QPSK",
+        "QAM",
+        "DOCSIS"
+      ],
+      "related": [
+        "qam_modulation_order",
+        "upstream",
+        "snr_mer",
+        "return_path_interference"
+      ],
+      "levels": {
+        "eli5": "QPSK, shown as 4QAM, is a very low modulation level.",
+        "basic": "In DOCSIS, an upstream drop to 4QAM/QPSK usually means the signal quality is severely degraded. DOCSight displays it as 4QAM to match other modulation labels.",
+        "advanced": "QPSK carries 2 bits per symbol and is far less efficient than higher QAM orders. It is most useful when seen as a fallback state rather than as normal capacity evidence.",
+        "technician": "Treat QPSK as a strong upstream impairment clue when it aligns with high transmit power, low MER/SNR, T3/T4 events, return-path noise, or packet-loss windows."
+      },
+      "misconceptions": [],
+      "tags": [
+        "qpsk",
+        "4qam",
+        "modulation",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "modulation_view",
+        "upstream_channels"
+      ]
+    },
+    {
+      "id": "power_level",
+      "category": "docsis_terms",
+      "title": "Power level",
+      "aliases": [
+        "Signal level",
+        "dBmV",
+        "Receive power",
+        "Transmit power"
+      ],
+      "universal_aliases": [
+        "DS Power",
+        "US Power"
+      ],
+      "protected_terms": [
+        "dBmV"
+      ],
+      "related": [
+        "downstream",
+        "upstream",
+        "snr_mer",
+        "return_path_interference"
+      ],
+      "levels": {
+        "eli5": "Power level says how strong the cable signal looks, or how hard the modem must talk back.",
+        "basic": "DOCSight can show downstream receive power and upstream transmit power when the modem reports them. The two directions mean different things.",
+        "advanced": "Power must be interpreted by direction and channel type. A downstream receive level, an upstream transmit level, and an OFDMA report-power field are not interchangeable measurements.",
+        "technician": "Use power evidence with MER/SNR, modulation, lock state, splitters/cabling history, and timing. Do not turn unsupported or missing power fields into zero-valued measurements."
+      },
+      "misconceptions": [],
+      "tags": [
+        "signal",
+        "ds-power",
+        "us-power",
+        "dbmv",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_signal_cards",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "snr_mer",
+      "category": "docsis_terms",
+      "title": "SNR/MER",
+      "aliases": [
+        "Signal-to-noise ratio",
+        "Modulation error ratio",
+        "MER",
+        "SNR"
+      ],
+      "protected_terms": [
+        "SNR",
+        "MER",
+        "DOCSIS",
+        "QAM"
+      ],
+      "related": [
+        "power_level",
+        "qam_modulation_order",
+        "correctable_errors",
+        "uncorrectable_errors"
+      ],
+      "levels": {
+        "eli5": "SNR/MER describes how clearly the modem can hear the signal through noise.",
+        "basic": "SNR and MER are signal-quality measurements. Better values usually mean the modem can decode the channel more reliably.",
+        "advanced": "SNR/MER gains meaning when read with modulation, channel family, error counters, and time trends. One clean value can hide intermittent noise or profile changes.",
+        "technician": "For escalation, capture MER/SNR together with affected channel IDs, timestamps, error-rate changes, power, and events. Avoid mixing SNR/MER semantics across channel families without checking what the modem actually reports."
+      },
+      "misconceptions": [],
+      "tags": [
+        "signal",
+        "snr",
+        "mer",
+        "noise",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_signal_cards",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "correctable_errors",
+      "category": "docsis_terms",
+      "title": "Correctable errors",
+      "aliases": [
+        "Correctables",
+        "Corrected codewords",
+        "FEC corrected"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "FEC",
+        "DOCSight"
+      ],
+      "related": [
+        "uncorrectable_errors",
+        "snr_mer",
+        "power_level"
+      ],
+      "levels": {
+        "eli5": "Correctable errors are signal mistakes the modem could repair.",
+        "basic": "Correctable counters can rise even on a working line. DOCSight makes them useful by showing rate, timing, affected channels, and whether uncorrectables also rise.",
+        "advanced": "Correctables show FEC work, not direct packet loss. Recent growth during noise events is stronger evidence than a large cumulative total left over from the past.",
+        "technician": "Compare corrected-codeword growth by channel and time window. Pair it with MER/SNR, modulation, and uncorrectables to separate harmless background correction from an active impairment."
+      },
+      "misconceptions": [
+        "A high old correctable total is not automatically an active fault."
+      ],
+      "tags": [
+        "errors",
+        "fec",
+        "codewords",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_error_cards",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "uncorrectable_errors",
+      "category": "docsis_terms",
+      "title": "Uncorrectable errors",
+      "aliases": [
+        "Uncorrectables",
+        "Uncorrected codewords",
+        "FEC uncorrected"
+      ],
+      "universal_aliases": [
+        "Errors"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "FEC"
+      ],
+      "related": [
+        "correctable_errors",
+        "snr_mer",
+        "power_level"
+      ],
+      "levels": {
+        "eli5": "Uncorrectable errors are signal mistakes the modem could not repair.",
+        "basic": "Uncorrectables can mean lost channel-level data, especially when they grow during the observation window. DOCSight treats growth and timing as more important than one old total.",
+        "advanced": "Evidence should keep raw cumulative counters separate from derived growth. Resets, wraparound, and modem reboots can change raw totals without representing a new outage.",
+        "technician": "Use uncorrectables as escalation evidence when fresh growth aligns with low MER/SNR, modulation drops, event logs, or user-visible latency/loss. Preserve the raw counter when exporting evidence."
+      },
+      "misconceptions": [
+        "A single old uncorrectable total does not prove a current fault by itself."
+      ],
+      "tags": [
+        "errors",
+        "fec",
+        "codewords",
+        "packet-loss-risk",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_error_cards",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "t3_t4_timeout",
+      "category": "docsis_terms",
+      "title": "T3 / T4 timeout",
+      "aliases": [
+        "T3 timeout",
+        "T4 timeout",
+        "Ranging timeout",
+        "DOCSIS timeout"
+      ],
+      "protected_terms": [
+        "T3",
+        "T4",
+        "DOCSIS",
+        "CMTS"
+      ],
+      "related": [
+        "upstream",
+        "return_path_interference",
+        "event_log"
+      ],
+      "levels": {
+        "eli5": "T3 and T4 timeouts are modem events where communication with the provider side was interrupted.",
+        "basic": "A T3 timeout usually means a missed ranging response; a T4 timeout is more severe and can lead to a resync. DOCSight uses them as timing evidence.",
+        "advanced": "Timeouts are upstream/MAC-layer clues. They become more meaningful when they line up with transmit-power changes, return-path noise, channel loss, or a modem resynchronization.",
+        "technician": "Read T3/T4 events with exact timestamps, maintenance windows, upstream channel state, and incident notes. A repeated T4 pattern is stronger evidence than one isolated historical event."
+      },
+      "misconceptions": [],
+      "tags": [
+        "events",
+        "ranging",
+        "timeout",
+        "upstream",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "event_log",
+        "incident_journal"
+      ]
+    },
+    {
+      "id": "cmts",
+      "category": "docsis_terms",
+      "title": "CMTS",
+      "aliases": [
+        "Cable Modem Termination System",
+        "Provider headend"
+      ],
+      "universal_aliases": [
+        "CCAP"
+      ],
+      "protected_terms": [
+        "CMTS",
+        "DOCSIS",
+        "DOCSight"
+      ],
+      "related": [
+        "docsis",
+        "vcmts",
+        "remote_phy",
+        "shared_medium"
+      ],
+      "levels": {
+        "eli5": "The CMTS is the provider-side system your cable modem talks to.",
+        "basic": "A CMTS or related access system manages DOCSIS modems, channels, scheduling, and service configuration. DOCSight usually sees only the modem side.",
+        "advanced": "CMTS/CCAP behavior can affect channel availability, profiles, scheduling, and provisioning, but those provider-side decisions are only partly visible through modem telemetry.",
+        "technician": "Do not infer exact CMTS state from modem evidence alone. Use CMTS-related wording only when supported by explicit provider data, event context, or modem fields that actually expose it."
+      },
+      "misconceptions": [],
+      "tags": [
+        "cmts",
+        "provider-side",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_basics"
+      ]
+    },
+    {
+      "id": "vcmts",
+      "category": "docsis_terms",
+      "title": "vCMTS",
+      "aliases": [
+        "Virtual CMTS",
+        "Software CMTS",
+        "CableOS"
+      ],
+      "protected_terms": [
+        "vCMTS",
+        "CMTS",
+        "DOCSIS"
+      ],
+      "related": [
+        "cmts",
+        "remote_phy",
+        "docsis"
+      ],
+      "levels": {
+        "eli5": "A vCMTS is a software-based CMTS used in modern cable networks.",
+        "basic": "A vCMTS provides CMTS functions on server infrastructure instead of only dedicated hardware. DOCSight treats it as provider-side context.",
+        "advanced": "vCMTS architectures can change where control-plane and scheduling functions run, but local modem evidence still shows only the customer-side view of that system.",
+        "technician": "Mention vCMTS only as architecture context unless the provider or modem exposes direct evidence. It should not be used to explain a fault without matching channel, event, or support data."
+      },
+      "misconceptions": [],
+      "tags": [
+        "vcmts",
+        "provider-side",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_basics"
+      ]
+    },
+    {
+      "id": "remote_phy",
+      "category": "docsis_terms",
+      "title": "Remote PHY",
+      "aliases": [
+        "R-PHY",
+        "Remote PHY device",
+        "RPD"
+      ],
+      "protected_terms": [
+        "Remote PHY",
+        "DOCSIS",
+        "CMTS"
+      ],
+      "related": [
+        "cmts",
+        "vcmts",
+        "node_segment"
+      ],
+      "levels": {
+        "eli5": "Remote PHY moves some cable-network RF work closer to the neighborhood.",
+        "basic": "In modern cable networks, Remote PHY can place PHY-layer functions in a remote node while the provider controls the service centrally. DOCSight normally sees modem-side effects only.",
+        "advanced": "R-PHY/RPD and vCMTS designs split PHY and MAC responsibilities differently from older headend-only systems. That changes topology, not the meaning of the modem’s local signal evidence.",
+        "technician": "Avoid guessing exact R-PHY placement from DOCSight alone. Use it as context for provider discussions while relying on modem-visible channels, events, and timing for evidence."
+      },
+      "misconceptions": [],
+      "tags": [
+        "remote-phy",
+        "rphy",
+        "provider-side",
+        "node",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_docsis_basics"
+      ]
+    },
+    {
+      "id": "return_path_interference",
+      "category": "docsis_terms",
+      "title": "Rückwegstörer",
+      "aliases": [
+        "Return-path interferer",
+        "Return path noise",
+        "Upstream ingress"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "SNR",
+        "MER",
+        "OFDMA"
+      ],
+      "related": [
+        "upstream",
+        "power_level",
+        "t3_t4_timeout",
+        "snr_mer"
+      ],
+      "levels": {
+        "eli5": "A Rückwegstörer is noise that disturbs the upstream path back to the provider.",
+        "basic": "Return-path interference can make uploads and modem ranging unstable. DOCSight can show symptoms such as upstream power changes, lower modulation, T3/T4 events, or packet loss.",
+        "advanced": "Return-path ingress is often shared and intermittent. It may affect several modems in a segment and may only appear during certain time windows or noisy in-home/device conditions.",
+        "technician": "Localize return-path issues by correlating upstream symptoms with event times and, when available, provider spectrum or plant evidence. DOCSight alone can show symptoms, not the exact ingress source."
+      },
+      "misconceptions": [],
+      "tags": [
+        "rueckwegstoerer",
+        "return-path",
+        "noise",
+        "upstream",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "dashboard_signal_cards",
+        "event_log"
+      ]
+    },
+    {
+      "id": "node_segment",
+      "category": "docsis_terms",
+      "title": "Node / segment",
+      "aliases": [
+        "Segment",
+        "Service group",
+        "Cable node",
+        "Node split"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "CMTS",
+        "DOCSight"
+      ],
+      "related": [
+        "shared_medium",
+        "segment_utilization",
+        "remote_phy"
+      ],
+      "levels": {
+        "eli5": "A node or segment is the part of the cable network shared by a group of homes.",
+        "basic": "People in the same cable segment share some access-network capacity. A node split can reduce the number of users sharing the same resources.",
+        "advanced": "Service-group boundaries influence contention, channel load, and upgrade planning. A local modem can show symptoms but not the full segment population or provider scheduler state.",
+        "technician": "Use segment language carefully: prove local signal health first, then compare timing, speed/latency evidence, and provider information before calling a problem segment utilization."
+      },
+      "misconceptions": [],
+      "tags": [
+        "node",
+        "segment",
+        "node-split",
+        "service-group",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "segment_utilization",
+        "dashboard_docsis_basics"
+      ]
+    },
+    {
+      "id": "shared_medium",
+      "category": "docsis_terms",
+      "title": "Shared medium",
+      "aliases": [
+        "Cable segment",
+        "Shared access network"
+      ],
+      "protected_terms": [
+        "DOCSIS",
+        "CMTS",
+        "DOCSight"
+      ],
+      "related": [
+        "node_segment",
+        "segment_utilization",
+        "speedtest"
+      ],
+      "levels": {
+        "eli5": "Cable internet shares parts of the neighborhood access network with other users.",
+        "basic": "A shared medium can be busy even when your own modem signal looks clean. DOCSight separates local modem evidence from provider-side utilization claims.",
+        "advanced": "Shared-medium behavior depends on service-group size, scheduling, channel capacity, active demand, and provider policy. One modem cannot measure the whole segment directly.",
+        "technician": "Distinguish clean RF evidence from congestion evidence. Correlate time-of-day patterns, speedtest/BQM/monitoring data, and provider feedback before treating shared medium as the root cause."
+      },
+      "misconceptions": [
+        "A good signal level does not prove that the provider segment is uncongested."
+      ],
+      "tags": [
+        "shared-medium",
+        "segment",
+        "congestion",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md"
+      ],
+      "ui_contexts": [
+        "segment_utilization",
+        "speedtest_correlation"
+      ],
+      "media": [
+        {
+          "src": "/static/glossary/shared-medium.svg",
+          "width": 800,
+          "height": 360,
+          "alt": "Several homes connected to one shared neighborhood cable segment",
+          "caption": "Homes on the same cable segment share part of the access network. A single modem cannot measure total segment utilization."
+        }
+      ]
+    },
+    {
+      "id": "health_status",
+      "category": "docsis_terms",
+      "title": "Health status",
+      "aliases": [
+        "Good",
+        "Marginal",
+        "Poor",
+        "Signal health",
+        "Channel health"
+      ],
+      "protected_terms": [
+        "DOCSight",
+        "DOCSIS",
+        "SNR",
+        "dBmV"
+      ],
+      "related": [
+        "power_level",
+        "snr_mer",
+        "correctable_errors",
+        "uncorrectable_errors"
+      ],
+      "levels": {
+        "eli5": "Health status is DOCSight’s quick good/marginal/poor label for visible evidence.",
+        "basic": "Health status summarizes modem-visible evidence such as power, SNR/MER, channel lock, and errors. It is a triage label, not a provider fault verdict by itself.",
+        "advanced": "The label compresses several signals for scanning, so it can hide which specific metric drove the result. Raw values, timestamps, and channel details remain the source of truth.",
+        "technician": "Use health status as the entry point, then verify the underlying metric, affected channel family, trend, and event context before exporting or escalating the finding."
+      },
+      "misconceptions": [],
+      "tags": [
+        "health",
+        "good",
+        "marginal",
+        "poor",
+        "wiki-term",
+        "app-label"
+      ],
+      "source_pages": [
+        "DOCSIS-Glossary.md",
+        "Features-Dashboard.md"
+      ],
+      "ui_contexts": [
+        "dashboard_health",
+        "channel_tables"
+      ]
+    },
+    {
+      "id": "dashboard",
+      "category": "docsight_features",
+      "title": "Dashboard",
+      "aliases": [
+        "Home view",
+        "Overview"
+      ],
+      "protected_terms": [],
+      "related": [
+        "health_status",
+        "power_level",
+        "snr_mer",
+        "event_log",
+        "gaming_index"
+      ],
+      "levels": {
+        "eli5": "Dashboard is DOCSight’s main overview of the current cable-connection evidence.",
+        "basic": "The dashboard combines status, modem/provider info, signal cards, channel tables, recent events, and optional speed or gaming evidence in one place.",
+        "advanced": "The dashboard is an evidence summary, not a new DOCSIS source. It correlates supported data and keeps unsupported fields visible as missing or unknown instead of filling gaps.",
+        "technician": "Use the dashboard to choose the next drilldown: signal cards for RF symptoms, channel tables for per-channel detail, events for timing, and external measurements for user-impact correlation."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Dashboard.md"
+      ],
+      "ui_contexts": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "in_app_glossary",
+      "category": "docsight_features",
+      "title": "In-App Glossary",
+      "aliases": [
+        "Glossary",
+        "Contextual help"
+      ],
+      "protected_terms": [],
+      "related": [
+        "dashboard",
+        "docsis",
+        "power_level"
+      ],
+      "levels": {
+        "eli5": "In-App Glossary explains DOCSIS and DOCSight words without leaving the app.",
+        "basic": "The glossary links dashboard labels and help icons to plain-language explanations, aliases, and related terms.",
+        "advanced": "Glossary entries keep DOCSIS terms separate from DOCSight features so explanatory bridges do not become invented protocol facts.",
+        "technician": "Use glossary links as context for evidence review, not as a diagnostic result. The selected article should clarify what a metric means before you judge the live data."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Glossary.md"
+      ],
+      "ui_contexts": [
+        "in_app_glossary"
+      ]
+    },
+    {
+      "id": "channel_timeline",
+      "category": "docsight_features",
+      "title": "Channel Timeline",
+      "aliases": [
+        "Timeline",
+        "Channel history"
+      ],
+      "protected_terms": [],
+      "related": [
+        "downstream",
+        "upstream",
+        "signal_trends"
+      ],
+      "levels": {
+        "eli5": "Channel Timeline shows how channel state changed over time.",
+        "basic": "Channel Timeline makes drops, lock changes, and signal shifts easier to compare across observation windows.",
+        "advanced": "A timeline can separate persistent impairment from a short transition, resync, maintenance window, or reporting gap. It depends on the snapshots DOCSight actually collected.",
+        "technician": "Use the timeline to line up channel changes with events, error growth, speed/latency evidence, and user notes before deciding whether a channel problem is current."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Channel-Timeline.md"
+      ],
+      "ui_contexts": [
+        "channel_timeline"
+      ]
+    },
+    {
+      "id": "signal_trends",
+      "category": "docsight_features",
+      "title": "Signal Trends",
+      "aliases": [
+        "Signal history",
+        "Trend charts"
+      ],
+      "protected_terms": [],
+      "related": [
+        "power_level",
+        "snr_mer",
+        "channel_timeline"
+      ],
+      "levels": {
+        "eli5": "Signal Trends turns repeated modem readings into graphs.",
+        "basic": "Signal Trends shows time-series views for power, SNR/MER, errors, and related signal evidence.",
+        "advanced": "Trends make drift, intermittent noise, and before/after changes visible. They also show where evidence is missing because no sample or supported field was available.",
+        "technician": "Use trend windows to export when a value changed, how long it persisted, and whether other metrics moved at the same time. Avoid averaging away short but important spikes."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Signal-Trends.md"
+      ],
+      "ui_contexts": [
+        "signal_trends"
+      ]
+    },
+    {
+      "id": "modulation_performance",
+      "category": "docsight_features",
+      "title": "Modulation Performance",
+      "aliases": [
+        "Modulation view",
+        "QAM performance"
+      ],
+      "protected_terms": [
+        "DOCSight",
+        "QAM"
+      ],
+      "related": [
+        "qam_modulation_order",
+        "sc_qam",
+        "ofdm",
+        "ofdma"
+      ],
+      "levels": {
+        "eli5": "Modulation Performance shows whether channels are using strong or degraded modulation.",
+        "basic": "The view focuses on QAM and channel-family behavior so degraded modulation and capacity-sensitive signal problems are easier to spot.",
+        "advanced": "For DOCSIS 3.1 upstream Low-QAM, DOCSight treats ≤64QAM as the low-QAM boundary. OFDM/OFDMA profile data remains separate from DOCSIS 3.0 SC-QAM color semantics.",
+        "technician": "Use this view to identify which family or direction is downshifting, then confirm with MER/SNR, power, errors, and event timing before assigning a fault cause."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Modulation-Performance.md"
+      ],
+      "ui_contexts": [
+        "modulation_performance"
+      ]
+    },
+    {
+      "id": "segment_utilization",
+      "category": "docsight_features",
+      "title": "Segment Utilization",
+      "aliases": [
+        "Segment load",
+        "Node load"
+      ],
+      "protected_terms": [],
+      "related": [
+        "shared_medium",
+        "node_segment",
+        "speedtest"
+      ],
+      "levels": {
+        "eli5": "Segment Utilization helps separate your modem signal from shared-segment load clues.",
+        "basic": "The view compares local signal evidence with supported utilization or performance signals when those data sources are available.",
+        "advanced": "Unknown remains a visible category and stays in distribution denominators. Dropping it would make the available samples look more certain than they are.",
+        "technician": "Use this view only with its evidence boundary: supported samples, unknown buckets, missing data, and external performance measurements must remain separate in exports and explanations."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Segment-Utilization.md"
+      ],
+      "ui_contexts": [
+        "segment_utilization"
+      ]
+    },
+    {
+      "id": "correlation_analysis",
+      "category": "docsight_features",
+      "title": "Correlation Analysis",
+      "aliases": [
+        "Correlation view",
+        "Signal correlation"
+      ],
+      "protected_terms": [],
+      "related": [
+        "signal_trends",
+        "speedtest",
+        "event_log"
+      ],
+      "levels": {
+        "eli5": "Correlation Analysis shows which symptoms happened at the same time.",
+        "basic": "It compares signal, error, event, speed, and external evidence over time so matching problem windows are easier to see.",
+        "advanced": "Correlation is not causation. The view can strengthen a hypothesis when independent evidence lines up, but it does not invent provider-side facts that were not measured.",
+        "technician": "Use correlation output to build an evidence chain: timestamp, symptom, affected metric, user impact, and supporting source. Keep unrelated coincidental changes out of the escalation story."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Correlation-Analysis.md"
+      ],
+      "ui_contexts": [
+        "correlation_analysis"
+      ]
+    },
+    {
+      "id": "before_after_comparison",
+      "category": "docsight_features",
+      "title": "Before/After Comparison",
+      "aliases": [
+        "Comparison view",
+        "Repair comparison"
+      ],
+      "protected_terms": [],
+      "related": [
+        "signal_trends",
+        "incident_journal",
+        "dashboard"
+      ],
+      "levels": {
+        "eli5": "Before/After Comparison shows what changed around a repair, reboot, or provider visit.",
+        "basic": "It compares snapshots around a chosen change so improvements and regressions are visible.",
+        "advanced": "A before/after view is strongest when both sides use comparable sample windows and supported metrics. Different windows or missing fields can mislead.",
+        "technician": "Use it after changes such as splitters, cable work, modem restarts, or provider maintenance. Export the compared timestamps and unchanged metrics as well as the improved ones."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Before-After-Comparison.md"
+      ],
+      "ui_contexts": [
+        "before_after_comparison"
+      ]
+    },
+    {
+      "id": "connection_monitor",
+      "category": "docsight_features",
+      "title": "Connection Monitor",
+      "aliases": [
+        "Ping monitor",
+        "Availability monitor"
+      ],
+      "protected_terms": [],
+      "related": [
+        "speedtest",
+        "event_log",
+        "incident_journal"
+      ],
+      "levels": {
+        "eli5": "Connection Monitor watches whether the connection stays reachable and responsive.",
+        "basic": "It tracks reachability and latency over time, making dropouts and timing evidence easier to export and discuss.",
+        "advanced": "Monitor evidence reflects end-to-end reachability to the chosen target, not only DOCSIS RF health. A clean modem signal can still coincide with latency or routing symptoms.",
+        "technician": "Use monitor windows with event logs and signal trends. Separate target outages, local LAN issues, and access-network symptoms before treating a latency spike as DOCSIS evidence."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Connection-Monitor.md"
+      ],
+      "ui_contexts": [
+        "connection_monitor"
+      ]
+    },
+    {
+      "id": "event_log",
+      "category": "docsight_features",
+      "title": "Event Log",
+      "aliases": [
+        "Events",
+        "Modem events"
+      ],
+      "protected_terms": [],
+      "related": [
+        "t3_t4_timeout",
+        "connection_monitor",
+        "incident_journal"
+      ],
+      "levels": {
+        "eli5": "Event Log is the place where recent modem or app-visible events are collected.",
+        "basic": "It helps timeouts, resyncs, and other symptoms be compared with signal changes and user impact.",
+        "advanced": "Event severity depends on type, frequency, timing, and surrounding signal state. A single old event is weaker evidence than a repeated pattern during an incident window.",
+        "technician": "Use exact event timestamps and messages when escalating. Pair them with channel state, trends, and notes so the log supports a timeline instead of standing alone."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Event-Log.md"
+      ],
+      "ui_contexts": [
+        "event_log"
+      ]
+    },
+    {
+      "id": "incident_journal",
+      "category": "docsight_features",
+      "title": "Incident Journal",
+      "aliases": [
+        "Journal",
+        "ISP evidence journal"
+      ],
+      "protected_terms": [],
+      "related": [
+        "event_log",
+        "connection_monitor",
+        "before_after_comparison"
+      ],
+      "levels": {
+        "eli5": "Incident Journal is where DOCSight keeps notes and evidence about connection problems.",
+        "basic": "It records incidents, observations, and supporting data for troubleshooting or provider escalation.",
+        "advanced": "Journal entries are strongest when they combine user impact, exact time windows, and measured evidence instead of only free-text complaints.",
+        "technician": "Use the journal to preserve context across visits or support calls: symptom, timestamp, affected service, exported evidence, and what changed after each intervention."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Incident-Journal.md"
+      ],
+      "ui_contexts": [
+        "incident_journal"
+      ]
+    },
+    {
+      "id": "smart_capture",
+      "category": "docsight_features",
+      "title": "Smart Capture",
+      "aliases": [
+        "Capture",
+        "Evidence capture"
+      ],
+      "protected_terms": [],
+      "related": [
+        "incident_journal",
+        "dashboard",
+        "signal_trends"
+      ],
+      "levels": {
+        "eli5": "Smart Capture collects relevant DOCSight evidence around a problem window.",
+        "basic": "It helps avoid relying on one isolated screenshot by gathering the data sources that matter for an incident.",
+        "advanced": "A capture is only as reliable as the supported sources available at that time. Missing or unsupported fields should remain visible instead of being replaced by guesses.",
+        "technician": "Use captures for repeatable escalation packages: include the trigger time, collected snapshots, events, trends, and any external monitor data that covers the same window."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Smart-Capture.md"
+      ],
+      "ui_contexts": [
+        "smart_capture"
+      ]
+    },
+    {
+      "id": "speedtest",
+      "category": "docsight_features",
+      "title": "Speedtest",
+      "aliases": [
+        "Speed test",
+        "Throughput test"
+      ],
+      "protected_terms": [],
+      "related": [
+        "dashboard",
+        "segment_utilization",
+        "gaming_index"
+      ],
+      "levels": {
+        "eli5": "Speedtest measures the throughput and latency a user sees during a test.",
+        "basic": "DOCSight can record download, upload, latency, and jitter so user-visible performance can be compared with DOCSIS evidence.",
+        "advanced": "A speedtest measures end-to-end IP performance at one moment. It is not the same as DOCSIS channel capacity, tariff speed, or local RF health.",
+        "technician": "Interpret speedtest results with test server, time of day, connection monitor data, segment clues, and modem evidence. Avoid using one low result as proof of a DOCSIS signal fault."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Speedtest.md"
+      ],
+      "ui_contexts": [
+        "speedtest"
+      ]
+    },
+    {
+      "id": "bqm",
+      "category": "docsight_features",
+      "title": "BQM",
+      "aliases": [
+        "Broadband Quality Monitor",
+        "ThinkBroadband BQM"
+      ],
+      "protected_terms": [],
+      "related": [
+        "connection_monitor",
+        "incident_journal",
+        "correlation_analysis"
+      ],
+      "levels": {
+        "eli5": "BQM adds an external view of latency and packet loss over time.",
+        "basic": "The BQM integration brings external latency/loss monitoring into DOCSight so packet-loss windows can be compared with modem evidence.",
+        "advanced": "BQM observes reachability from outside the home network toward the monitored endpoint. It complements modem data but does not identify the DOCSIS layer by itself.",
+        "technician": "Use BQM for timing correlation: match loss blocks with DOCSIS events, signal trends, and user reports. Treat monitor-target or routing caveats separately."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-BQM.md"
+      ],
+      "ui_contexts": [
+        "bqm"
+      ]
+    },
+    {
+      "id": "smokeping",
+      "category": "docsight_features",
+      "title": "Smokeping",
+      "aliases": [
+        "SmokePing",
+        "Latency graph"
+      ],
+      "protected_terms": [],
+      "related": [
+        "connection_monitor",
+        "bqm",
+        "correlation_analysis"
+      ],
+      "levels": {
+        "eli5": "Smokeping adds latency history as another evidence source.",
+        "basic": "Smokeping support lets DOCSight use latency history for intermittent connectivity problems.",
+        "advanced": "Latency-history tools show timing and packet-loss patterns, not the physical cause. Their value increases when they overlap with modem or event evidence.",
+        "technician": "Use Smokeping traces to confirm when symptoms began, how long they lasted, and whether they align with RF or DOCSIS events before adding them to an escalation package."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Smokeping.md"
+      ],
+      "ui_contexts": [
+        "smokeping"
+      ]
+    },
+    {
+      "id": "bnetza",
+      "category": "docsight_features",
+      "title": "BNetzA measurement",
+      "aliases": [
+        "Broadband measurement",
+        "Bundesnetzagentur measurement"
+      ],
+      "protected_terms": [],
+      "related": [
+        "speedtest",
+        "incident_journal",
+        "before_after_comparison"
+      ],
+      "levels": {
+        "eli5": "BNetzA measurement attaches official broadband-measurement evidence to DOCSight.",
+        "basic": "BNetzA measurement support helps place official throughput evidence on DOCSight’s diagnostic timeline.",
+        "advanced": "Official measurement data is a performance record, not a DOCSIS channel reading. It should be compared with modem evidence rather than merged into signal health.",
+        "technician": "Use BNetzA results as formal user-impact evidence alongside time-matched DOCSight snapshots, monitor data, and incident notes. Keep measurement method and timestamp visible."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-BNetzA.md"
+      ],
+      "ui_contexts": [
+        "bnetza"
+      ]
+    },
+    {
+      "id": "gaming_index",
+      "category": "docsight_features",
+      "title": "Gaming Index",
+      "aliases": [
+        "Gaming Quality Index",
+        "Gaming quality",
+        "Latency quality"
+      ],
+      "protected_terms": [],
+      "related": [
+        "dashboard",
+        "speedtest",
+        "health_status"
+      ],
+      "levels": {
+        "eli5": "Gaming Index is a quick signal for latency-sensitive quality.",
+        "basic": "Heuristic based on the weakest measured latency, jitter or packet-loss rating in the latest Speedtest result. Performance to game servers can differ.",
+        "advanced": "The index is a summary signal, not a replacement for the underlying latency, jitter, loss, and modem-health data. Missing inputs should stay explicit.",
+        "technician": "Use the index as a triage shortcut, then verify the raw latency/loss window, DOCSIS status, and external measurements before drawing conclusions for real-time applications."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-Glossary.md",
+        "Features-Gaming-Quality.md"
+      ],
+      "ui_contexts": [
+        "gaming_index"
+      ]
+    },
+    {
+      "id": "llm_export",
+      "category": "docsight_features",
+      "title": "LLM Export",
+      "aliases": [
+        "AI export",
+        "Support export"
+      ],
+      "protected_terms": [],
+      "related": [
+        "incident_journal",
+        "correlation_analysis",
+        "smart_capture"
+      ],
+      "levels": {
+        "eli5": "LLM Export packages selected DOCSight evidence into support-friendly text.",
+        "basic": "It creates a focused text export so diagnostics can be reviewed without exposing unrelated app state.",
+        "advanced": "The export should preserve evidence boundaries: raw values, derived summaries, timestamps, and unsupported fields must stay distinguishable.",
+        "technician": "Review an export before sharing it. Confirm it includes the relevant incident window and excludes unrelated or sensitive details that do not help the support case."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Features-LLM-Export.md"
+      ],
+      "ui_contexts": [
+        "llm_export"
+      ]
+    },
+    {
+      "id": "doctor_diagnostics",
+      "category": "docsight_features",
+      "title": "Doctor Diagnostics",
+      "aliases": [
+        "Doctor",
+        "Diagnostics"
+      ],
+      "protected_terms": [],
+      "related": [
+        "dashboard",
+        "incident_journal",
+        "smart_capture"
+      ],
+      "levels": {
+        "eli5": "Doctor Diagnostics guides checks for DOCSight setup and evidence collection.",
+        "basic": "It helps separate configuration problems, modem-access problems, and actual line symptoms.",
+        "advanced": "Doctor checks are diagnostic scaffolding. They can confirm whether DOCSight can collect evidence, but they do not replace the evidence from modem data and incident windows.",
+        "technician": "Use Doctor output before deep troubleshooting to verify setup, permissions, storage, integrations, and modem reachability. Then move to signal/event evidence for the actual fault question."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "Doctor-Diagnostics.md"
+      ],
+      "ui_contexts": [
+        "doctor_diagnostics"
+      ]
+    },
+    {
+      "id": "pwa_offline",
+      "category": "docsight_features",
+      "title": "PWA and Offline Mode",
+      "aliases": [
+        "PWA",
+        "Offline shell"
+      ],
+      "protected_terms": [],
+      "related": [
+        "dashboard",
+        "in_app_glossary"
+      ],
+      "levels": {
+        "eli5": "PWA and Offline Mode make DOCSight installable and usable as an app shell.",
+        "basic": "They keep the app structure available while avoiding stale live data pretending to be current.",
+        "advanced": "Offline behavior is a freshness boundary. Cached pages can explain terms or show saved structure, but live modem status requires current collection data.",
+        "technician": "When troubleshooting from an installed PWA, verify whether the view is online and freshly updated before using it as evidence. Do not escalate cached stale data as current status."
+      },
+      "misconceptions": [],
+      "tags": [
+        "docsight-feature",
+        "app-function"
+      ],
+      "source_pages": [
+        "PWA-and-Offline.md"
+      ],
+      "ui_contexts": [
+        "pwa_offline"
+      ]
+    },
+    {
+      "id": "tkg_rights_de",
+      "category": "consumer_rights",
+      "title": "Rights under TKG § 57 and § 58",
+      "aliases": [
+        "TKG § 58",
+        "TKG § 57",
+        "Entschädigung",
+        "Compensation rights",
+        "Internet outage rights"
+      ],
+      "protected_terms": [
+        "TKG",
+        "DOCSight",
+        "Bundesnetzagentur"
+      ],
+      "related": [
+        "bnetza",
+        "connection_monitor",
+        "incident_journal"
+      ],
+      "levels": {
+        "eli5": "For German internet or telephone contracts, TKG § 58 may provide compensation after a complete outage or a missed provider appointment; TKG § 57 may help when service is persistently too slow or unstable.",
+        "basic": "Under TKG § 58, compensation for a complete outage can start on the day after two calendar days have passed since the provider received the fault report. Separate compensation may apply when an agreed service or installation appointment is missed; the statutory amount depends on the day or appointment and the contractual monthly fee.",
+        "advanced": "TKG § 57 Abs. 4 addresses significant continuous or recurring performance deviations, including those established through a Bundesnetzagentur measurement mechanism, and may support a price reduction or extraordinary termination. TKG § 58 instead covers fault handling, complete outages, and missed appointments, with statutory rules preventing double recovery where claims overlap.",
+        "technician": "Use the DOCSight TKG assistant to structure the possible § 58 amount and a provider letter, then retain fault reports, appointment records, connection-monitor evidence, and incident-journal timestamps. For a § 57 performance claim, follow the Bundesnetzagentur measurement procedure; DOCSight evidence can add context but does not replace the required proof."
+      },
+      "misconceptions": [],
+      "tags": [
+        "tkg",
+        "consumer-rights",
+        "de",
+        "wiki-term"
+      ],
+      "source_pages": [
+        "Features-TKG-Compensation.md"
+      ],
+      "ui_contexts": [
+        "de_tkg_compensation"
+      ]
+    }
+  ]
+}
