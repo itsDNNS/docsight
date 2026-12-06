@@ -85,17 +85,25 @@ def _dump_raw_data(raw_data: DocsisData | dict[str, Any] | None) -> str | None:
     return payload
 
 
-def _timestamp_in_range(
-    timestamp: str,
-    start_ts: str | None = None,
-    end_ts: str | None = None,
-) -> bool:
-    """Return True when a canonical ISO UTC timestamp is inside the optional bounds."""
-    if start_ts is not None and timestamp < start_ts:
-        return False
-    if end_ts is not None and timestamp > end_ts:
-        return False
-    return True
+def _load_anchor_errors(conn, anchor_start: str, before_ts: str) -> list[dict]:
+    """Load only the error counters of unwrap-anchor rows, without decoding whole summaries.
+
+    Mirrors _normalize_summary_errors; JSON booleans become null as in to_counter()
+    (json_extract would turn them into 1/0), so unwrapping stays identical.
+    """
+    if anchor_start >= before_ts:
+        return []
+    columns = ", ".join(
+        f"CASE WHEN json_type(summary_json, '$.errors_supported') = 'false' "
+        f"OR json_type(summary_json, '$.{key}') IN ('true', 'false') "
+        f"THEN NULL ELSE json_extract(summary_json, '$.{key}') END"
+        for key in _SUMMARY_ERROR_KEYS
+    )
+    rows = conn.execute(
+        f"SELECT {columns} FROM snapshots WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp",
+        (anchor_start, before_ts),
+    ).fetchall()
+    return [dict(zip(_SUMMARY_ERROR_KEYS, row)) for row in rows]
 
 
 def _unwrap_anchor_start(timestamp: str) -> str:
@@ -247,22 +255,12 @@ class SnapshotMethods:
             if with_channels else "timestamp, summary_json"
         )
         with self._read() as conn:
-            anchor_rows = conn.execute(
-                "SELECT timestamp, summary_json FROM snapshots "
-                "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp",
-                (anchor_start, start_ts),
-            ).fetchall()
+            anchor_summaries = _load_anchor_errors(conn, anchor_start, start_ts)
             visible_rows = conn.execute(
                 f"SELECT {columns} "
                 "FROM snapshots WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp",
                 (start_ts, end_ts),
             ).fetchall()
-        anchor_entries = []
-        for row in anchor_rows:
-            anchor_entries.append({
-                "timestamp": row[0],
-                "summary": _normalize_summary_errors(json.loads(row[1])),
-            })
         visible_entries = []
         for row in visible_rows:
             entry = {
@@ -275,7 +273,7 @@ class SnapshotMethods:
                 entry["analysis_meta"] = _load_json_object(row[4])
             visible_entries.append(entry)
         unwrap_uint32_counter_series(
-            (entry["summary"] for entry in [*anchor_entries, *visible_entries]),
+            [*anchor_summaries, *(entry["summary"] for entry in visible_entries)],
             _SUMMARY_ERROR_KEYS,
             allow_aggregate_wrap=True,
         )
@@ -286,37 +284,31 @@ class SnapshotMethods:
 
         date is a local calendar date — converted to UTC range for querying.
         """
-        start_utc, end_utc = local_date_to_utc_range(date, self.tz_name)
-        anchor_start = _unwrap_anchor_start(end_utc)
-        with self._read() as conn:
-            rows = conn.execute(
-                "SELECT timestamp, summary_json FROM snapshots "
-                "WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp",
-                (anchor_start, end_utc),
-            ).fetchall()
-        return self._summary_rows_to_entries(rows, start_utc, end_utc)
+        return self._summary_window(*local_date_to_utc_range(date, self.tz_name))
 
-    def _summary_rows_to_entries(
-        self,
-        rows,
-        start_ts: str | None = None,
-        end_ts: str | None = None,
-    ):
-        results = []
+    def _summary_window(self, start_ts: str, end_ts: str | None = None) -> list[dict]:
+        """Flat summary rows in [start_ts, end_ts], error counters unwrapped against the bounded anchor."""
+        if end_ts is None:
+            anchor_start, end_clause, params = utc_cutoff(hours=_UNWRAP_ANCHOR_DAYS * 24), "", (start_ts,)
+        else:
+            anchor_start, end_clause, params = _unwrap_anchor_start(end_ts), " AND timestamp <= ?", (start_ts, end_ts)
+        with self._read() as conn:
+            anchor_summaries = _load_anchor_errors(conn, anchor_start, start_ts)
+            rows = conn.execute(
+                f"SELECT timestamp, summary_json FROM snapshots WHERE timestamp >= ?{end_clause} ORDER BY timestamp",
+                params,
+            ).fetchall()
+        visible_entries = []
         for row in rows:
-            entry = {"timestamp": row[0]}
-            entry.update(_normalize_summary_errors(json.loads(row[1])))
+            entry = {"timestamp": row[0], **_normalize_summary_errors(json.loads(row[1]))}
             entry["ds_uncorrectable_channels"] = uncorrectable_channels(entry)
-            results.append(entry)
+            visible_entries.append(entry)
         unwrap_uint32_counter_series(
-            results,
+            [*anchor_summaries, *visible_entries],
             _SUMMARY_ERROR_KEYS,
             allow_aggregate_wrap=True,
         )
-        return [
-            entry for entry in results
-            if _timestamp_in_range(entry["timestamp"], start_ts, end_ts)
-        ]
+        return visible_entries
 
     def get_signal_summary_since(self, hours):
         """Project signal values only inside the requested rolling window.
@@ -337,26 +329,11 @@ class SnapshotMethods:
 
     def get_summary_since(self, hours):
         """Get summary snapshots from the last N hours."""
-        cutoff = utc_cutoff(hours=hours)
-        anchor_start = utc_cutoff(hours=_UNWRAP_ANCHOR_DAYS * 24)
-        with self._read() as conn:
-            rows = conn.execute(
-                "SELECT timestamp, summary_json FROM snapshots "
-                "WHERE timestamp >= ? ORDER BY timestamp",
-                (min(cutoff, anchor_start),),
-            ).fetchall()
-        return self._summary_rows_to_entries(rows, start_ts=cutoff)
+        return self._summary_window(utc_cutoff(hours=hours))
 
     def get_summary_between(self, start_ts, end_ts):
         """Get summary snapshots between two UTC timestamps, e.g. a window in the past."""
-        with self._read() as conn:
-            rows = conn.execute(
-                "SELECT timestamp, summary_json FROM snapshots "
-                "WHERE timestamp >= ? AND timestamp <= ? "
-                "ORDER BY timestamp",
-                (min(start_ts, _unwrap_anchor_start(end_ts)), end_ts),
-            ).fetchall()
-        return self._summary_rows_to_entries(rows, start_ts=start_ts, end_ts=end_ts)
+        return self._summary_window(start_ts, end_ts)
 
     def get_summary_range(self, start_date, end_date):
         """Get all snapshots (summary only) between two dates. Like get_intraday_data but multi-day.
@@ -365,19 +342,7 @@ class SnapshotMethods:
         """
         range_start, _ = local_date_to_utc_range(start_date, self.tz_name)
         _, range_end = local_date_to_utc_range(end_date, self.tz_name)
-        anchor_start = _unwrap_anchor_start(range_end)
-        with self._read() as conn:
-            rows = conn.execute(
-                "SELECT timestamp, summary_json FROM snapshots "
-                "WHERE timestamp >= ? AND timestamp <= ? "
-                "ORDER BY timestamp",
-                (min(range_start, anchor_start), range_end),
-            ).fetchall()
-        return self._summary_rows_to_entries(
-            rows,
-            start_ts=range_start,
-            end_ts=range_end,
-        )
+        return self._summary_window(range_start, range_end)
 
     def get_closest_snapshot(self, timestamp: str) -> dict | None:
         """Find the snapshot closest to a given ISO timestamp (within 2 hours).

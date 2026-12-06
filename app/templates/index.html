@@ -68,7 +68,9 @@
 <!-- ═══ View: Dashboard ═══ -->
 <div class="main-content">
 {% endif %}
-<div id="view-dashboard" class="view active dashboard-view"{% if dashboard_etag %} data-etag="&quot;{{ dashboard_etag }}&quot;"{% endif %}>
+{#- A full page reuses the fragment rendered for the ETag instead of rendering it twice. -#}
+{% if rendered_dashboard is defined %}{{ rendered_dashboard }}{% else %}
+<div id="view-dashboard" class="view active dashboard-view">
 
 {% include 'demo_banner.html' %}
 
@@ -571,32 +573,6 @@
     {% set snr_health_fallback = 'crit' if 'snr_critical' in s.health_issues else ('warn' if 'snr_marginal' in s.health_issues else ('tolerated' if 'snr_tolerated' in s.health_issues else 'good')) %}
     {% set snr_health = metric_ranges.snr.health if metric_ranges.snr is defined and metric_ranges.snr.health is defined else snr_health_fallback %}
 
-    {% macro metric_range_viz(range_data, health, good_label, context_label='', context_value='') -%}
-    {% if range_data %}
-    <div class="metric-range-viz"
-         style="--metric-marker: {{ range_data.marker }}%; --metric-span-start: {{ range_data.span_start }}%; --metric-span-width: {{ range_data.span_width }}%; --metric-range-accent: var(--{{ health }});">
-        {% if context_label or context_value %}
-        <div class="metric-range-caption">
-            <span>{{ context_label }}</span>
-            <strong>{{ context_value }}</strong>
-        </div>
-        {% endif %}
-        <div class="metric-range-track" aria-hidden="true">
-            {% for band in range_data.bands %}
-            <span class="metric-range-band {{ band.kind }}" style="--band-left: {{ band.left }}%; --band-width: {{ band.width }}%;"></span>
-            {% endfor %}
-            <span class="metric-range-window"></span>
-            <span class="metric-range-marker"></span>
-        </div>
-        <div class="metric-range-labels">
-            <span>{{ range_data.low_label }}</span>
-            <span class="metric-range-good">{{ good_label }} {{ range_data.good_label }}</span>
-            <span>{{ range_data.high_label }}</span>
-        </div>
-    </div>
-    {% endif %}
-    {%- endmacro %}
-
     {% macro signal_family_card(card_id, label, family, metric_key, metric_unit, metric_label, spark_key, icon_class, icon_name, range_data=None, glossary_text=None, spark_color=None) -%}
         {% set metric = family.get(metric_key, {}) %}
         {% set modulation = family.get('modulation', {}) %}
@@ -889,6 +865,7 @@
     </div>
 {% endif %}
 </div>
+{% endif %}
 {% if not fragment %}
 
 <!-- ═══ View: Trends ═══ -->
@@ -1268,6 +1245,7 @@
         </section>
         {# Always present so the dashboard refresh can fill it once the first poll arrives. #}
 {% endif %}
+{% if rendered_channel_values is defined %}{{ rendered_channel_values }}{% else %}
         <div id="channel-current-values">
         {% if analysis and (analysis.ds_channels or analysis.us_channels) %}
         <div class="channel-status-tables">
@@ -1422,6 +1400,7 @@
         </details>
         {% endif %}
         </div>
+{% endif %}
 {% if not fragment %}
     </div>
 

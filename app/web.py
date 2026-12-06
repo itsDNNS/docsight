@@ -612,7 +612,15 @@ def index():
         response.set_etag(etag)
         response.headers["Cache-Control"] = "private, no-cache"
         return response.make_conditional(request)
-    return render_template("index.html", fragment=False, dashboard_etag=etag, **context)
+    # The full page embeds that same markup rather than rendering both blocks again, tagged with its ETag.
+    marker = '<div id="channel-current-values">'
+    dashboard_html, _, channel_tail = fragment_html.rpartition(marker)
+    dashboard_tag = '<div id="view-dashboard" class="view active dashboard-view"'
+    dashboard_html = dashboard_html.replace(dashboard_tag, f'{dashboard_tag} data-etag="&quot;{etag}&quot;"', 1)
+    return render_template(
+        "index.html", fragment=False, **context,
+        rendered_dashboard=Markup(dashboard_html), rendered_channel_values=Markup(marker + channel_tail),
+    )
 
 
 def health():
