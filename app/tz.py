@@ -204,6 +204,17 @@ def parse_utc_strict(ts):
         return None
 
 
+def parse_iso_utc(value):
+    """Parse an ISO-8601 string (Z/offset/naive=UTC) into an aware UTC datetime; None if invalid."""
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value[:-1] + "+00:00" if value[-1] in "Zz" else value)
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

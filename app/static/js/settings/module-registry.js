@@ -28,7 +28,7 @@ function refreshModuleRegistry() {
 
             // Build cards — dynamic content assigned via textContent (inherently safe)
             _renderRegistryCards(gallery, modules);
-            if (typeof lucide !== 'undefined') lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [gallery]});
         })
         .catch(function() {
             if (loading) loading.hidden = true;

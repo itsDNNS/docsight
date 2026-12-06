@@ -4,24 +4,11 @@ from app.storage.migrations import SEGMENT_MIGRATIONS, run_migrations
 from app.storage.sqlite import bulk_write, open_read, write_transaction
 from datetime import datetime, timedelta, timezone
 
-from app.tz import UTC_FMT, normalize_range_ts, parse_utc_strict, utc_cutoff, utc_now
+from app.tz import UTC_FMT, normalize_range_ts, parse_iso_utc, parse_utc_strict, utc_cutoff, utc_now
 
 
 EVENT_DEFAULT_THRESHOLD = 80
 EVENT_DEFAULT_MIN_MINUTES = 3
-
-
-def _parse_ts(ts):
-    """Parse DOCSight's ISO timestamp strings into aware UTC datetimes."""
-    if not ts:
-        return None
-    try:
-        dt = parse_utc_strict(ts) if ts.endswith("Z") else datetime.fromisoformat(ts)
-    except (ValueError, TypeError):
-        return None
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
 def _bucket_start(dt, bucket_minutes):
@@ -130,7 +117,7 @@ class SegmentUtilizationStorage:
         events = self._detect_events()
         for ev in sorted(events, key=lambda e: e["start"], reverse=True):
             if ev["start"] < cutoff.strftime(UTC_FMT) <= ev["end"]:
-                cutoff = _bucket_start(_parse_ts(ev["start"]), fine_bucket_min)
+                cutoff = _bucket_start(parse_iso_utc(ev["start"]), fine_bucket_min)
         fine_cutoff = cutoff.strftime(UTC_FMT)
         # Materialize events BEFORE we lose raw peaks to averaging.
         self.materialize_events_before(fine_cutoff, events=events)
@@ -324,7 +311,7 @@ class SegmentUtilizationStorage:
         for row in rows:
             total = row.get(total_key)
             ts_str = row["timestamp"]
-            dt = _parse_ts(ts_str)
+            dt = parse_iso_utc(ts_str)
             if total is None or dt is None:
                 flush()
                 run = []

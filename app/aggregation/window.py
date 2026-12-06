@@ -3,24 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 from typing import Any
 
-from ..tz import UTC_FMT
+from ..tz import UTC_FMT, parse_iso_utc
 from .contract import Window
 
 
 def canonical_utc_timestamp(value: Any) -> str:
     """Normalize a timestamp to second-resolution UTC, preserving invalid input."""
-    raw = str(value or "").strip()
-    normalized = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
-    try:
-        parsed = datetime.fromisoformat(normalized)
-    except (TypeError, ValueError):
+    parsed = parse_iso_utc(str(value or "").strip())
+    if parsed is None:
         return str(value or "")
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).replace(microsecond=0).strftime(UTC_FMT)
+    return parsed.replace(microsecond=0).strftime(UTC_FMT)
 
 
 def report_bounds(

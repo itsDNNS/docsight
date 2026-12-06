@@ -186,7 +186,7 @@ function refreshRegistry() {
                 card.appendChild(actions);
                 gallery.appendChild(card);
             });
-            lucide.createIcons();
+            lucide.createIcons({nodes: [gallery]});
         })
         .catch(function() {
             gallery.textContent = '';

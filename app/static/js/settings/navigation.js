@@ -182,7 +182,7 @@ function toggleCardCollapse(headerEl) {
     if (card) {
         card.classList.toggle('collapsed');
         _syncCardCollapseAria(card);
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [card]});
     }
 }
 

@@ -117,7 +117,7 @@ function loadBackupList() {
         });
         table.appendChild(tbody);
         el.appendChild(table);
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [el]});
     })
     .catch(function() {
         el.textContent = '';
@@ -214,7 +214,7 @@ function browseTo(path) {
                 ? res.directories.length + ' ' + T.directories
                 : (T.backup_empty_dir || 'Empty directory');
         }
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [dirs]});
     })
     .catch(function() {
         _showBrowseNote(dirs, 'browse-note is-error', T.network_error);

@@ -17,7 +17,7 @@ class TestSecurityHeaders:
         resp = client.get("/")
         assert resp.headers["X-Content-Type-Options"] == "nosniff"
         assert resp.headers["X-Frame-Options"] == "DENY"
-        assert resp.headers["X-XSS-Protection"] == "1; mode=block"
+        assert "X-XSS-Protection" not in resp.headers
         assert resp.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
     def test_csp_allows_only_own_scripts(self, client):

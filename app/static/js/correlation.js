@@ -974,5 +974,5 @@ function renderCorrelationTable(data) {
         count++;
     }
     // Event messages carry arrow icons.
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [tbody]});
 }

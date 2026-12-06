@@ -232,7 +232,7 @@ function renderSpeedtestRows() {
             moreWrap.hidden = true;
         }
     }
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [tbody]});
 }
 
 var _SPEEDTEST_HEALTH_BADGE = {good: 'badge-good', tolerated: 'badge-tolerated', marginal: 'badge-warn', warning: 'badge-warn', critical: 'badge-crit'};

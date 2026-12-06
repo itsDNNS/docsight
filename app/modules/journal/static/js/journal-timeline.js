@@ -547,5 +547,5 @@ function _renderTimelineTable(data) {
     div.innerHTML = docsightHTML(tHtml);
     labelDataTable(document.getElementById('incident-timeline-table'));
     // Event messages carry arrow icons.
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [div]});
 }
