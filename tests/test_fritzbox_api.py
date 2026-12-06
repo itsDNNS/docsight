@@ -169,3 +169,15 @@ class TestLogin:
 
         with pytest.raises(RuntimeError, match="authentication failed"):
             fb.login("http://fritz.box", "admin", "secret")
+
+    @patch("app.fritzbox.requests.get")
+    def test_is_session_valid_accepts_matching_sid_and_rejects_expired(self, mock_get):
+        mock_get.side_effect = [
+            _xml_response("<SID>abcdef0123456789</SID>"),
+            _xml_response("<SID>0000000000000000</SID>"),
+        ]
+
+        assert fb.is_session_valid("http://fritz.box", "abcdef0123456789") is True
+        assert fb.is_session_valid("http://fritz.box", "abcdef0123456789") is False
+        assert fb.is_session_valid("http://fritz.box", None) is False
+        assert mock_get.call_args_list[0].kwargs["params"] == {"version": 2, "sid": "abcdef0123456789"}

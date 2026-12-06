@@ -13,6 +13,27 @@ from .types import ConnectionInfo, DeviceInfo, DocsisData
 log = logging.getLogger("docsis.fritzbox")
 _TR064_NS = {"tr64": "urn:dslforum-org:device-1-0"}
 _MAX_PBKDF2_ITERATIONS = 1_000_000
+_INVALID_SID = "0000000000000000"
+# FRITZ!OS expires idle sessions after 20 minutes; probing an expired SID logs
+# event 503 and terminates every session for the client IP, so re-login before that.
+SID_MAX_IDLE_SECONDS = 1080
+
+
+def is_session_valid(url: str, sid: str | None) -> bool:
+    """Return True if the FritzBox still accepts ``sid`` (also extends its idle timeout)."""
+    if not sid or sid == _INVALID_SID:
+        return False
+    try:
+        r = requests.get(
+            f"{url}/login_sid.lua",
+            params={"version": 2, "sid": sid},
+            timeout=10,
+        )
+        r.raise_for_status()
+        sid_el = ET.fromstring(r.text).find("SID")
+    except (requests.RequestException, ET.ParseError):
+        return False
+    return sid_el is not None and sid_el.text == sid
 
 
 def _get_data_page(url: str, sid: str, page: str) -> dict[str, object]:
@@ -95,7 +116,7 @@ def login(url: str, user: str, password: str) -> str:
     sid_el = ET.fromstring(r2.text).find("SID")
     sid = sid_el.text if sid_el is not None else None
 
-    if not sid or sid == "0000000000000000":
+    if not sid or sid == _INVALID_SID:
         raise RuntimeError("FritzBox authentication failed")
 
     log.info("Auth OK")

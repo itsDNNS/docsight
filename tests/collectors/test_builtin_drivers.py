@@ -21,6 +21,45 @@ class TestFritzBoxDriver:
         mock_fb.login.assert_called_once_with("http://fritz.box", "admin", "pass")
 
     @patch("app.drivers.fritzbox.fb")
+    def test_login_reuses_valid_sid_and_reauthenticates_when_expired(self, mock_fb):
+        mock_fb.SID_MAX_IDLE_SECONDS = 1080
+        mock_fb.login.side_effect = ["sid1", "sid2", "sid3"]
+        mock_fb.is_session_valid.side_effect = [True, False]
+        d = FritzBoxDriver("http://fritz.box", "admin", "pass")
+
+        d.login()
+        d.login()
+        assert d._sid == "sid1"
+        assert mock_fb.login.call_count == 1
+
+        d.login()
+        assert d._sid == "sid2"
+        assert mock_fb.login.call_count == 2
+
+        # Past the idle threshold: re-authenticate directly without probing the expired SID.
+        d._sid_last_used -= mock_fb.SID_MAX_IDLE_SECONDS + 1
+        d.login()
+        assert d._sid == "sid3"
+        assert mock_fb.is_session_valid.call_count == 2
+
+    @patch("app.drivers.fritzbox.fb")
+    def test_get_docsis_data_reauthenticates_on_expired_html_or_empty_response(self, mock_fb):
+        mock_fb.login.side_effect = ["sid1", "sid2", "sid3"]
+        mock_fb.get_docsis_data.side_effect = [
+            ValueError("login html"),
+            {"channelUs": {"docsis31": []}},
+            {},
+            {"channelDs": {"docsis30": []}},
+        ]
+        d = FritzBoxDriver("http://fritz.box", "admin", "pass")
+        d.login()
+
+        assert d.get_docsis_data() == {"channelUs": {"docsis31": []}}
+        assert d._sid == "sid2"
+        assert d.get_docsis_data() == {"channelDs": {"docsis30": []}}
+        assert d._sid == "sid3"
+
+    @patch("app.drivers.fritzbox.fb")
     def test_get_docsis_data(self, mock_fb):
         mock_fb.login.return_value = "sid1"
         mock_fb.get_docsis_data.return_value = {"channelUs": {"docsis31": []}}
