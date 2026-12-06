@@ -14,6 +14,9 @@ log = logging.getLogger("docsis.fritzbox")
 _TR064_NS = {"tr64": "urn:dslforum-org:device-1-0"}
 _MAX_PBKDF2_ITERATIONS = 1_000_000
 _INVALID_SID = "0000000000000000"
+# FRITZ!OS expires idle sessions after 20 minutes; probing an expired SID logs
+# event 503 and terminates every session for the client IP, so re-login before that.
+SID_MAX_IDLE_SECONDS = 1080
 
 
 def is_session_valid(url: str, sid: str | None) -> bool:

@@ -39,6 +39,7 @@ class SegmentUtilizationCollector(Collector):
         self._last_maintenance: float = 0.0
         self._sid: str | None = None
         self._sid_key: tuple[str, object, object] | None = None
+        self._sid_last_used: float = 0.0
 
     @property
     def name(self):
@@ -52,10 +53,18 @@ class SegmentUtilizationCollector(Collector):
         user = self._config.get("modem_user")
         password = self._config.get("modem_password")
         cred_key = (url, user, password)
+        now = time.monotonic()
         try:
-            if self._sid_key != cred_key or not self._sid or not fb.is_session_valid(url, self._sid):
+            fresh = (
+                self._sid_key == cred_key
+                and bool(self._sid)
+                and (now - self._sid_last_used) < fb.SID_MAX_IDLE_SECONDS
+                and fb.is_session_valid(url, self._sid)
+            )
+            if not fresh:
                 self._sid = fb.login(url, user, password)
                 self._sid_key = cred_key
+            self._sid_last_used = time.monotonic()
         except Exception as e:
             return CollectorResult(source=self.name, success=False, error=str(e))
 
@@ -69,12 +78,14 @@ class SegmentUtilizationCollector(Collector):
                 self._sid = None
                 self._sid = fb.login(url, user, password)
                 self._sid_key = cred_key
+                self._sid_last_used = time.monotonic()
                 resp = requests.get(
                     f"{url}/api/v0/monitor/segment/0",
                     headers={"AUTHORIZATION": f"AVM-SID {self._sid}"},
                     timeout=15,
                 )
             resp.raise_for_status()
+            self._sid_last_used = time.monotonic()
         except Exception as e:
             return CollectorResult(source=self.name, success=False, error=f"API request failed: {e}")
 
