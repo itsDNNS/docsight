@@ -1,5 +1,6 @@
 """Tests for backup and restore functionality."""
 
+import gzip
 import json
 import os
 import sqlite3
@@ -11,6 +12,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from io import BytesIO
+from werkzeug.datastructures import FileStorage
 
 from app.modules.backup import backup as backup_module
 from app.modules.backup.backup import (
@@ -23,8 +25,10 @@ from app.modules.backup.backup import (
     list_backups,
     restore_backup,
     validate_backup,
+    validate_backup_dir,
 )
 from app.modules.backup.collector import BackupCollector
+from tests.conftest import post_bounded_upload
 from tests.fs_helpers import symlink_or_skip
 
 
@@ -480,6 +484,67 @@ class TestValidateBackup:
         with pytest.raises(ValueError, match="Unsafe path"):
             validate_backup(buf)
 
+    def test_rejects_a_decompression_bomb(self, monkeypatch):
+        monkeypatch.setattr(backup_module, "MAX_RESTORE_UNCOMPRESSED_BYTES", 64 * 1024)
+        archive = _archive({"config.json": bytes(1024 * 1024)})
+
+        with pytest.raises(ValueError, match="Backup exceeds maximum uncompressed size"):
+            validate_backup(archive)
+
+    def test_rejects_a_bomb_hidden_after_the_end_of_the_tar(self, monkeypatch):
+        monkeypatch.setattr(backup_module, "MAX_RESTORE_UNCOMPRESSED_BYTES", 64 * 1024)
+        tar_bytes = gzip.decompress(_archive({}).getvalue())
+
+        with pytest.raises(ValueError, match="Backup exceeds maximum uncompressed size"):
+            validate_backup(gzip.compress(tar_bytes + bytes(1024 * 1024)))
+
+    def test_rejects_an_archive_with_too_many_entries(self, monkeypatch):
+        monkeypatch.setattr(backup_module, "MAX_BACKUP_MEMBERS", 3)
+
+        validate_backup(_archive({"a": b"", "b": b""}))
+        with pytest.raises(ValueError, match="too many entries"):
+            validate_backup(_archive({"a": b"", "b": b"", "c": b""}))
+
+    def test_rejects_oversized_meta(self, monkeypatch):
+        monkeypatch.setattr(backup_module, "MAX_BACKUP_META_BYTES", 16)
+
+        with pytest.raises(ValueError, match="too large"):
+            validate_backup(_archive({}))
+
+    @pytest.mark.parametrize("meta", [[MAGIC], "docsight-backup", 1, False])
+    def test_rejects_meta_that_is_not_an_object(self, meta):
+        with pytest.raises(ValueError, match="not an object"):
+            validate_backup(_archive({}, meta=meta))
+
+    @pytest.mark.parametrize("version", ["1", True, 1.0, None, [1]])
+    def test_rejects_a_format_version_that_is_not_an_integer(self, version):
+        with pytest.raises(ValueError, match="format_version"):
+            validate_backup(_archive({}, meta={"magic": MAGIC, "format_version": version}))
+
+    def test_meta_must_be_a_regular_file(self):
+        buf = BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo(name=BACKUP_META_FILE)
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            tar.addfile(info)
+
+        with pytest.raises(ValueError, match="Cannot read backup_meta.json"):
+            validate_backup(buf.getvalue())
+
+
+def _archive(files, meta=None):
+    """Gzipped tar of a backup_meta.json and the given regular files."""
+    meta = {"magic": MAGIC, "format_version": FORMAT_VERSION} if meta is None else meta
+    buf = BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, content in {BACKUP_META_FILE: json.dumps(meta).encode(), **files}.items():
+            info = tarfile.TarInfo(name=name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    buf.seek(0)
+    return buf
+
 
 
 class TestBrowseAndDeleteRoutes:
@@ -503,16 +568,45 @@ class TestBrowseAndDeleteRoutes:
         assert browsed == ["/backup"]
 
     @pytest.mark.parametrize(("name", "deleted"), [("docsight_backup_20260101_000000.tar.gz", True), ("notes.tar.gz", False)])
-    def test_only_listed_backups_can_be_deleted(self, data_dir, tmp_path, monkeypatch, name, deleted):
-        (tmp_path / name).write_bytes(b"x")
-        client = TestBackupDownloadRoute._app(data_dir, monkeypatch, {"backup_path": str(tmp_path)}).test_client()
+    def test_only_listed_backups_can_be_deleted(self, data_dir, monkeypatch, name, deleted):
+        backups = Path(data_dir) / "backups"
+        backups.mkdir()
+        (backups / name).write_bytes(b"x")
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch, {"backup_path": str(backups)}).test_client()
 
         response = client.delete(f"/api/backup/{name}")
 
         assert response.status_code == (200 if deleted else 404)
-        assert (tmp_path / name).exists() is not deleted
+        assert (backups / name).exists() is not deleted
+
+    @pytest.mark.parametrize("backup_path", ["outside", "\\\\server\\share", "//server/share"])
+    @pytest.mark.parametrize(("method", "url"), [
+        ("post", "/api/backup/scheduled"),
+        ("get", "/api/backup/list"),
+        ("delete", "/api/backup/docsight_backup_20260101_000000.tar.gz"),
+    ], ids=["scheduled", "list", "delete"])
+    def test_configured_backup_path_outside_the_backup_mounts_is_rejected(
+        self, data_dir, tmp_path, monkeypatch, backup_path, method, url,
+    ):
+        from app.modules.backup import routes
+
+        monkeypatch.setenv("DOCSIGHT_DESKTOP_MODE", "0")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "docsight_backup_20260101_000000.tar.gz").write_bytes(b"x")
+        if backup_path == "outside":
+            backup_path = str(outside)
+        monkeypatch.setattr(routes, "create_backup_to_file", lambda *a: pytest.fail("backup written"))
+        monkeypatch.setattr(routes, "list_backups", lambda *a: pytest.fail("backup path listed"))
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch, {"backup_path": backup_path}).test_client()
+
+        response = getattr(client, method)(url)
+
+        assert (response.status_code, response.get_json()) == (400, {"error": "Path not allowed or not a directory"})
+        assert (outside / "docsight_backup_20260101_000000.tar.gz").exists()
 
     def test_a_backup_directly_on_a_drive_root_can_be_deleted(self, data_dir, monkeypatch):
+        monkeypatch.setenv("DOCSIGHT_DESKTOP_MODE", "1")
         root = os.path.abspath(os.sep)
         client = TestBackupDownloadRoute._app(data_dir, monkeypatch, {"backup_path": root}).test_client()
 
@@ -570,6 +664,15 @@ class TestRestoreRouteErrors:
         assert response.status_code == status
         assert response.get_json() == {"error": message}
 
+    def test_upload_is_read_only_up_to_the_limit(self, data_dir, monkeypatch):
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch).test_client()
+
+        response, reads = post_bounded_upload(client, "/api/restore/validate", {
+            "file": FileStorage(BytesIO(b"not a backup"), "backup.tar.gz"),
+        })
+
+        assert (response.status_code, reads) == (400, [500 * 1024 * 1024 + 1])
+
     @pytest.mark.parametrize("url", ["/api/restore/validate", "/api/restore"])
     @pytest.mark.parametrize(("filename", "message"), [(None, "No file provided"), ("", "No file selected")])
     def test_rejects_missing_upload(self, data_dir, monkeypatch, url, filename, message):
@@ -618,6 +721,46 @@ class TestRestore:
         restore_dir = str(tmp_path / "restore")
         result = restore_backup(backup_path.read_bytes(), restore_dir)
         assert len(result["restored_files"]) > 0
+
+    @pytest.mark.parametrize("member_type", [tarfile.LNKTYPE, tarfile.SYMTYPE])
+    def test_restores_only_regular_files(self, tmp_path, member_type):
+        archive = _archive({".config_key": b"key"})
+        buf = BytesIO()
+        with tarfile.open(fileobj=archive, mode="r:gz") as source, tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for member in source.getmembers():
+                tar.addfile(member, source.extractfile(member))
+            link = tarfile.TarInfo(name="config.json")
+            link.type = member_type
+            link.linkname = BACKUP_META_FILE
+            tar.addfile(link)
+        restore_dir = tmp_path / "restore"
+
+        result = restore_backup(buf.getvalue(), str(restore_dir))
+
+        assert result["restored_files"] == [".config_key"]
+        assert sorted(path.name for path in restore_dir.iterdir()) == [".config_key"]
+
+    def test_limits_the_total_restored_size(self, tmp_path, monkeypatch):
+        archive = _archive({"config.json": bytes(40 * 1024), ".config_key": bytes(40 * 1024)})
+        monkeypatch.setattr(backup_module, "MAX_RESTORE_UNCOMPRESSED_BYTES", 64 * 1024)
+        monkeypatch.setattr(backup_module, "validate_backup", lambda _archive: {"format_version": 1})
+        restore_dir = tmp_path / "restore"
+
+        with pytest.raises(ValueError, match="Backup exceeds maximum uncompressed size"):
+            restore_backup(archive, str(restore_dir))
+
+        assert list(restore_dir.iterdir()) == []
+
+
+def test_table_counts_quote_unusual_table_names(tmp_path):
+    db_path = tmp_path / "counts.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute('CREATE TABLE "odd]""name" (id INTEGER)')
+        conn.execute('INSERT INTO "odd]""name" VALUES (1), (2)')
+        conn.execute("CREATE TABLE plain (id INTEGER)")
+    conn.close()
+
+    assert backup_module._get_table_counts(str(db_path)) == {'odd]"name': 2, "plain": 0}
 
 
 # ── TestListAndCleanup ──
@@ -702,8 +845,61 @@ class TestBackupCollectorConfig:
         result = collector.collect()
 
         assert result.success is True
-        assert calls["create"] == ("/data", "/backup")
-        assert calls["cleanup"] == ("/backup", 5)
+        assert calls["create"] == ("/data", os.path.realpath("/backup"))
+        assert calls["cleanup"] == (os.path.realpath("/backup"), 5)
+
+    @pytest.mark.parametrize("backup_path", ["/etc", "\\\\server\\share"])
+    def test_collector_refuses_a_backup_path_outside_the_backup_mounts(self, monkeypatch, tmp_path, backup_path):
+        monkeypatch.setenv("DOCSIGHT_DESKTOP_MODE", "0")
+        mgr = MagicMock()
+        mgr.data_dir = str(tmp_path)
+        mgr.get.side_effect = lambda key, default=None: {"backup_path": backup_path}.get(key, default)
+        monkeypatch.setattr("app.modules.backup.backup.list_backups", lambda *a: pytest.fail("backup path listed"))
+        monkeypatch.setattr("app.modules.backup.backup.create_backup_to_file", lambda *a: pytest.fail("backup written"))
+
+        result = BackupCollector(mgr).collect()
+
+        assert result.success is False
+        assert "Path not allowed" in result.error
+
+    def test_collector_writes_into_the_data_dir(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("DOCSIGHT_DESKTOP_MODE", "0")
+        monkeypatch.delenv("DATA_DIR", raising=False)
+        mgr = MagicMock()
+        mgr.data_dir = str(tmp_path)
+        mgr.get.side_effect = lambda key, default=None: {"backup_path": str(tmp_path / "backups")}.get(key, default)
+        written = []
+        monkeypatch.setattr("app.modules.backup.backup.create_backup_to_file", lambda d, dest: written.append(dest) or "f")
+        monkeypatch.setattr("app.modules.backup.backup.cleanup_old_backups", lambda *a, **k: 0)
+
+        assert BackupCollector(mgr).collect().success is True
+        assert written == [os.path.realpath(tmp_path / "backups")]
+
+
+class TestValidateBackupDir:
+    def test_accepts_the_data_dir_and_a_missing_subdirectory(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("DATA_DIR", raising=False)
+        target = tmp_path / "data" / "backups" / "new"
+        assert validate_backup_dir(str(target), data_dir=str(tmp_path / "data")) == os.path.realpath(target)
+
+    @pytest.mark.parametrize("path", ["/etc", "/", "", "\\\\server\\share", "//server/share", "/\\server\\share"])
+    def test_rejects_paths_outside_the_backup_mounts(self, path, tmp_path, monkeypatch):
+        monkeypatch.delenv("DATA_DIR", raising=False)
+        with pytest.raises(ValueError, match="^Path not allowed: "):
+            validate_backup_dir(path, data_dir=str(tmp_path))
+
+    def test_rejects_symlink_escape(self, tmp_path):
+        root = tmp_path / "root"
+        root.mkdir()
+        (tmp_path / "secret").mkdir()
+        symlink_or_skip(root / "escape", tmp_path / "secret")
+        with pytest.raises(ValueError, match="not allowed"):
+            validate_backup_dir(str(root / "escape"), allowed_roots=[str(root)])
+
+    def test_desktop_app_accepts_any_local_directory_but_no_network_path(self, tmp_path):
+        assert validate_backup_dir(str(tmp_path), any_local_drive=True) == os.path.realpath(tmp_path)
+        with pytest.raises(ValueError, match="^Path not allowed: "):
+            validate_backup_dir("\\\\server\\share", any_local_drive=True)
 
 
 # ── TestBrowseDirectory ──

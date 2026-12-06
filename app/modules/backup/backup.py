@@ -12,7 +12,9 @@ import os
 import shutil
 import sqlite3
 
+from app.modules.connection_monitor.migrations import MIGRATIONS as CONNECTION_MONITOR_MIGRATIONS
 from app.storage.cleanup import purge_demo_rows
+from app.web_auth import desktop_mode_requested
 from app.storage.migrations import CORE_MIGRATIONS, run_migrations
 from app.storage.sqlite import (
     consistent_copy,
@@ -44,6 +46,14 @@ DATA_FILES = [
 BACKUP_META_FILE = "backup_meta.json"
 FORMAT_VERSION = 1
 MAGIC = "docsight-backup"
+MAX_BACKUP_META_BYTES = 1024 * 1024
+MAX_BACKUP_MEMBERS = 1000
+MAX_RESTORE_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def _check_uncompressed_size(size):
+    if size > MAX_RESTORE_UNCOMPRESSED_BYTES:
+        raise ValueError("Backup exceeds maximum uncompressed size")
 
 
 def _get_table_counts(db_path):
@@ -55,8 +65,9 @@ def _get_table_counts(db_path):
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()]
             for table in tables:
+                quoted = '"' + table.replace('"', '""') + '"'
                 counts[table] = conn.execute(
-                    f"SELECT COUNT(*) FROM [{table}]"  # noqa: S608
+                    f"SELECT COUNT(*) FROM {quoted}"  # noqa: S608
                 ).fetchone()[0]
     except Exception as e:
         log.warning("Could not read table counts: %s", e)
@@ -177,25 +188,37 @@ def validate_backup(archive_bytes):
 
     try:
         with tarfile.open(fileobj=archive_bytes, mode="r:gz") as tar:
-            # Security: check for path traversal
-            for member in tar.getmembers():
+            # Members are read lazily, so a bomb is stopped before it is decompressed in full.
+            for count, member in enumerate(tar, 1):
+                if count > MAX_BACKUP_MEMBERS:
+                    raise ValueError("Backup has too many entries")
+                _check_uncompressed_size(member.offset_data + member.size)
                 if member.name.startswith("/") or ".." in member.name:
                     raise ValueError(f"Unsafe path in archive: {member.name}")
             # Read on to the gzip trailer while the stream is near its end, so its checksum is verified.
             while tar.fileobj.read(1 << 20):
-                pass
+                _check_uncompressed_size(tar.fileobj.tell())
 
             names = tar.getnames()
             if BACKUP_META_FILE not in names:
                 raise ValueError("Missing backup_meta.json - not a valid DOCSight backup")
 
-            meta_file = tar.extractfile(BACKUP_META_FILE)
+            meta_member = tar.getmember(BACKUP_META_FILE)
+            meta_file = tar.extractfile(meta_member) if meta_member.isfile() else None
             if meta_file is None:
                 raise ValueError("Cannot read backup_meta.json")
 
-            meta = json.loads(meta_file.read().decode("utf-8"))
+            meta_bytes = meta_file.read(MAX_BACKUP_META_BYTES + 1)
+            if len(meta_bytes) > MAX_BACKUP_META_BYTES:
+                raise ValueError("Invalid backup: backup_meta.json is too large")
+            meta = json.loads(meta_bytes.decode("utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError("Invalid backup: backup_meta.json is not an object")
             if meta.get("magic") != MAGIC:
                 raise ValueError("Invalid backup: wrong magic value")
+            version = meta.get("format_version", 0)
+            if isinstance(version, bool) or not isinstance(version, int):
+                raise ValueError("Invalid backup: format_version is not an integer")
 
             meta["files"] = names
             meta["has_database"] = "docsis_history.db" in names
@@ -210,6 +233,10 @@ def _has_api_tokens(conn):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'api_tokens'").fetchone() is not None
 
 
+def _api_token_columns(conn):
+    return [row[1] for row in conn.execute("PRAGMA table_info(api_tokens)") if '"' not in row[1]]
+
+
 def _keep_live_api_tokens(live_db, staged_db):
     """Carry the running instance's API tokens into a restored database.
 
@@ -220,18 +247,23 @@ def _keep_live_api_tokens(live_db, staged_db):
     with open_read(staged_db) as staged:
         if not _has_api_tokens(staged):
             return
-    rows = []
+        staged_columns = _api_token_columns(staged)
+    insert, rows = None, []
     if os.path.exists(live_db):
         try:
             with open_readonly(live_db) as live:
                 if _has_api_tokens(live):
-                    rows = live.execute("SELECT * FROM api_tokens").fetchall()
+                    # Only the columns both schemas know, so a newer or older live table still fits.
+                    columns = [c for c in _api_token_columns(live) if c in staged_columns]
+                    column_list = ", ".join(f'"{c}"' for c in columns)
+                    rows = live.execute(f"SELECT {column_list} FROM api_tokens").fetchall()  # noqa: S608
+                    insert = f"INSERT INTO api_tokens ({column_list}) VALUES ({', '.join('?' * len(columns))})"  # noqa: S608
         except sqlite3.DatabaseError:
             log.warning("Live database is unreadable; restoring without its API tokens")
     with write_transaction(staged_db) as conn:
         conn.execute("DELETE FROM api_tokens")
         for row in rows:
-            conn.execute("INSERT INTO api_tokens VALUES (?, ?, ?, ?, ?, ?, ?)", row)
+            conn.execute(insert, row)
 
 
 def restore_backup(archive_bytes, data_dir, restored_files=None):
@@ -261,6 +293,7 @@ def restore_backup(archive_bytes, data_dir, restored_files=None):
     restored_files = [] if restored_files is None else restored_files
     database_names = {"docsis_history.db", "connection_monitor.db"}
     staged = {}
+    extracted = 0
 
     try:
         with tarfile.open(fileobj=archive_bytes, mode="r:gz") as tar:
@@ -270,9 +303,12 @@ def restore_backup(archive_bytes, data_dir, restored_files=None):
                 if member.name not in DATA_FILES:
                     log.warning("Skipping unknown file in backup: %s", member.name)
                     continue
-                source = tar.extractfile(member)
-                if source is None:
+                if not member.isfile():
+                    log.warning("Skipping non-regular file in backup: %s", member.name)
                     continue
+                extracted += member.size
+                _check_uncompressed_size(extracted)
+                source = tar.extractfile(member)
 
                 if member.name in staged:  # a repeated name replaces the earlier copy
                     os.remove(staged[member.name])
@@ -306,6 +342,8 @@ def restore_backup(archive_bytes, data_dir, restored_files=None):
             # Bring an older database up to date before it goes live; the
             # running storage only migrates at startup.
             run_migrations(staged["docsis_history.db"], CORE_MIGRATIONS)
+        if "connection_monitor.db" in staged:
+            run_migrations(staged["connection_monitor.db"], CONNECTION_MONITOR_MIGRATIONS)
 
         with ExitStack() as locks:
             # Writers wait until the databases are copied in, so a write such as
@@ -388,6 +426,45 @@ def cleanup_old_backups(backup_dir, keep=5):
     return deleted
 
 
+def validate_backup_dir(path, *, allowed_roots=None, any_local_drive=False, data_dir=None):
+    """Return the resolved backup directory ``path`` if it lies inside the allowed roots.
+
+    Args:
+        path: directory path, e.g. the configured backup path.
+        allowed_roots: list of allowed root paths (default: ["/backup", "/data"], DATA_DIR and ``data_dir``).
+        any_local_drive: the desktop app may use any directory on a local drive.
+        data_dir: the DOCSight data directory, allowed in addition to the default roots.
+
+    Raises:
+        ValueError for network paths and paths outside the allowed roots.
+    """
+    path = str(path or "")
+    # Opening a network path would make the computer connect, and sign in, to another host.
+    if not path or path.replace("/", "\\").startswith("\\\\"):
+        raise ValueError(f"Path not allowed: {path}")
+    try:
+        real_path = os.path.realpath(path)
+    except (OSError, ValueError):  # e.g. an embedded null byte; keep the library's wording out of the response
+        raise ValueError(f"Not a directory: {path}") from None
+
+    if any_local_drive:
+        allowed_roots = [Path(real_path).anchor]
+    elif allowed_roots is None:
+        allowed_roots = ["/backup", "/data", os.environ.get("DATA_DIR"), data_dir]
+    if not any(root and Path(real_path).is_relative_to(os.path.realpath(root)) for root in allowed_roots):
+        raise ValueError(f"Path not allowed: {path}")
+    return real_path
+
+
+def configured_backup_dir(config_manager):
+    """Return the validated backup directory from the settings; raises ValueError like validate_backup_dir."""
+    return validate_backup_dir(
+        config_manager.get("backup_path", "/backup"),
+        any_local_drive=desktop_mode_requested(os.environ),
+        data_dir=config_manager.data_dir,
+    )
+
+
 def browse_directory(path, allowed_roots=None, any_local_drive=False):
     """Browse a server-side directory for the path picker.
 
@@ -403,30 +480,18 @@ def browse_directory(path, allowed_roots=None, any_local_drive=False):
     Raises:
         ValueError if path is outside allowed roots or not accessible.
     """
-    # Opening a network path would make the computer connect, and sign in, to another host.
-    if path.replace("/", "\\").startswith("\\\\"):
-        raise ValueError(f"Path not allowed: {path}")
-    try:
-        real_path = os.path.realpath(path)
-    except (OSError, ValueError):  # e.g. an embedded null byte; keep the library's wording out of the response
-        raise ValueError(f"Not a directory: {path}") from None
-
+    real_path = validate_backup_dir(path, allowed_roots=allowed_roots, any_local_drive=any_local_drive)
     if any_local_drive:
         while not os.path.isdir(real_path) and os.path.dirname(real_path) != real_path:
             real_path = os.path.dirname(real_path)
-        allowed_roots = [Path(real_path).anchor]
-    elif allowed_roots is None:
-        allowed_roots = ["/backup", "/data"]
-        data_dir = os.environ.get("DATA_DIR")
-        if data_dir:
-            allowed_roots.append(data_dir)
-    real_roots = [os.path.realpath(root) for root in allowed_roots]
 
     def allowed(candidate):
-        return any(Path(candidate).is_relative_to(root) for root in real_roots)
+        try:
+            validate_backup_dir(candidate, allowed_roots=allowed_roots, any_local_drive=any_local_drive)
+        except ValueError:
+            return False
+        return True
 
-    if not allowed(real_path):
-        raise ValueError(f"Path not allowed: {path}")
     if not os.path.isdir(real_path):
         raise ValueError(f"Not a directory: {path}")
 

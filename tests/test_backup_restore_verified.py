@@ -330,6 +330,36 @@ def test_restore_skips_session_state_and_keeps_live_api_tokens(tmp_path, backup_
     assert rows == [("current", 0), ("revoked", 1)]
 
 
+def test_restore_keeps_live_api_tokens_when_the_token_columns_differ(tmp_path):
+    from app.storage import SnapshotStorage
+
+    backup_db = tmp_path / "backup.db"
+    SnapshotStorage(str(backup_db), max_days=7)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    live = SnapshotStorage(str(data_dir / "docsis_history.db"), max_days=7)
+    live.create_api_token("current")
+    with closing(sqlite3.connect(data_dir / "docsis_history.db")) as conn:  # a column from a newer release
+        conn.execute("ALTER TABLE api_tokens ADD COLUMN scope TEXT DEFAULT 'all'")
+        conn.commit()
+
+    restore_backup(_archive({"docsis_history.db": backup_db.read_bytes()}), str(data_dir))
+
+    with closing(sqlite3.connect(data_dir / "docsis_history.db")) as conn:
+        assert conn.execute("SELECT name, revoked FROM api_tokens").fetchall() == [("current", 0)]
+
+
+def test_restore_migrates_an_older_connection_monitor_database(tmp_path):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+
+    restore_backup(_archive({"connection_monitor.db": _database_bytes(tmp_path, ["old"])}), str(data_dir))
+
+    with closing(sqlite3.connect(data_dir / "connection_monitor.db")) as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"records", "connection_targets", "connection_samples"} <= tables
+
+
 def test_config_reload_uses_the_restored_encryption_key(tmp_path):
     from app.config import ConfigManager
 

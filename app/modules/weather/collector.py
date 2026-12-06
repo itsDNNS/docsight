@@ -3,11 +3,18 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
+import requests
+
 from app.collectors.base import Collector, CollectorResult
 from .client import OpenMeteoClient
 from .storage import WeatherStorage
 
 log = logging.getLogger("docsis.collector.weather")
+
+
+def _error_text(error):
+    """Request errors name the URL and coordinate errors the value, so only their type is reported."""
+    return type(error).__name__ if isinstance(error, (requests.RequestException, ValueError)) else str(error)
 
 
 class WeatherCollector(Collector):
@@ -37,21 +44,24 @@ class WeatherCollector(Collector):
         lon = self._config_mgr.get("weather_longitude")
         coords = (lat, lon)
         if coords != self._last_coords:
+            if self._client is not None:
+                self._client.session.close()
             self._client = OpenMeteoClient(lat, lon)
             self._last_coords = coords
-            log.info("Weather: lat=%s, lon=%s", lat, lon)
+            log.info("Weather client configured")
 
     def collect(self) -> CollectorResult:
-        self._ensure_client()
-
         try:
+            self._ensure_client()
+
             # Backfill history while the table awaits it; a failed backfill stays
             # pending and is retried on the next poll.
             if self._weather_storage.backfill_pending():
                 self._backfill()
 
-            # Fetch recent data (last 24h + current)
-            records = self._client.get_current()
+            # Fetch recent data; hours after the current UTC hour are forecasts.
+            now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:00:00Z")
+            records = [r for r in self._client.get_current() if r["timestamp"] <= now_utc]
             if records:
                 self._web.update_state(weather_latest={
                     "timestamp": records[-1]["timestamp"],
@@ -62,7 +72,7 @@ class WeatherCollector(Collector):
 
             return CollectorResult(source=self.name, data=records[-1] if records else None)
         except Exception as e:
-            return CollectorResult(source=self.name, success=False, error=str(e))
+            return CollectorResult(source=self.name, success=False, error=_error_text(e))
 
     def _backfill(self):
         """Fetch historical temperature data to match existing signal history."""
@@ -79,4 +89,4 @@ class WeatherCollector(Collector):
                          len(records), start_date, end_date)
             self._weather_storage.finish_backfill()
         except Exception as e:
-            log.warning("Weather backfill failed: %s", e)
+            log.warning("Weather backfill failed: %s", _error_text(e))

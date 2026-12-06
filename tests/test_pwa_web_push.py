@@ -257,6 +257,103 @@ def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
+_PUBLIC_ADDRINFO = [(2, 1, 6, "", ("93.184.216.34", 443))]
+
+
+@pytest.fixture
+def public_dns():
+    with patch("app.notifier.socket.getaddrinfo", return_value=_PUBLIC_ADDRINFO) as resolve:
+        yield resolve
+
+
+def _push_subscription(endpoint):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    subscriber = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    vapid = ec.generate_private_key(ec.SECP256R1())
+    return (
+        {"endpoint": endpoint, "keys": {"p256dh": _b64(subscriber), "auth": _b64(b"0" * 16)}},
+        _b64(vapid.private_numbers().private_value.to_bytes(32, "big")),
+    )
+
+
+@pytest.mark.parametrize("address", [
+    "127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1",
+    "::1", "fe80::1%eth0", "fd00::1", "::ffff:127.0.0.1",
+])
+def test_web_push_refuses_endpoints_that_resolve_to_non_public_addresses(address):
+    from app.notifier import webpush
+
+    subscription, vapid_private = _push_subscription("https://push.example.test/x")
+    with patch("app.notifier.socket.getaddrinfo", return_value=[*_PUBLIC_ADDRINFO, (10, 1, 6, "", (address, 443))]), \
+            patch("app.notifier.requests.post") as post:
+        with pytest.raises(WebPushException, match="non-public address"):
+            webpush(subscription_info=subscription, data="x", vapid_private_key=vapid_private,
+                    vapid_claims={"sub": "mailto:a@example.test"})
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize(("endpoint", "error"), [
+    ("https://push.invalid/x", "cannot be resolved"),
+    ("http://push.example.test/x", "must be an HTTPS URL"),
+    ("https:///x", "must be an HTTPS URL"),
+], ids=["unresolvable", "plain-http", "no-host"])
+def test_web_push_refuses_unusable_endpoints(endpoint, error):
+    import socket
+
+    from app.notifier import webpush
+
+    subscription, vapid_private = _push_subscription(endpoint)
+    with patch("app.notifier.socket.getaddrinfo", side_effect=socket.gaierror("no such host")), \
+            patch("app.notifier.requests.post") as post:
+        with pytest.raises(WebPushException, match=error):
+            webpush(subscription_info=subscription, data="x", vapid_private_key=vapid_private,
+                    vapid_claims={"sub": "mailto:a@example.test"})
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://127.0.0.1/push",
+    "https://10.1.2.3/push",
+    "https://192.168.178.1:8443/push",
+    "https://169.254.169.254/latest",
+    "https://[::1]/push",
+    "https://[fd00::1]/push",
+    "https://localhost/push",
+    "https://LOCALHOST./push",
+    "https://printer.local/push",
+    "https://push.example.test/" + "a" * 2048,
+], ids=["loopback", "private-10", "private-192", "link-local", "ipv6-loopback", "ipv6-ula", "localhost",
+        "localhost-fqdn", "mdns", "too-long"])
+def test_pwa_push_storage_rejects_local_endpoints(tmp_path, endpoint):
+    storage = make_storage(tmp_path)
+    with pytest.raises(ValueError):
+        storage.upsert_pwa_push_subscription({**VALID_SUBSCRIPTION, "endpoint": endpoint})
+    assert storage.count_pwa_push_subscriptions() == 0
+
+
+@pytest.mark.parametrize(("expiration", "stored"), [
+    (1767225600000, 1767225600000), (float("nan"), None), (float("inf"), None), (10**400, None), (True, None),
+], ids=["timestamp", "nan", "infinity", "huge", "bool"])
+def test_pwa_push_storage_keeps_only_known_subscription_fields(tmp_path, expiration, stored):
+    storage = make_storage(tmp_path)
+    storage.upsert_pwa_push_subscription({
+        **VALID_SUBSCRIPTION,
+        "expirationTime": expiration,
+        "keys": {**VALID_SUBSCRIPTION["keys"], "extra": "x"},
+        "headers": {"X-Injected": "1"},
+        "padding": "x" * 10000,
+    })
+    assert storage.list_pwa_push_subscriptions()[0]["subscription"] == {
+        "endpoint": VALID_SUBSCRIPTION["endpoint"],
+        "expirationTime": stored,
+        "keys": VALID_SUBSCRIPTION["keys"],
+    }
+
+
+@pytest.mark.usefixtures("public_dns")
 def test_web_push_encrypts_for_the_subscriber_and_signs_with_vapid():
     """A real round trip: the subscriber's key decrypts the body, the VAPID key verifies the header."""
     import base64
@@ -293,6 +390,7 @@ def test_web_push_encrypts_for_the_subscriber_and_signs_with_vapid():
     assert headers["Content-Encoding"] == "aes128gcm"
     assert headers["TTL"] == "0"
     assert kwargs["timeout"] == 10
+    assert kwargs["allow_redirects"] is False
     authorization = headers["Authorization"]
     assert f",k={vapid_public}" in authorization
     assert Vapid02.verify(authorization)
@@ -302,6 +400,7 @@ def test_web_push_encrypts_for_the_subscriber_and_signs_with_vapid():
     assert claims["sub"] == "mailto:admin@example.test"
 
 
+@pytest.mark.usefixtures("public_dns")
 def test_web_push_raises_with_the_response_when_the_service_refuses():
     import pytest
     from app.notifier import WebPushException, webpush

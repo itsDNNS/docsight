@@ -43,7 +43,7 @@ def api_bnetz_upload():
     if not is_csv and not is_pdf:
         return jsonify({"error": "Only PDF and CSV files are accepted"}), 400
 
-    file_bytes = f.read()
+    file_bytes = f.read(MAX_ATTACHMENT_SIZE + 1)
     if len(file_bytes) > MAX_ATTACHMENT_SIZE:
         return jsonify({"error": "File too large (max 10 MB)"}), 400
 

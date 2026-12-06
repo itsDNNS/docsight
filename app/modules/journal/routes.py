@@ -9,6 +9,7 @@ from app.modules.speedtest.storage import SpeedtestStorage
 import csv
 import json
 import logging
+import math
 import re
 from datetime import datetime
 import io
@@ -35,6 +36,20 @@ ICON_KEYWORD_CATEGORIES = (
     "phone", "technician", "outage", "mail", "complaint", "contract",
     "measurement", "authority", "billing", "hardware", "documentation", "legal",
 )
+_ATTACHMENT_SIGNATURES = {
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/gif": (b"GIF87a", b"GIF89a"),
+    "application/pdf": (b"%PDF-",),
+    "text/plain": (b"",),
+}
+
+
+def _matches_declared_type(data, mime_type):
+    """Binary attachments must start with the signature of their declared type; unknown types never match."""
+    if mime_type == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return data.startswith(_ATTACHMENT_SIGNATURES.get(mime_type, ()))
 
 
 def _get_journal_storage():
@@ -125,7 +140,10 @@ def _incident_window(incident, tz):
 
 
 def _int_ids(values):
-    return [int(i) for i in values if isinstance(i, (int, float))]
+    """Whole-number ids SQLite can hold; booleans, NaN, infinities and fractions are dropped."""
+    return [int(i) for i in values
+            if (type(i) is int or (type(i) is float and math.isfinite(i) and i.is_integer()))
+            and abs(i) < 2**63]
 
 
 # ── Journal Entries API ──
@@ -256,7 +274,7 @@ def api_journal_create():
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    fields, error = _entry_fields(request.get_json())
+    fields, error = _entry_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
     entry_id = _storage.save_entry(**fields)
@@ -284,7 +302,7 @@ def api_journal_update(entry_id):
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    fields, error = _entry_fields(request.get_json())
+    fields, error = _entry_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
     if not _storage.update_entry(entry_id, **fields):
@@ -327,9 +345,11 @@ def api_journal_upload(entry_id):
     current_count = _storage.get_attachment_count(entry_id)
     if current_count >= MAX_ATTACHMENTS_PER_ENTRY:
         return jsonify({"error": "Too many attachments (max %d)" % MAX_ATTACHMENTS_PER_ENTRY}), 400
-    file_data = f.read()
+    file_data = f.read(MAX_ATTACHMENT_SIZE + 1)
     if len(file_data) > MAX_ATTACHMENT_SIZE:
         return jsonify({"error": "File too large (max 10 MB)"}), 400
+    if not _matches_declared_type(file_data, mime_type):
+        return jsonify({"error": "File content does not match declared type"}), 400
     filename = secure_filename(f.filename) or "attachment"
     attachment_id = _storage.save_attachment(entry_id, filename, mime_type, file_data)
     audit_log.info(
@@ -418,7 +438,7 @@ def api_journal_import_confirm():
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not _is_payload(data) or "rows" not in data:
         return jsonify({"error": "No rows provided"}), 400
 
@@ -463,7 +483,7 @@ def api_journal_batch_delete():
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not _is_payload(data):
         return jsonify({"error": "No data"}), 400
 
@@ -491,7 +511,7 @@ def api_journal_unassign():
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not _is_payload(data):
         return jsonify({"error": "No data"}), 400
     entry_ids = data.get("entry_ids", [])
@@ -526,7 +546,7 @@ def api_incidents_create():
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    fields, error = _incident_fields(request.get_json())
+    fields, error = _incident_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
     incident_id = _storage.save_incident(**fields)
@@ -554,7 +574,7 @@ def api_incident_update(incident_id):
     _storage = _get_journal_storage()
     if not _storage:
         return jsonify({"error": "Storage not initialized"}), 500
-    fields, error = _incident_fields(request.get_json())
+    fields, error = _incident_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
     if not _storage.update_incident(incident_id, **fields):
@@ -708,7 +728,7 @@ def api_incident_assign(incident_id):
     incident = _storage.get_incident(incident_id)
     if not incident:
         return jsonify({"error": "Incident not found"}), 404
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not _is_payload(data):
         return jsonify({"error": "No data"}), 400
     entry_ids = data.get("entry_ids", [])

@@ -7,12 +7,13 @@ import socket
 import sqlite3
 import time
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from werkzeug.datastructures import Headers
+from werkzeug.datastructures import FileStorage, Headers
+from werkzeug.test import encode_multipart
 
 from app import version as _version
 from app.app_factory import create_app, default_module_loader_factory
@@ -367,3 +368,17 @@ def insert_snapshot(storage, analysis, timestamp):
                 json.dumps(analysis["us_channels"]),
             ),
         )
+
+
+def post_bounded_upload(client, path, fields):
+    """Post ``fields`` as multipart form data; return the response and the sizes its files were read with."""
+    boundary, body = encode_multipart(fields)
+    reads = []
+
+    def read(self, size=-1):
+        reads.append(size)
+        return self.stream.read(size)
+
+    with patch.object(FileStorage, "read", read, create=True):
+        response = client.post(path, data=body, content_type=f"multipart/form-data; boundary={boundary}")
+    return response, reads

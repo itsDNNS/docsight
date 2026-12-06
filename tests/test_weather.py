@@ -4,7 +4,8 @@ import sys
 import os
 
 import pytest
-from datetime import date, timedelta
+import requests
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import DEFAULT, MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -116,12 +117,11 @@ class TestWeatherStorage:
         assert results[0]["temperature"] == 6.1
         assert results[1]["temperature"] == 5.3
 
-    def test_save_ignores_duplicates(self, tmp_path):
+    def test_save_replaces_duplicates(self, tmp_path):
         storage = WeatherStorage(str(tmp_path / "test.db"))
-        records = [{"timestamp": "2026-02-27 10:00:00Z", "temperature": 5.3}]
-        storage.save_weather_data(records)
-        storage.save_weather_data(records)  # duplicate
-        assert storage.get_weather_count() == 1
+        storage.save_weather_data([{"timestamp": "2026-02-27 10:00:00Z", "temperature": 5.3}])
+        storage.save_weather_data([{"timestamp": "2026-02-27 10:00:00Z", "temperature": 6.0}])
+        assert storage.get_weather_data() == [{"timestamp": "2026-02-27 10:00:00Z", "temperature": 6.0}]
 
     def test_get_weather_in_range(self, tmp_path):
         storage = WeatherStorage(str(tmp_path / "test.db"))
@@ -228,6 +228,27 @@ class TestWeatherCollector:
         assert storage.get_weather_count() == 1
         web.update_state.assert_called_once()
 
+    @pytest.mark.parametrize("failing", [None, "get_current", "get_historical"])
+    @patch("app.modules.weather.collector.OpenMeteoClient")
+    def test_coordinates_are_neither_logged_nor_reported(self, mock_client_cls, tmp_path, caplog, failing):
+        import logging
+
+        collector, _, _ = self._make_collector(tmp_path)
+        client = mock_client_cls.return_value
+        client.get_current.return_value = CURRENT
+        if failing:  # request errors name the URL, which carries the coordinates
+            getattr(client, failing).side_effect = requests.HTTPError(
+                "500 Server Error for url: https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41")
+
+        with caplog.at_level(logging.DEBUG, logger="docsis.collector.weather"):
+            result = collector.collect()
+
+        mock_client_cls.assert_called_once_with("52.52", "13.41")
+        assert result.success is (failing != "get_current")
+        assert caplog.records
+        assert "52.52" not in caplog.text + str(result.error)
+        assert "13.41" not in caplog.text + str(result.error)
+
     @pytest.mark.parametrize("target, published", [("get_current", False), ("save_weather_data", True)],
                              ids=["forecast-error", "current-write-error"])
     @patch("app.modules.weather.collector.OpenMeteoClient")
@@ -294,14 +315,56 @@ class TestWeatherCollector:
         assert storage.get_weather_count() == len(HISTORY) + len(CURRENT)
 
     @patch("app.modules.weather.collector.OpenMeteoClient")
-    def test_archive_value_wins_on_overlap(self, mock_client_cls, tmp_path):
+    def test_current_value_replaces_earlier_value_on_overlap(self, mock_client_cls, tmp_path):
         collector, storage, _ = self._make_collector(tmp_path)
         client = mock_client_cls.return_value
         client.get_historical.return_value = [{**CURRENT[0], "temperature": -1.0}]
         client.get_current.return_value = CURRENT
 
         assert collector.collect().success
-        assert storage.get_weather_data() == [{"timestamp": CURRENT[0]["timestamp"], "temperature": -1.0}]
+        assert storage.get_weather_data() == [CURRENT[0]]
+
+    @patch("app.modules.weather.collector.OpenMeteoClient")
+    def test_forecast_hours_are_neither_published_nor_stored(self, mock_client_cls, tmp_path):
+        collector, storage, web = self._make_collector(tmp_path)
+        storage.save_weather_data(HISTORY)
+        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        fmt = "%Y-%m-%d %H:00:00Z"
+        past = {"timestamp": (now - timedelta(hours=1)).strftime(fmt), "temperature": 3.0}
+        current = {"timestamp": now.strftime(fmt), "temperature": 4.0}
+        forecast = {"timestamp": (now + timedelta(hours=2)).strftime(fmt), "temperature": 9.0}
+        mock_client_cls.return_value.get_current.return_value = [past, current, forecast]
+
+        result = collector.collect()
+
+        assert result.success
+        assert result.data == current
+        web.update_state.assert_called_once_with(weather_latest=current)
+        assert forecast["timestamp"] not in {r["timestamp"] for r in storage.get_weather_data()}
+
+    @patch("app.modules.weather.collector.OpenMeteoClient")
+    def test_coordinate_change_closes_previous_session(self, mock_client_cls, tmp_path):
+        collector, _, _ = self._make_collector(tmp_path)
+        first, second = MagicMock(), MagicMock()
+        mock_client_cls.side_effect = [first, second]
+
+        collector._ensure_client()
+        collector._config_mgr.get.side_effect = lambda key, default=None: {
+            "weather_latitude": "48.14",
+            "weather_longitude": "11.58",
+        }.get(key, default)
+        collector._ensure_client()
+
+        first.session.close.assert_called_once()
+        assert collector._client is second
+
+    @patch("app.modules.weather.collector.OpenMeteoClient", side_effect=ValueError("could not convert: '52,52'"))
+    def test_invalid_coordinates_fail_collect_result(self, _mock_client_cls, tmp_path):
+        collector, _, _ = self._make_collector(tmp_path)
+
+        result = collector.collect()
+
+        assert (result.success, result.error) == (False, "ValueError")
 
     @patch("app.modules.weather.collector.OpenMeteoClient")
     def test_no_backfill_when_data_exists(self, mock_client_cls, tmp_path):
