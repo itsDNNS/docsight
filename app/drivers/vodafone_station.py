@@ -92,7 +92,9 @@ class VodafoneStationDriver(ModemDriver):
         """Retrieve device model and firmware info."""
         if self._variant == self.VARIANT_CGA:
             return self._get_device_info_cga()
-        return self._get_device_info_tg()
+        elif self._variant == self.VARIANT_TG:
+            return self._get_device_info_tg()
+        raise RuntimeError("Not authenticated. Call login() first.")
 
     def get_connection_info(self) -> ConnectionInfo:
         """Retrieve internet connection info."""
@@ -654,8 +656,10 @@ class VodafoneStationDriver(ModemDriver):
 
     @staticmethod
     def _validate_hex(value: str, name: str) -> None:
-        """Validate that a string contains only hex characters."""
-        if not all(c in "0123456789abcdefABCDEF" for c in value):
-            raise RuntimeError(
-                f"TG: {name} is not a valid hex string: {value!r}"
-            )
+        """Validate that a string is a non-empty, even-length hex string."""
+        if (
+            not value
+            or len(value) % 2
+            or not all(c in "0123456789abcdefABCDEF" for c in value)
+        ):
+            raise RuntimeError(f"TG: {name} is not a valid hex string")

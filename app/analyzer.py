@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Any, Literal, cast
 
 from .docsis_utils import (
@@ -30,7 +31,7 @@ from .error_counters import (
 )
 from .threshold_profiles import BUILTIN_THRESHOLD_PROFILES
 from .types import AnalysisResult, DocsisData, SignalFamilyHealthCause
-from .tz import parse_utc, utc_now
+from .tz import parse_utc
 
 log = logging.getLogger("docsis.analyzer")
 
@@ -321,7 +322,7 @@ def _recent_spike_active(last_spike_ts: str | None) -> bool:
     if not last_spike_ts:
         return False
     try:
-        now = parse_utc(utc_now())
+        now = datetime.now(timezone.utc)
         spike_dt = parse_utc(last_spike_ts)
     except Exception:
         return False
@@ -431,8 +432,12 @@ def apply_spike_suppression(analysis: AnalysisResult, last_spike_ts: str | None)
         return
 
     expiry_hours = _get_spike_expiry_hours()
-    now = parse_utc(utc_now())
-    spike_dt = parse_utc(last_spike_ts)
+    now = datetime.now(timezone.utc)
+    try:
+        spike_dt = parse_utc(last_spike_ts)
+    except ValueError:
+        log.warning("Ignoring spike suppression for unparseable spike timestamp")
+        return
     hours_since = (now - spike_dt).total_seconds() / 3600
 
     if hours_since < expiry_hours:
@@ -729,8 +734,7 @@ def _family_summary(family, channels, *, direction):
             "health": modulation_health,
         },
     }
-    if direction == "downstream":
-        assert quality is not None
+    if direction == "downstream" and quality is not None:
         result[quality_key] = {**quality, "health": quality_health}
     return result
 

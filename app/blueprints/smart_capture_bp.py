@@ -15,8 +15,8 @@ def api_smart_capture_executions():
     _storage = current_runtime().storage
     if not _storage:
         return jsonify({"executions": []})
-    limit = request.args.get("limit", 50, type=int)
-    offset = request.args.get("offset", 0, type=int)
+    limit = max(1, min(request.args.get("limit", 50, type=int), 500))
+    offset = max(0, request.args.get("offset", 0, type=int))
     status = request.args.get("status", None)
     executions = _storage.get_executions(limit=limit, offset=offset, status=status)
     return jsonify({"executions": executions})

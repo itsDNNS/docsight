@@ -326,7 +326,7 @@
                             <span class="glossary-popover">{{ t.glossary_docsis_basics }}</span>
                         </span>
                         {% if connection_info and connection_info.max_downstream_kbps %}
-                        <span class="hero-meta-item"><i data-lucide="gauge"></i> {{ connection_info.max_downstream_kbps // 1000 }}/{{ connection_info.max_upstream_kbps // 1000 }} MBit/s</span>
+                        <span class="hero-meta-item"><i data-lucide="gauge"></i> {{ connection_info.max_downstream_kbps // 1000 }}/{{ (connection_info.max_upstream_kbps or 0) // 1000 }} MBit/s</span>
                         {% elif booked_download and booked_download > 0 %}
                         <span class="hero-meta-item"><i data-lucide="gauge"></i> {{ booked_download|int }}/{{ booked_upload|int }} MBit/s</span>
                         {% endif %}

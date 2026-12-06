@@ -60,23 +60,27 @@ class BnetzWatcherCollector(Collector):
 
         for fname in new_files:
             fpath = os.path.join(watch_dir, fname)
+            if not os.path.isfile(fpath):
+                continue
             try:
                 if fname.lower().endswith(".pdf"):
                     self._import_pdf(fpath)
                 else:
                     self._import_csv(fpath)
-
-                newly_imported.append(fname)
-                imported_count += 1
-
-                # Move to processed subdirectory
-                processed_dir = os.path.join(watch_dir, "processed")
-                os.makedirs(processed_dir, exist_ok=True)
-                shutil.move(fpath, os.path.join(processed_dir, fname))
-
             except Exception as e:
                 log.warning("Failed to import %s: %s", fname, e)
                 error_count += 1
+                continue
+
+            # Stored now: the marker must list it even if it stays in place, or the next poll imports it again.
+            newly_imported.append(fname)
+            imported_count += 1
+            try:
+                processed_dir = os.path.join(watch_dir, "processed")
+                os.makedirs(processed_dir, exist_ok=True)
+                shutil.move(fpath, os.path.join(processed_dir, fname))
+            except OSError as e:
+                log.warning("Imported %s but could not move it to processed/: %s", fname, e)
 
         # Update marker file with newly imported filenames
         if newly_imported:

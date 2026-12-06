@@ -461,7 +461,7 @@ def _cases() -> list[DriverFormatCase]:
         [{"channelID": 41, "type": "OFDMA", "frequency": "42.000 MHz", "powerLevel": 37.75, "multiplex": ""}],
     )
     add("vodafone_station_tg_embedded_json.success_all_lanes", "vodafone_station", "vodafone_station_tg_embedded_json", "minimal-synthetic-existing-fields", lambda: _vodafone_tg(TG_SUCCESS), tg_expected)
-    add("vodafone_station_tg_embedded_json.empty_arrays", "vodafone_station", "vodafone_station_tg_embedded_json", "minimal-empty", lambda: _vodafone_tg("<script>json_dsData=[];json_usData=[];</script>"), None)
+    add("vodafone_station_tg_embedded_json.empty_arrays", "vodafone_station", "vodafone_station_tg_embedded_json", "minimal-empty", lambda: _vodafone_tg("<script>json_dsData=[];json_usData=[];</script>"), EMPTY_SPLIT)
     add("vodafone_station_tg_embedded_json.malformed_json", "vodafone_station", "vodafone_station_tg_embedded_json", "minimal-synthetic-malformed", lambda: _vodafone_tg("<script>json_dsData=[{bad}];</script>"), None)
 
     ch_ds = "<root><downstream><chid>7</chid><freq>591 MHz</freq><pow>0</pow><RxMER>40</RxMER><mod>256qam</mod><PreRs>3</PreRs><PostRs>1</PostRs></downstream><downstream><chid>7</chid><freq>597 MHz</freq><pow>1</pow></downstream></root>"

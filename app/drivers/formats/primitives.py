@@ -39,6 +39,14 @@ def parse_optional_finite_float(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def parse_finite_float(value: object) -> float:
+    """Parse a required finite float; raise ``ValueError`` for invalid, NaN or infinite input."""
+    number = parse_optional_finite_float(value)
+    if number is None:
+        raise ValueError(f"not a finite number: {value!r}")
+    return number
+
+
 def hz_to_mhz(freq: object) -> str:
     """Convert numeric or unit-bearing frequency input to the legacy MHz string."""
     if isinstance(freq, (int, float)) and math.isfinite(freq):

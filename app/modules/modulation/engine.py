@@ -333,7 +333,6 @@ def compute_distribution_v2(snapshots, direction, tz_name, low_qam_threshold=16)
     # Build per-protocol-group results
     protocol_groups = []
     all_health_indices = []
-    total_sample_count = 0
 
     for version in sorted(all_versions):
         group = _build_protocol_group(
@@ -475,8 +474,9 @@ def _degraded_channel_count(snapshot_groups, version, threshold):
                 continue
             mod_str = _channel_modulation(ch)
             _, qam = _canonical_label(mod_str)
-            if qam is not None and qam <= threshold:
-                degraded.add(ch.get("channel_id"))
+            channel_id = _channel_identity(ch)
+            if channel_id is not None and qam is not None and qam <= threshold:
+                degraded.add(channel_id)
     return len(degraded)
 
 
@@ -517,7 +517,9 @@ def compute_intraday(snapshots, direction, tz_name, date_str, low_qam_threshold=
     channel_data = {}
     for local_time, channels in day_snapshots:
         for ch in channels:
-            cid = ch.get("channel_id")
+            cid = _channel_identity(ch)
+            if cid is None:
+                continue
             if cid not in channel_data:
                 channel_data[cid] = {
                     "version": ch.get("docsis_version", "3.0"),
@@ -662,7 +664,7 @@ def _build_degraded_events(periods, threshold=16):
     for start, end, label, qam, count in degraded_periods:
         pct = round(count / total_obs * 100) if total_obs > 0 else 0
         duration_minutes = _event_duration_minutes(start, end)
-        hours = round(count * 0.25, 1)
+        hours = round(duration_minutes / 60, 1)
         events.append({
             "start": start,
             "end": end,

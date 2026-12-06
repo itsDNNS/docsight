@@ -308,3 +308,50 @@ def test_result_and_diagnostics_are_immutable_contract_objects():
         result.value = {}
     with pytest.raises(AttributeError):
         result.diagnostics[0].code = "changed"
+
+
+_HITRON_DS = {"channelId": "1", "frequency": "591000000", "signalStrength": "3.2", "snr": "40.1",
+              "modulation": "2", "correcteds": "0", "uncorrect": "0"}
+
+
+@pytest.mark.parametrize("parse,payload", [
+    (parse_hitron_coda56_json, {"downstream": [{**_HITRON_DS, "snr": "NaN"}]}),
+    (parse_hitron_coda56_json, {"downstream": [{**_HITRON_DS, "signalStrength": "inf"}]}),
+    (parse_hitron_coda56_json, {"upstream_ofdma": ["not-a-row"]}),
+    (parse_hitron_coda4680_json, {"upstream_ofdma": {"OFDMAs_List": [None]}}),
+])
+def test_hitron_non_finite_values_and_non_dict_rows_are_invalid_rows(parse, payload):
+    result = parse(payload)
+    assert _lanes(result.value) == []
+    assert [issue.code for issue in result.diagnostics] == ["invalid_row"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"downstream": [None]},
+    {"downstream_ofdm": ["row"]},
+    {"upstream": [7]},
+    {"downstream": [{"qamD": "256QAM", "SNRD": "nan", "PowerD": "1", "DCIDD": "1",
+                     "correctedsD": "0", "uncorrectedsD": "0"}]},
+])
+def test_sercom_non_finite_values_and_non_dict_rows_are_invalid_rows(payload):
+    result = parse_sercom_dm1000_json(payload)
+    assert _lanes(result.value) == []
+    assert [issue.code for issue in result.diagnostics] == ["invalid_row"]
+
+
+def test_sercom_ofdma_pivot_ignores_non_dict_rows():
+    assert parse_sercom_dm1000_json({"upstream_ofdma": [None, "row"]}).diagnostics == ()
+
+
+def test_surfboard_non_finite_readings_are_invalid_channels():
+    result = parse_surfboard_hnap(
+        "1^Locked^QAM256^1^591000000^NaN^40.1^0^0",
+        "1^Locked^SC-QAM^1^5120000^36000000^inf",
+    )
+    assert _lanes(result.value) == []
+    assert [issue.code for issue in result.diagnostics] == ["invalid_channel"] * 2
+
+
+def test_surfboard_non_string_payload_yields_no_channels():
+    result = parse_surfboard_hnap({"bad": 1}, ["bad"])
+    assert _lanes(result.value) == [] and result.diagnostics == ()

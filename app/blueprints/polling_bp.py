@@ -68,7 +68,9 @@ def api_test_modem():
     modem_url = "http://192.168.100.1"
     stage = "load"
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"success": False, "error": "No data"}), 400
         modem_type = data.get("modem_type", "fritzbox")
         password, error = _resolve_masked_secret(
             data.get("modem_password", ""), "modem_password",
@@ -251,10 +253,10 @@ def api_test_speedtest():
     """Test Speedtest Tracker connection."""
     _config_manager = current_runtime().config_manager
     try:
-        data = request.get_json(silent=True) or {}
+        data = _object(request.get_json(silent=True))
         submitted_url = data.get("speedtest_tracker_url", "")
         tls_insecure = parse_config_bool(data.get("speedtest_tls_insecure", False))
-        if not submitted_url:
+        if not submitted_url or not isinstance(submitted_url, str):
             return jsonify({"success": False, "error": "URL and token are required"})
 
         with _config_manager.locked():  # URL, token and TLS policy from the same saved state
@@ -269,8 +271,8 @@ def api_test_speedtest():
         if not token:
             return jsonify({"success": False, "error": "URL and token are required"})
 
-        client = SpeedtestClient(saved_url, token, tls_insecure=tls_insecure)
-        results, error = client.get_latest_with_error(1)
+        with SpeedtestClient(saved_url, token, tls_insecure=tls_insecure) as client:
+            results, error = client.get_latest_with_error(1)
         if error:
             return jsonify({"success": False, "error": error})
         if results and is_finished(results[0]):

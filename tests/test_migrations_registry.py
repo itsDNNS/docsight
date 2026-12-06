@@ -490,3 +490,20 @@ def test_speedtest_times_with_an_offset_are_stored_in_utc_once(tmp_path, monkeyp
     with sqlite3.connect(db_path) as conn:
         assert dict(conn.execute("SELECT id, timestamp FROM speedtest_results")) == (
             stored if fixed_before else {**stored, 1: "2025-01-15T10:30:00Z"})
+
+
+def test_add_column_if_missing_matches_names_case_insensitively(tmp_path):
+    migrations = _migrations_module()
+    with sqlite3.connect(tmp_path / "case.db") as conn:
+        conn.execute("CREATE TABLE things (id INTEGER PRIMARY KEY, Label TEXT)")
+        assert migrations.add_column_if_missing(conn, "things", "Label", "Label TEXT") is False
+        assert migrations.add_column_if_missing(conn, "things", "Note", "Note TEXT") is True
+        assert migrations.add_column_if_missing(conn, "things", "Note", "Note TEXT") is False
+
+
+def test_storage_accepts_a_bare_file_name(tmp_path, monkeypatch):
+    from app.storage import SnapshotStorage
+
+    monkeypatch.chdir(tmp_path)
+    SnapshotStorage("bare.db", max_days=7)
+    assert (tmp_path / "bare.db").exists()

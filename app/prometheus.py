@@ -5,6 +5,8 @@ Pure function -- no Flask dependency, no side effects.
 
 from __future__ import annotations
 
+from collections import Counter
+
 from .docsis_utils import SUMMARY_HEALTH_RANK, parse_qam_order as _parse_qam_order
 from .types import AnalysisResult, ConnectionInfo, DeviceInfo
 
@@ -47,6 +49,30 @@ def _channel_labels(channel):
     if frequency is not None:
         labels["frequency"] = frequency
     return labels
+
+
+def _channel_series(channels, value_of):
+    """Return (labels, value) pairs with unique label sets.
+
+    Channels sharing channel_id/frequency in the direction are told apart by
+    docsis_version, whether or not this metric has a value for each of them;
+    remaining exact duplicates keep only the first entry, for every metric.
+    """
+    base = [_channel_labels(ch) for ch in channels]
+    base_counts = Counter(tuple(labels.items()) for labels in base)
+    series = []
+    seen = set()
+    for ch, labels in zip(channels, base):
+        if base_counts[tuple(labels.items())] > 1 and ch.get("docsis_version"):
+            labels = {**labels, "docsis_version": str(ch["docsis_version"])}
+        key = tuple(labels.items())
+        if key in seen:
+            continue
+        seen.add(key)
+        value = value_of(ch)
+        if value is not None:
+            series.append((labels, value))
+    return series
 
 
 def _escape_label_value(value):
@@ -167,13 +193,11 @@ def format_metrics(
 
     # --- Per-channel metrics ---
     for key, name, metric_type, help_text, value_of in _CHANNEL_METRICS:
-        channels = analysis.get(key, []) if analysis else []
-        if channels:
+        series = _channel_series(analysis.get(key, []) if analysis else [], value_of)
+        if series:
             _metric_family_open(lines, help_text, metric_type, name)
-            for ch in channels:
-                value = value_of(ch)
-                if value is not None:
-                    _metric_value(lines, name, value, _channel_labels(ch))
+            for labels, value in series:
+                _metric_value(lines, name, value, labels)
 
     # --- Device info ---
     if device_info is not None:

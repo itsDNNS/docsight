@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from app.tz import local_to_utc, parse_utc
+
+_LOCAL_TIME_RE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(?::([0-9]{2})(?:\.[0-9]+)?)?")
 
 NORMALIZED_TIME_RANGE_HOURS: dict[str, int] = {
     "1h": 1,
@@ -50,13 +53,23 @@ def parse_window_end(value: str | None, tz_name: str | None) -> datetime | None 
     value = (value or "").strip()
     if not value:
         return None
-    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
-        try:
-            local = datetime.strptime(value[:19], fmt)
-            break
-        except ValueError:
-            continue
-    else:
+    local = parse_local_time(value)
+    if local is None:
         return False
     end = parse_utc(local_to_utc(local.strftime("%Y-%m-%dT%H:%M:%S"), tz_name))
     return end if end < datetime.now(timezone.utc) else None
+
+
+def parse_local_time(value: str | None) -> datetime | None:
+    """Naive wall-clock time from exactly ``YYYY-MM-DDTHH:MM`` or ``YYYY-MM-DDTHH:MM:SS[.fff]``, else None.
+
+    Fractional seconds are dropped; any other suffix is rejected.
+    """
+    match = _LOCAL_TIME_RE.fullmatch(value or "")
+    if not match:
+        return None
+    try:
+        minute = datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M")
+        return minute.replace(second=int(match.group(2) or 0))
+    except ValueError:
+        return None

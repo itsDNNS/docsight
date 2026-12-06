@@ -66,11 +66,28 @@ def test_views_that_count_new_errors_get_the_channels_behind_each_total(client, 
     assert [row["ds_uncorrectable_channels"] for row in rows(client.get(url).get_json())] == UNCORRECTABLE_CHANNELS
 
 
-@pytest.mark.parametrize("query", ["", "?time=yesterday", "?time=2026-10-06T10:15:00&step=2"])
+@pytest.mark.parametrize("query", [
+    "", "?time=yesterday", "?time=2026-10-06T10:15:00&step=2",
+    "?time=2026-10-06T10:15:00garbage", "?time=2026-10-06T10:15:00%2B02:00",
+])
 def test_invalid_requests_are_rejected(client, storage, query):
     assert client.get("/api/snapshots/at" + query).status_code == 400
+
+
+def test_a_minute_without_seconds_is_accepted(client, storage):
+    assert client.get("/api/snapshots/at?time=2026-10-06T10:15").get_json()["snapshot"]["timestamp"] == "2026-10-06T10:15:00"
 
 
 def test_the_route_does_not_shadow_a_snapshot_lookup(client, storage):
     stored = storage.get_snapshot_list()[0]
     assert client.get(f"/api/snapshots/{stored}").status_code == 200
+
+
+def test_a_snapshot_lookup_leaves_out_the_raw_modem_data(client, tmp_path, sample_analysis):
+    storage = SnapshotStorage(str(tmp_path / "raw.db"), max_days=36500)
+    with patch("app.storage.snapshot.utc_now", return_value=TIMES[0]):
+        storage.save_snapshot(sample_analysis, raw_data={"downstream": [], "upstream": []})
+    current_runtime().storage = storage
+    stored = storage.get_snapshot_list()[0]
+    assert storage.get_snapshot(stored)["raw_data"] is not None
+    assert "raw_data" not in client.get(f"/api/snapshots/{stored}").get_json()

@@ -191,8 +191,8 @@ def parse_tg_frequency(value: Any) -> float:
 
 
 def parse_vodafone_station_tg_embedded_json(html: str) -> ParseResult[DocsisDataFritz | None]:
-    downstream_match = re.search(r"json_dsData\s*=\s*(\[.+?\])\s*;", html or "", re.DOTALL)
-    upstream_match = re.search(r"json_usData\s*=\s*(\[.+?\])\s*;", html or "", re.DOTALL)
+    downstream_match = re.search(r"json_dsData\s*=\s*(\[.*?\])\s*;", html or "", re.DOTALL)
+    upstream_match = re.search(r"json_usData\s*=\s*(\[.*?\])\s*;", html or "", re.DOTALL)
     if not downstream_match and not upstream_match:
         return ParseResult(None, (diagnostic(
             "vodafone_station_tg_embedded_json", "missing_data", family="vodafone",

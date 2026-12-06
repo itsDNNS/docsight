@@ -4,7 +4,8 @@ import hmac
 
 import pytest
 from unittest.mock import patch, MagicMock
-from app.drivers.surfboard import SurfboardDriver, _LegacyTLSAdapter, _HAS_LEGACY_TLS
+from app.drivers.surfboard import SurfboardDriver, _HAS_LEGACY_TLS
+from app.drivers.utils import _LegacyTLSAdapter
 from ._data import HNAP_LOGIN_PHASE1, HNAP_LOGIN_PHASE2, HNAP_DS_RESPONSE, HNAP_DS_RESPONSE_MOTO, HNAP_DEVICE_RESPONSE_MOTO
 
 class TestActionNamespace:
@@ -256,6 +257,19 @@ class TestLegacyTLSFallback:
 
         adapter = driver._session.get_adapter("https://")
         assert isinstance(adapter, _LegacyTLSAdapter)
+
+    def test_legacy_tls_context_relaxes_handshake(self):
+        """The mounted context allows legacy renegotiation and old TLS versions."""
+        import ssl
+
+        driver = SurfboardDriver("https://192.168.100.1", "admin", "password")
+        driver._mount_legacy_tls()
+
+        adapter = driver._session.get_adapter("https://")
+        ctx = adapter.poolmanager.connection_pool_kw["ssl_context"]
+        assert ctx.options & ssl.OP_LEGACY_SERVER_CONNECT
+        assert ctx.minimum_version == ssl.TLSVersion.MINIMUM_SUPPORTED
+        assert ctx.verify_mode == ssl.CERT_NONE
 
     def test_non_ssl_connection_error_skips_legacy_tls(self):
         """Generic ConnectionError (not SSL) goes straight to HTTP fallback."""

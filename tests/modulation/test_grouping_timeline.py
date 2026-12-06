@@ -67,7 +67,7 @@ class TestIntradayTimeline:
             {"time": "10:00", "modulation": "64QAM"},
             {"time": "10:30", "modulation": "16QAM"},
         ]
-        assert channel["summary"] == "0.5h (50%) at 16QAM between 10:30\u201310:45"
+        assert channel["summary"] == "0.2h (50%) at 16QAM between 10:30\u201310:45"
 
 
 # ── _channel_summary ──
@@ -85,7 +85,7 @@ class TestChannelSummary:
             ("19:00", "23:45", "64QAM", 64, 20),
         ]
         assert _channel_summary(_build_degraded_events(periods, 16)) == (
-            "4.5h (19%) at 16QAM between 14:00\u201318:30; 0.2h (1%) at 4QAM around 18:45"
+            "4.5h (19%) at 16QAM between 14:00\u201318:30; 0.0h (1%) at 4QAM around 18:45"
         )
 
 
@@ -100,6 +100,7 @@ class TestBuildDegradedEvents:
         events = _build_degraded_events(periods, 16)
         assert len(events) == 1
         assert events[0]["duration_minutes"] == 5
+        assert events[0]["hours"] == 0.1
         assert events[0]["pct"] == 33
         assert events[0]["point_in_time"] is False
 

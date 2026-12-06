@@ -21,6 +21,11 @@ def decode_details(raw):
         return raw
 
 
+def _like_prefix(prefix):
+    """A LIKE pattern matching ``prefix`` literally; use with ESCAPE '\\'."""
+    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 class EventMethods:
 
     def save_event(self, timestamp: str, severity: str, event_type: str, message: str, details: dict | None = None) -> int:
@@ -94,8 +99,8 @@ class EventMethods:
         if exclude_operational:
             conditions.append("event_type NOT IN ('monitoring_started', 'monitoring_stopped')")
         if event_prefix:
-            conditions.append("event_type LIKE ?")
-            params.append(event_prefix + '%')
+            conditions.append("event_type LIKE ? ESCAPE '\\'")
+            params.append(_like_prefix(event_prefix))
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
         query += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?"
@@ -104,7 +109,7 @@ class EventMethods:
             rows = conn.execute(query, params).fetchall()
         return [{**r, "details": decode_details(r["details"])} for r in rows]
 
-    def get_event_count(self, acknowledged=None, exclude_operational: bool = False, event_prefix: str | None = None, severity: str | None = None, severities: tuple[str, ...] | None = None, since: str | None = None):
+    def get_event_count(self, acknowledged=None, exclude_operational: bool = False, event_prefix: str | None = None, severity: str | None = None, severities: tuple[str, ...] | None = None, since: str | None = None, event_type: str | None = None):
         """Return event count, optionally filtered by status, type, severity or a UTC lower time bound."""
         query = "SELECT COUNT(*) FROM events"
         conditions = []
@@ -121,11 +126,14 @@ class EventMethods:
         if exclude_operational:
             conditions.append("event_type NOT IN ('monitoring_started', 'monitoring_stopped')")
         if event_prefix:
-            conditions.append("event_type LIKE ?")
-            params.append(event_prefix + '%')
+            conditions.append("event_type LIKE ? ESCAPE '\\'")
+            params.append(_like_prefix(event_prefix))
         if severity:
             conditions.append("severity = ?")
             params.append(severity)
+        if event_type:
+            conditions.append("event_type = ?")
+            params.append(event_type)
 
         if conditions:
             query += " WHERE " + " AND ".join(conditions)

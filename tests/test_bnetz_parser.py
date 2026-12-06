@@ -286,3 +286,10 @@ class TestBnetzParser:
         with patch("pypdf.PdfReader", side_effect=Exception("corrupt")):
             with pytest.raises(ValueError, match="Cannot read PDF"):
                 parse_bnetz_pdf(b"not a pdf")
+
+    def test_a_page_whose_text_cannot_be_read_is_a_value_error(self):
+        reader = _make_mock_reader([_MOCK_PAGE1])
+        reader.pages[0].extract_text.side_effect = KeyError("/Contents")
+        with patch("pypdf.PdfReader", return_value=reader):
+            with pytest.raises(ValueError, match="Cannot read PDF"):
+                parse_bnetz_pdf(b"broken page")

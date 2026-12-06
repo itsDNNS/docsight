@@ -104,3 +104,12 @@ def test_a_failed_history_deletion_is_reported(storage_client, monkeypatch):
     response = client.post("/api/history/delete-before", json={"date": "2020-01-02"})
 
     assert response.status_code == 500 and response.get_json()["success"] is False
+
+
+def test_history_deletion_without_storage_is_unavailable(storage_client):
+    client, _, _ = storage_client
+    current_runtime().storage = None
+
+    response = client.post("/api/history/delete-before", json={"date": "2020-01-02"})
+
+    assert (response.status_code, response.get_json()) == (503, {"success": False, "error": "Storage not initialized"})

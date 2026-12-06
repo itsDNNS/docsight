@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from app import fritzbox as fb
 
 
@@ -113,3 +115,57 @@ class TestGetDeviceInfo:
         info = fb.get_device_info("http://fritz.box", "sid123")
 
         assert info == {"model": "FRITZ!Box", "sw_version": ""}
+
+
+def _xml_response(body):
+    response = MagicMock()
+    response.text = f"<SessionInfo>{body}</SessionInfo>"
+    return response
+
+
+class TestLogin:
+    @patch("app.fritzbox.requests.get")
+    def test_username_and_response_are_sent_as_encoded_params(self, mock_get):
+        mock_get.side_effect = [
+            _xml_response("<Challenge>2$10$5a1711$20$0b2e8e</Challenge>"),
+            _xml_response("<SID>abcdef0123456789</SID>"),
+        ]
+
+        sid = fb.login("http://fritz.box", "a&b=c", "secret")
+
+        assert sid == "abcdef0123456789"
+        first, second = mock_get.call_args_list
+        assert first.args == ("http://fritz.box/login_sid.lua",)
+        assert first.kwargs["params"] == {"version": 2, "username": "a&b=c"}
+        assert second.args == ("http://fritz.box/login_sid.lua",)
+        assert second.kwargs["params"]["username"] == "a&b=c"
+        assert second.kwargs["params"]["response"].startswith("0b2e8e$")
+
+    @pytest.mark.parametrize("body", [
+        "",
+        "<Challenge></Challenge>",
+        "<Challenge>2$10$5a1711</Challenge>",
+        "<Challenge>2$10$zz$20$0b2e8e</Challenge>",
+        "<Challenge>2$1000001$5a1711$20$0b2e8e</Challenge>",
+        "<Challenge>2$10$5a1711$99999999$0b2e8e</Challenge>",
+    ], ids=["no-challenge", "empty-challenge", "short", "bad-salt", "iter1-too-high", "iter2-too-high"])
+    @patch("app.fritzbox.requests.get")
+    @patch("app.fritzbox.hashlib.pbkdf2_hmac")
+    def test_malformed_challenge_raises_runtime_error(self, mock_pbkdf2, mock_get, body):
+        mock_get.return_value = _xml_response(body)
+
+        with pytest.raises(RuntimeError):
+            fb.login("http://fritz.box", "admin", "secret")
+
+        mock_pbkdf2.assert_not_called()
+        assert mock_get.call_count == 1
+
+    @patch("app.fritzbox.requests.get")
+    def test_missing_sid_raises_runtime_error(self, mock_get):
+        mock_get.side_effect = [
+            _xml_response("<Challenge>abc123</Challenge>"),
+            _xml_response(""),
+        ]
+
+        with pytest.raises(RuntimeError, match="authentication failed"):
+            fb.login("http://fritz.box", "admin", "secret")

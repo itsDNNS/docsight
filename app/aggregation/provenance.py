@@ -104,8 +104,8 @@ def aggregate_provenance(
 def _historical_builtin_thresholds(snapshot):
     """Return immutable built-in thresholds only for an exact provenance match."""
     meta = snapshot.get("analysis_meta")
-    profile_ref = meta.get("threshold_profile") if isinstance(meta, dict) else None
-    if not isinstance(profile_ref, dict):
+    profile_ref = meta.get("threshold_profile") if isinstance(meta, Mapping) else None
+    if not isinstance(profile_ref, Mapping):
         return None
 
     profile_id = profile_ref.get("id")
@@ -115,14 +115,14 @@ def _historical_builtin_thresholds(snapshot):
         if profile.get("id") != profile_id or profile_version not in versions:
             continue
         thresholds = profile.get("thresholds")
-        return thresholds if isinstance(thresholds, dict) else None
+        return thresholds if isinstance(thresholds, Mapping) else None
     return None
 
 
 def _has_analyzer_snapshot_semantics(snapshot):
     """Return whether sparse metric-health keys use analyzer-era semantics."""
     meta = snapshot.get("analysis_meta")
-    if not isinstance(meta, dict):
+    if not isinstance(meta, Mapping):
         return False
 
     schema = meta.get("analyzer_schema")
@@ -140,7 +140,7 @@ def _historical_power_bounds(thresholds, direction, channel, family):
         return None
     section_name = "upstream_power" if direction == "us" else "downstream_power"
     section = thresholds.get(section_name)
-    if not isinstance(section, dict):
+    if not isinstance(section, Mapping):
         return None
 
     if direction == "us":
@@ -150,7 +150,7 @@ def _historical_power_bounds(thresholds, direction, channel, family):
     else:
         key = _modulation_threshold_key(channel.get("modulation"), section)
     spec = section.get(key)
-    critical = spec.get("critical") if isinstance(spec, dict) else None
+    critical = spec.get("critical") if isinstance(spec, Mapping) else None
     if not isinstance(critical, (list, tuple)) or len(critical) != 2:
         return None
     try:
@@ -163,13 +163,13 @@ def _historical_snr_min(thresholds, channel, family):
     if thresholds is None:
         return None
     section = thresholds.get("snr")
-    if not isinstance(section, dict):
+    if not isinstance(section, Mapping):
         return None
     key = "ofdm" if family == "ofdm" else _modulation_threshold_key(
         channel.get("modulation"), section
     )
     spec = section.get(key)
-    if not isinstance(spec, dict) or "critical_min" not in spec:
+    if not isinstance(spec, Mapping) or "critical_min" not in spec:
         return None
     try:
         return float(spec["critical_min"])

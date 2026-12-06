@@ -387,3 +387,39 @@ def test_tg_docsis_fetch_logs_in_again_only_after_an_auth_error(status):
             assert [ch["channelID"] for ch in tg.get_docsis_data()["channelDs"]["docsis30"]] == [7, 8]
 
     assert (request.call_count, login.call_count, invalidate.call_count) == ((2, 1, 1) if status == 401 else (1, 0, 1))
+
+
+def test_device_info_requires_login():
+    unauthenticated = VodafoneStationDriver("http://dummy", "admin", "dummy")
+
+    with patch.object(unauthenticated, "_get_device_info_tg") as tg_info, \
+         pytest.raises(RuntimeError, match="Not authenticated"):
+        unauthenticated.get_device_info()
+
+    tg_info.assert_not_called()
+
+
+@pytest.mark.parametrize("value", ["", "abc", "zz", "a1b2c3g4"], ids=["empty", "odd", "non-hex", "mixed"])
+def test_validate_hex_rejects_invalid_values_without_echoing_them(value):
+    with pytest.raises(RuntimeError, match="^TG: mySalt is not a valid hex string$") as exc_info:
+        VodafoneStationDriver._validate_hex(value, "mySalt")
+
+    assert not value or value not in str(exc_info.value)
+
+
+def test_validate_hex_accepts_even_length_hex():
+    VodafoneStationDriver._validate_hex("0aFf", "myIv")
+
+
+def test_tg_empty_downstream_array_does_not_swallow_upstream_script():
+    html = (
+        "<script>var json_dsData = [];</script>"
+        '<script>var json_usData = [{"ChannelID":"6","ChannelType":"SC-QAM","Frequency":"25900000",'
+        '"Modulation":"64QAM","PowerLevel":"35 dBmV"}];</script>'
+    )
+
+    result = parse_vodafone_station_tg_embedded_json(html)
+
+    assert result.value is not None
+    assert result.value["channelDs"]["docsis30"] == []
+    assert [ch["channelID"] for ch in result.value["channelUs"]["docsis30"]] == [6]

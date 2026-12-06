@@ -81,6 +81,15 @@ def test_builtin_modem_success_preserves_password_resolution(modem_app, route, p
 
 
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("body", ["{not json", "[]", "null", '"fritzbox"'])
+def test_modem_test_without_a_json_object_is_a_bad_request(modem_app, route, body):
+    with patch("app.drivers.fritzbox.FritzBoxDriver", autospec=True) as constructor:
+        response = modem_app.test_client().post(route, data=body, content_type="application/json")
+        constructor.assert_not_called()
+    assert (response.status_code, response.json) == (400, {"success": False, "error": "No data"})
+
+
+@pytest.mark.parametrize("route", ROUTES)
 def test_modem_aliases_require_authentication(modem_app, route):
     get_runtime(modem_app).config_manager.save({"admin_password": "test-admin-password"})
     with patch("app.drivers.fritzbox.FritzBoxDriver", autospec=True) as constructor:

@@ -13,7 +13,7 @@ from app.docsis_utils import OFDMA_MIN_PLAUSIBLE_POWER_DBMV
 from app.error_counters import uncorrectable_channels
 from app.modules.journal.storage import JournalStorage
 from app.modules.speedtest.storage import SpeedtestStorage
-from app.time_ranges import parse_time_range_hours, parse_window_end
+from app.time_ranges import parse_local_time, parse_time_range_hours, parse_window_end
 from app.web_auth import _get_client_ip, require_auth
 
 log = logging.getLogger("docsis.web")
@@ -78,7 +78,9 @@ def _append_connection_monitor_trends(data: list[dict], hours: int, end: datetim
     try:
         from app.modules.connection_monitor.storage import ConnectionMonitorStorage
 
-        storage = ConnectionMonitorStorage(db_path)
+        storage = current_runtime().derived_storage.get(
+            (ConnectionMonitorStorage, db_path), lambda: ConnectionMonitorStorage(db_path)
+        )
         enabled_targets = [t for t in storage.get_targets() if t.get("enabled")]
         if not enabled_targets:
             return
@@ -164,8 +166,8 @@ def api_trends():
     if not _storage:
         return jsonify([])
     range_type = (request.args.get("range", "1d") or "1d").strip().lower()
-    date_str = request.args.get("date", datetime.now().strftime("%Y-%m-%d"))
     tz_name = get_tz_name(current_runtime().config_manager)
+    date_str = request.args.get("date") or local_today(tz_name)
 
     hours = parse_time_range_hours(range_type, default="1d", allow_legacy=True)
     if hours is None:
@@ -224,8 +226,8 @@ def api_export():
 
     isp = current_runtime().config_manager.get("isp_name", "")
     conn = state.get("connection_info") or {}
-    ds_mbps = conn.get("max_downstream_kbps", 0) // 1000 if conn else 0
-    us_mbps = conn.get("max_upstream_kbps", 0) // 1000 if conn else 0
+    ds_mbps = (conn.get("max_downstream_kbps") or 0) // 1000
+    us_mbps = (conn.get("max_upstream_kbps") or 0) // 1000
 
     lines = [
         "# DOCSight – DOCSIS Cable Connection Status Report",
@@ -417,6 +419,9 @@ def api_export():
 @require_auth(session_only=True)
 def api_delete_history_before():
     """Delete modem history before a local day, for example the readings from before a router reset."""
+    storage = current_runtime().storage
+    if not storage:
+        return jsonify({"success": False, "error": "Storage not initialized"}), 503
     tz_name = get_tz_name(current_runtime().config_manager)
     data = request.get_json(silent=True)
     day = data.get("date") if isinstance(data, dict) else None
@@ -429,7 +434,7 @@ def api_delete_history_before():
     if day > local_today(tz_name):
         return jsonify({"success": False, "error": "The date lies in the future"}), 400
     try:
-        deleted = current_runtime().storage.delete_history_before(cutoff, day)
+        deleted = storage.delete_history_before(cutoff, day)
     except RuntimeError:
         audit_log.warning("History deletion before %s failed partway: ip=%s", day, _get_client_ip())
         return jsonify({"success": False, "error": "Deleting the history failed. See the DOCSight log for details."}), 500
@@ -460,16 +465,14 @@ def api_snapshot_at():
     storage = current_runtime().storage
     if not storage:
         return jsonify({"error": "No storage"}), 500
-    value = (request.args.get("time") or "")[:19]
+    local = parse_local_time(request.args.get("time"))
     step = request.args.get("step", "0")
     if step not in ("-1", "0", "1"):
         return jsonify({"error": "step must be -1, 0 or 1"}), 400
-    try:
-        datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
-    except ValueError:
-        return jsonify({"error": "time must be YYYY-MM-DDTHH:MM:SS"}), 400
+    if local is None:
+        return jsonify({"error": "time must be YYYY-MM-DDTHH:MM[:SS]"}), 400
     tz_name = get_tz_name(current_runtime().config_manager)
-    timestamp = storage.get_snapshot_timestamp_near(local_to_utc(value, tz_name), int(step))
+    timestamp = storage.get_snapshot_timestamp_near(local_to_utc(local.strftime("%Y-%m-%dT%H:%M:%S"), tz_name), int(step))
     snapshot = storage.get_snapshot(timestamp) if timestamp else None
     if not snapshot:
         return jsonify({"error": "Snapshot not found"}), 404
@@ -497,4 +500,5 @@ def api_snapshot(timestamp):
     snap = _storage.get_snapshot(timestamp)
     if not snap:
         return jsonify({"error": "Snapshot not found"}), 404
+    snap.pop("raw_data", None)
     return jsonify(snap)

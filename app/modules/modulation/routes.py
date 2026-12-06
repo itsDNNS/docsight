@@ -2,11 +2,11 @@
 
 from app.runtime import current_runtime
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from flask import Blueprint, request, jsonify
 
-from app.tz import get_tz_name, local_today, utc_now, utc_cutoff
+from app.tz import get_tz_name, local_today, utc_now, utc_cutoff, valid_date
 from app.web_auth import require_auth
 
 from .engine import (
@@ -68,11 +68,13 @@ def api_modulation_intraday():
 
     # Fetch data covering the requested date (± 1 day for timezone edge cases)
     try:
+        if not valid_date(date_str):
+            raise ValueError(date_str)
         target = datetime.strptime(date_str, "%Y-%m-%d")
-    except (ValueError, TypeError):
-        target = datetime.now(timezone.utc)
-    start_ts = (target - timedelta(days=1)).strftime("%Y-%m-%dT00:00:00Z")
-    end_ts = (target + timedelta(days=2)).strftime("%Y-%m-%dT00:00:00Z")
+        start_ts = (target - timedelta(days=1)).strftime("%Y-%m-%dT00:00:00Z")
+        end_ts = (target + timedelta(days=2)).strftime("%Y-%m-%dT00:00:00Z")
+    except (ValueError, OverflowError):  # OverflowError: the first or last representable day
+        return jsonify({"error": "Invalid date format, expected YYYY-MM-DD"}), 400
 
     snapshots = storage.get_range_data(start_ts, end_ts)
 

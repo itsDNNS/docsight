@@ -12,6 +12,7 @@ from .types import ConnectionInfo, DeviceInfo, DocsisData
 
 log = logging.getLogger("docsis.fritzbox")
 _TR064_NS = {"tr64": "urn:dslforum-org:device-1-0"}
+_MAX_PBKDF2_ITERATIONS = 1_000_000
 
 
 def _get_data_page(url: str, sid: str, page: str) -> dict[str, object]:
@@ -54,17 +55,28 @@ def _parse_fritzos_device_info(data: dict[str, object]) -> DeviceInfo:
 def login(url: str, user: str, password: str) -> str:
     """Authenticate to FritzBox and return session ID."""
     r = requests.get(
-        f"{url}/login_sid.lua?version=2&username={user}", timeout=10
+        f"{url}/login_sid.lua",
+        params={"version": 2, "username": user},
+        timeout=10,
     )
     r.raise_for_status()
-    root = ET.fromstring(r.text)
-    challenge = root.find("Challenge").text
+    challenge_el = ET.fromstring(r.text).find("Challenge")
+    if challenge_el is None or not challenge_el.text:
+        raise RuntimeError("FritzBox login response has no challenge")
+    challenge = challenge_el.text
 
     if challenge.startswith("2$"):
         # PBKDF2 (modern FritzOS)
         parts = challenge.split("$")
-        iter1, salt1 = int(parts[1]), bytes.fromhex(parts[2])
-        iter2, salt2 = int(parts[3]), bytes.fromhex(parts[4])
+        if len(parts) < 5:
+            raise RuntimeError("Malformed FritzBox PBKDF2 challenge")
+        try:
+            iter1, salt1 = int(parts[1]), bytes.fromhex(parts[2])
+            iter2, salt2 = int(parts[3]), bytes.fromhex(parts[4])
+        except ValueError as exc:
+            raise RuntimeError("Malformed FritzBox PBKDF2 challenge") from exc
+        if not (0 < iter1 <= _MAX_PBKDF2_ITERATIONS and 0 < iter2 <= _MAX_PBKDF2_ITERATIONS):
+            raise RuntimeError("FritzBox PBKDF2 iteration count out of range")
         hash1 = hashlib.pbkdf2_hmac("sha256", password.encode(), salt1, iter1)
         hash2 = hashlib.pbkdf2_hmac("sha256", hash1, salt2, iter2)
         response = f"{parts[4]}${hash2.hex()}"
@@ -75,14 +87,15 @@ def login(url: str, user: str, password: str) -> str:
         response = f"{challenge}-{md5_hash}"
 
     r2 = requests.get(
-        f"{url}/login_sid.lua?version=2&username={user}&response={response}",
+        f"{url}/login_sid.lua",
+        params={"version": 2, "username": user, "response": response},
         timeout=10,
     )
     r2.raise_for_status()
-    root2 = ET.fromstring(r2.text)
-    sid = root2.find("SID").text
+    sid_el = ET.fromstring(r2.text).find("SID")
+    sid = sid_el.text if sid_el is not None else None
 
-    if sid == "0000000000000000":
+    if not sid or sid == "0000000000000000":
         raise RuntimeError("FritzBox authentication failed")
 
     log.info("Auth OK")

@@ -377,6 +377,8 @@ def build_home_modulation_context(analysis):
         values = []
         for channel in channels or []:
             raw_mod = channel.get("modulation")
+            if qam_rank(raw_mod) == 0:
+                raw_mod = channel.get("profile_modulation")
             rank = qam_rank(raw_mod)
             if raw_mod and rank > 0:
                 values.append({"value": str(raw_mod), "rank": rank})
@@ -395,16 +397,15 @@ def build_home_modulation_context(analysis):
         distinct = sorted({item["value"] for item in values}, key=lambda value: qam_rank(value))
         health = "good"
         issue = None
-        if direction == "us":
-            if "us_modulation_critical" in issues:
-                health = "crit"
-                issue = "us_modulation_critical"
-            elif "us_modulation_marginal" in issues or "us_modulation_warn" in issues:
-                health = "warn"
-                issue = "us_modulation_marginal"
-            elif "us_modulation_tolerated" in issues:
-                health = "tolerated"
-                issue = "us_modulation_tolerated"
+        if f"{direction}_modulation_critical" in issues:
+            health = "crit"
+            issue = f"{direction}_modulation_critical"
+        elif f"{direction}_modulation_marginal" in issues or f"{direction}_modulation_warn" in issues:
+            health = "warn"
+            issue = f"{direction}_modulation_marginal"
+        elif f"{direction}_modulation_tolerated" in issues:
+            health = "tolerated"
+            issue = f"{direction}_modulation_tolerated"
         return {
             "dir": direction,
             "health": health,

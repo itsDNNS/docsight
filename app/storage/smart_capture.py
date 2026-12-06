@@ -7,6 +7,10 @@ from ..tz import utc_now
 from .events import decode_details
 
 
+def _status_value(status):
+    return status.value if hasattr(status, "value") else str(status)
+
+
 class SmartCaptureMethods:
     db_path: str
 
@@ -26,7 +30,7 @@ class SmartCaptureMethods:
                 "fired_at, suppression_reason, details, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (trigger_event_id, trigger_timestamp, trigger_type, action_type,
-                 status.value, fired_at, suppression_reason,
+                 _status_value(status), fired_at, suppression_reason,
                  json.dumps(details) if details else None,
                  utc_now()),
             )
@@ -50,7 +54,7 @@ class SmartCaptureMethods:
         params = []
         if status is not None:
             updates.append("status = ?")
-            params.append(status.value if hasattr(status, 'value') else str(status))
+            params.append(_status_value(status))
         if fired_at is not None:
             updates.append("fired_at = ?")
             params.append(fired_at)
@@ -147,7 +151,7 @@ class SmartCaptureMethods:
         Returns True if the row was updated, False if status had already changed.
         Prevents race between expiry (main loop) and matching (collector thread)."""
         updates = ["status = ?"]
-        params = [new_status.value if hasattr(new_status, 'value') else str(new_status)]
+        params = [_status_value(new_status)]
         if completed_at is not None:
             updates.append("completed_at = ?")
             params.append(completed_at)

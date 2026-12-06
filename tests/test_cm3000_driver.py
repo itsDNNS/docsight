@@ -320,6 +320,29 @@ class TestLogin:
             timeout=30,
         )
 
+    @pytest.mark.parametrize("url, action", [
+        ("http://192.168.100.1", "https://evil.example/steal"),
+        ("http://192.168.100.1", "ftp://192.168.100.1/goform/Login"),
+        ("https://192.168.100.1", "http://192.168.100.1/goform/Login"),
+    ])
+    def test_form_login_refuses_cross_origin_action(self, driver, url, action):
+        driver._url = url
+        login_page = MagicMock()
+        login_page.text = f"""
+            <form action="{action}" method="post">
+              <input type="password" name="loginPassword" value="">
+            </form>
+        """
+
+        with (
+            patch.object(driver._session, "get", return_value=login_page),
+            patch.object(driver._session, "post") as mock_post,
+            pytest.raises(RuntimeError, match="Refusing cross-origin form action"),
+        ):
+            driver._login_via_form()
+
+        mock_post.assert_not_called()
+
     def test_login_accepts_double_quoted_status_page_with_login_markers(self, driver):
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
@@ -593,6 +616,18 @@ class TestRegexPatterns:
             extract_cm3000_tag_value_list(html, "InitDsTableTagValue")
             == "2|1|Locked|QAM256|1|381000000 Hz|0.4|43.2|34797|40892|2|Locked|QAM256|2|387000000 Hz|0.3|43.2|37561|42672|"
         )
+
+    def test_mixed_quotes_keep_source_order_and_utf8(self):
+        html = """
+        <script>
+        function InitTagValue()
+        {
+            var tagValueList = 'Gerät' + "|Größe \\"A\\"" + '|it\\'s' + "|\\x41\\u00e9\\\\";
+            return tagValueList.split("|");
+        }
+        </script>
+        """
+        assert extract_cm3000_tag_value_list(html, "InitTagValue") == 'Gerät|Größe "A"|it\'s|Aé\\'
 
 
 class TestDiagnostics:

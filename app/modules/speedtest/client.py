@@ -51,6 +51,15 @@ class SpeedtestClient:
         if tls_insecure:
             log.warning("Speedtest Tracker TLS certificate verification disabled")
 
+    def close(self):
+        self.session.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
     @classmethod
     def from_config(cls, config_mgr, current=None):
         """A client for the configured Speedtest Tracker: current, while it was built from the same settings."""

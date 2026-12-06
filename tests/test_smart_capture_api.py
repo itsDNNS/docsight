@@ -67,6 +67,17 @@ class TestExecutionsAPI:
         assert len(data["executions"]) == 1
         assert data["executions"][0]["status"] == "pending"
 
+    @pytest.mark.parametrize(("query", "limit", "offset"), [
+        ("limit=0&offset=-3", 1, 0),
+        ("limit=-1", 1, 0),
+        ("limit=99999&offset=4", 500, 4),
+    ])
+    def test_clamps_paging(self, storage, client, monkeypatch, query, limit, offset):
+        calls = []
+        monkeypatch.setattr(storage, "get_executions", lambda **kwargs: calls.append(kwargs) or [])
+        assert client.get(f"/api/smart-capture/executions?{query}").status_code == 200
+        assert (calls[0]["limit"], calls[0]["offset"]) == (limit, offset)
+
 
 class TestSpeedtestAnnotation:
     def test_annotates_linked_results(self, storage):

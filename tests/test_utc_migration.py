@@ -47,6 +47,20 @@ class TestUtcMigration:
         storage.migrate_to_utc("Europe/Berlin")
         assert os.path.exists(storage.db_path + ".pre_utc_migration")
 
+    def test_backup_includes_rows_still_in_the_wal(self, storage):
+        """The safety copy must hold committed rows that only live in the WAL file so far."""
+        with sqlite3.connect(storage.db_path) as reader:
+            reader.execute("PRAGMA journal_mode=WAL")
+            reader.execute("PRAGMA wal_autocheckpoint=0")
+            reader.execute(
+                "INSERT INTO events (timestamp, severity, event_type, message) VALUES (?, ?, ?, ?)",
+                ("2026-01-15T13:00:00", "info", "test", "in the wal"),
+            )
+            reader.commit()
+            storage.migrate_to_utc("Europe/Berlin")
+        with sqlite3.connect(storage.db_path + ".pre_utc_migration") as backup:
+            assert backup.execute("SELECT message FROM events").fetchall() == [("in the wal",)]
+
     @pytest.mark.parametrize("table,row,tz,expected", [
         # 14:00 CEST (UTC+2) → 12:00 UTC
         ("snapshots", {**_SNAPSHOT, "timestamp": "2026-06-15T14:00:00"}, "Europe/Berlin", "2026-06-15T12:00:00Z"),

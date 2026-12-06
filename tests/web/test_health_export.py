@@ -156,6 +156,17 @@ class TestExportEndpoint:
         assert "| DS Uncorrectable Errors | 56 |" in report
         assert "do not infer error rates without a measurement interval and denominator" in report
 
+    def test_export_with_unknown_connection_speeds_leaves_them_out(self, client, sample_analysis):
+        current_runtime().update_state(
+            analysis=sample_analysis,
+            connection_info={"max_downstream_kbps": None, "max_upstream_kbps": None},
+        )
+
+        response = client.get("/api/export")
+
+        assert response.status_code == 200
+        assert "Modem-reported connection speed" not in response.get_json()["text"]
+
     def test_export_no_data(self, client):
         current_runtime().reset_modem_state()
         resp = client.get("/api/export")

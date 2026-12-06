@@ -349,6 +349,14 @@ class TestIntradayEndpoint:
         data = resp.get_json()
         assert "disclaimer" in data
 
+    @pytest.mark.parametrize("date", ["yesterday", "2026-13-01", "2026-03-01T00:00", "2026-3-1", "0001-01-01",
+                                      "9999-12-31"])
+    def test_invalid_date_returns_400(self, client_with_storage, date):
+        client, _ = client_with_storage
+        resp = client.get(f"/api/modulation/intraday?date={date}")
+        assert resp.status_code == 400
+        assert resp.get_json() == {"error": "Invalid date format, expected YYYY-MM-DD"}
+
 
 # ── Trend endpoint (legacy) ──
 
@@ -496,7 +504,7 @@ def test_mixed_historical_and_current_channel_ids(client_with_storage, endpoint)
     if endpoint == "distribution":
         assert data["protocol_groups"][0]["channel_ids"] == [1, "1", "37 MHz"]
     if endpoint == "intraday":
-        assert [ch["channel_id"] for ch in data["protocol_groups"][0]["channels"]] == [None, 1, "1"]
+        assert [ch["channel_id"] for ch in data["protocol_groups"][0]["channels"]] == [1, "1", "37 MHz"]
 
 
 # ── JSON response format ──

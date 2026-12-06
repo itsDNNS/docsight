@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -198,6 +198,9 @@ class CM3000Driver(ModemDriver):
             if not any(v for k, v in payload.items() if "user" in k.lower() or "name" in k.lower()):
                 payload["loginName"] = self._user
             post_url = urljoin(f"{self._url}/", action.lstrip("/"))
+            target, origin = urlparse(post_url), urlparse(self._url)
+            if (target.scheme, target.netloc) != (origin.scheme, origin.netloc):
+                raise RuntimeError("Refusing cross-origin form action")
             r = self._session.post(post_url, data=payload, timeout=30)
             r.raise_for_status()
             return True

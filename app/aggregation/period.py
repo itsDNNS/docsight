@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -52,13 +53,15 @@ def _content_digest(snapshot: Mapping[str, Any]) -> str:
 def _ordered_snapshots(
     snapshots: Sequence[Mapping[str, Any]],
 ) -> list[Mapping[str, Any]]:
-    return sorted(
-        snapshots,
-        key=lambda snapshot: (
-            canonical_utc_timestamp(snapshot.get("timestamp")),
-            _content_digest(snapshot),
-        ),
-    )
+    timestamps = [canonical_utc_timestamp(snapshot.get("timestamp")) for snapshot in snapshots]
+    counts = Counter(timestamps)
+    # The content digest only breaks ties between snapshots sharing a timestamp.
+    keyed = [
+        ((timestamp, _content_digest(snapshot) if counts[timestamp] > 1 else ""), index)
+        for index, (timestamp, snapshot) in enumerate(zip(timestamps, snapshots))
+    ]
+    keyed.sort(key=lambda item: item[0])
+    return [snapshots[index] for _, index in keyed]
 
 
 def _number(value: Any) -> float | None:
@@ -126,6 +129,19 @@ def _snr_warning_threshold(
     return "missing", None
 
 
+def _counter_increase(values: Sequence[Any]) -> Any:
+    """Net increase of a cumulative counter; a drop is treated as a reset to 0.
+
+    Growth needs two readings, so fewer than two give None rather than a lifetime total.
+    """
+    if len(values) < 2:
+        return None
+    total: Any = 0
+    for prev, cur in zip(values, values[1:]):
+        total += cur - prev if cur >= prev else cur
+    return total
+
+
 def _bad_channels(
     ordered: Sequence[Mapping[str, Any]], direction: str
 ) -> list[tuple[Any, int]]:
@@ -176,7 +192,7 @@ def aggregate_snapshot_period(
         "ds_snr": [],
         "us_power": [],
     }
-    counter_totals = {"ds_correctable_errors": 0, "ds_uncorrectable_errors": 0}
+    counter_series: dict[str, list[Any]] = {"ds_correctable_errors": [], "ds_uncorrectable_errors": []}
     counter_supported = {"ds_correctable_errors": False, "ds_uncorrectable_errors": False}
     health_distribution: dict[Any, int] = {}
     samples: list[dict[str, Any]] = []
@@ -270,7 +286,7 @@ def aggregate_snapshot_period(
             if current is None or numeric_counter > current:
                 worst[worst_key] = raw_counter
             counter_supported[summary_key] = True
-            counter_totals[summary_key] += (
+            counter_series[summary_key].append(
                 raw_counter
                 if isinstance(raw_counter, (int, float)) and not isinstance(raw_counter, bool)
                 else numeric_counter
@@ -289,6 +305,7 @@ def aggregate_snapshot_period(
             "health": health,
         })
 
+    counter_totals = {key: _counter_increase(values) for key, values in counter_series.items()}
     metric_coverage.update({
         "health_critical_count": _full_coverage(total),
         "health_marginal_count": _full_coverage(total),
