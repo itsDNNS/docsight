@@ -59,6 +59,7 @@ jobs:
               - 'app/app_factory.py'
               - 'app/base_path.py'
               - 'app/glossary.py'
+              - 'app/glossary_i18n/**'
               - 'app/collectors/demo.py'
               - 'app/fixtures/**'
               - 'app/event_detector.py'
