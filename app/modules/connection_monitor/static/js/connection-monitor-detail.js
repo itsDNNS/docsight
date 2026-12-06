@@ -357,7 +357,7 @@
                     hint.appendChild(icon);
                     hint.appendChild(popover);
                     el.appendChild(hint);
-                    if (window.lucide) lucide.createIcons();
+                    if (window.lucide) lucide.createIcons({nodes: [hint]});
                     if (typeof window.initGlossaryHints === 'function') window.initGlossaryHints();
                 }
             })

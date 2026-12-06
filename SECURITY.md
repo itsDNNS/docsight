@@ -168,7 +168,6 @@ DOCSight sets the following headers on every response:
 | `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types docsight` |
 | `X-Frame-Options` | `DENY` |
 | `X-Content-Type-Options` | `nosniff` |
-| `X-XSS-Protection` | `1; mode=block` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 
 Two rules relax only while an enabled community module still needs them, and Doctor names that module: a module with inline JavaScript keeps `'unsafe-inline'` in `script-src`, and a module that runs JavaScript without `"trustedTypes": true` in its manifest moves the Trusted Types rules into `Content-Security-Policy-Report-Only`.

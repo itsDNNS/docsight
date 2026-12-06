@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.aggregation import source_coverage
+from app.tz import parse_iso_utc
 
 PRESENT = "present"
 STALE = "stale"
@@ -31,22 +32,13 @@ def parse_utc_iso(value: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _parse_ts(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return parse_utc_iso(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _latest_ts(rows: Iterable[dict[str, Any]], timestamp_key: str = "timestamp") -> str | None:
     return source_coverage(rows, timestamp_key)["last_observed_at"]
 
 
 def _is_stale(last_ts: str | None, window_end: str | None, hours: int) -> bool:
-    last = _parse_ts(last_ts)
-    end = _parse_ts(window_end)
+    last = parse_iso_utc(last_ts)
+    end = parse_iso_utc(window_end)
     if last is None or end is None:
         return False
     return (end - last).total_seconds() > hours * 3600

@@ -244,7 +244,7 @@ function _evidenceRenderItems(items) {
     root.removeEventListener('click', _evidenceRunAction);
     root.addEventListener('click', _evidenceRunAction);
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
-        window.lucide.createIcons();
+        window.lucide.createIcons({nodes: [root]});
     }
 }
 

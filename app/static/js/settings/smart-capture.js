@@ -55,7 +55,7 @@ function loadSmartCaptureHistory() {
                 tbody.appendChild(tr);
             });
             labelDataTable(document.getElementById('sc-history-table'));
-            if (typeof lucide !== 'undefined') lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [tbody]});
         })
         .catch(function() {
             if (loading) loading.hidden = true;

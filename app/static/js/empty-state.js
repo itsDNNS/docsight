@@ -82,7 +82,7 @@
 
         el.style.display = '';
         el.hidden = false;
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [el]});
     }
 
     function hide(el) {

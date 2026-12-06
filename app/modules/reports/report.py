@@ -28,6 +28,7 @@ from app.analyzer import (
 from app.docsis_utils import to_float
 from app.error_counters import to_counter
 from app.i18n import get_translations
+from app.tz import parse_iso_utc
 
 log = logging.getLogger("docsis.report")
 
@@ -404,12 +405,8 @@ def _format_comparison_value(value, unit="", is_int=False):
 def _format_comparison_timestamp(ts):
     if not ts:
         return "-"
-    raw = str(ts).replace("Z", "+00:00")
-    try:
-        dt = datetime.fromisoformat(raw)
-    except ValueError:
-        return str(ts)
-    return dt.strftime("%Y-%m-%d %H:%M")
+    dt = parse_iso_utc(str(ts))
+    return dt.strftime("%Y-%m-%d %H:%M") if dt else str(ts)
 
 
 def _format_comparison_evidence(comparison_data, s):

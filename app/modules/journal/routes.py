@@ -7,6 +7,7 @@ from app.web_locale import get_lang
 from app.modules.bnetz.storage import BnetzStorage
 from app.modules.speedtest.storage import SpeedtestStorage
 import csv
+import functools
 import json
 import logging
 import math
@@ -55,6 +56,17 @@ def _matches_declared_type(data, mime_type):
 def _get_journal_storage():
     """Get JournalStorage for journal-specific queries."""
     return core_derived_storage(JournalStorage)
+
+
+def _require_storage(f):
+    """Pass the JournalStorage as first argument; 500 when it is not initialized."""
+    @functools.wraps(f)
+    def wrapper(*args, **kwargs):
+        _storage = _get_journal_storage()
+        if not _storage:
+            return jsonify({"error": "Storage not initialized"}), 500
+        return f(_storage, *args, **kwargs)
+    return wrapper
 
 
 def _is_payload(data):
@@ -188,12 +200,9 @@ def api_journal_list():
 
 @bp.route("/api/journal/export")
 @require_auth
-def api_journal_export():
+@_require_storage
+def api_journal_export(_storage):
     """Export journal entries as CSV, JSON, or Markdown file download."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
-
     fmt = request.args.get("format", "csv").lower()
     if fmt not in ("csv", "json", "md"):
         return jsonify({"error": "Unsupported format. Use csv, json, or md."}), 400
@@ -269,11 +278,9 @@ def api_journal_export():
 
 @bp.route("/api/journal", methods=["POST"])
 @require_auth(token_writes=True)
-def api_journal_create():
+@_require_storage
+def api_journal_create(_storage):
     """Create a new journal entry."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     fields, error = _entry_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
@@ -284,11 +291,9 @@ def api_journal_create():
 
 @bp.route("/api/journal/<int:entry_id>", methods=["GET"])
 @require_auth
-def api_journal_get(entry_id):
+@_require_storage
+def api_journal_get(_storage, entry_id):
     """Return single journal entry with attachment metadata."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     entry = _storage.get_entry(entry_id)
     if not entry:
         return jsonify({"error": "Not found"}), 404
@@ -297,11 +302,9 @@ def api_journal_get(entry_id):
 
 @bp.route("/api/journal/<int:entry_id>", methods=["PUT"])
 @require_auth(token_writes=True)
-def api_journal_update(entry_id):
+@_require_storage
+def api_journal_update(_storage, entry_id):
     """Update an existing journal entry."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     fields, error = _entry_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
@@ -313,11 +316,9 @@ def api_journal_update(entry_id):
 
 @bp.route("/api/journal/<int:entry_id>", methods=["DELETE"])
 @require_auth
-def api_journal_delete(entry_id):
+@_require_storage
+def api_journal_delete(_storage, entry_id):
     """Delete a journal entry (CASCADE deletes attachments)."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     if not _storage.delete_entry(entry_id):
         return jsonify({"error": "Not found"}), 404
     audit_log.info("Journal entry deleted: ip=%s id=%d", _get_client_ip(), entry_id)
@@ -326,11 +327,9 @@ def api_journal_delete(entry_id):
 
 @bp.route("/api/journal/<int:entry_id>/attachments", methods=["POST"])
 @require_auth
-def api_journal_upload(entry_id):
+@_require_storage
+def api_journal_upload(_storage, entry_id):
     """Upload file attachment for a journal entry."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     entry = _storage.get_entry(entry_id)
     if not entry:
         return jsonify({"error": "Entry not found"}), 404
@@ -361,11 +360,9 @@ def api_journal_upload(entry_id):
 
 @bp.route("/api/attachments/<int:attachment_id>", methods=["GET"])
 @require_auth
-def api_attachment_get(attachment_id):
+@_require_storage
+def api_attachment_get(_storage, attachment_id):
     """Download an attachment file."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     att = _storage.get_attachment(attachment_id)
     if not att:
         return jsonify({"error": "Not found"}), 404
@@ -379,11 +376,9 @@ def api_attachment_get(attachment_id):
 
 @bp.route("/api/attachments/<int:attachment_id>", methods=["DELETE"])
 @require_auth
-def api_attachment_delete(attachment_id):
+@_require_storage
+def api_attachment_delete(_storage, attachment_id):
     """Delete a single attachment."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     if not _storage.delete_attachment(attachment_id):
         return jsonify({"error": "Not found"}), 404
     audit_log.info("Attachment deleted: ip=%s id=%d", _get_client_ip(), attachment_id)
@@ -394,11 +389,9 @@ def api_attachment_delete(attachment_id):
 
 @bp.route("/api/journal/import/preview", methods=["POST"])
 @require_auth
-def api_journal_import_preview():
+@_require_storage
+def api_journal_import_preview(_storage):
     """Upload Excel/CSV file and return parsed preview with auto-detected mapping."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     if "file" not in request.files:
         return jsonify({"error": "No file provided"}), 400
     f = request.files["file"]
@@ -433,11 +426,9 @@ def api_journal_import_preview():
 
 @bp.route("/api/journal/import/confirm", methods=["POST"])
 @require_auth
-def api_journal_import_confirm():
+@_require_storage
+def api_journal_import_confirm(_storage):
     """Bulk-import confirmed journal entry rows."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     data = request.get_json(silent=True)
     if not _is_payload(data) or "rows" not in data:
         return jsonify({"error": "No rows provided"}), 400
@@ -478,11 +469,9 @@ def api_journal_import_confirm():
 
 @bp.route("/api/journal/batch", methods=["DELETE"])
 @require_auth
-def api_journal_batch_delete():
+@_require_storage
+def api_journal_batch_delete(_storage):
     """Batch delete journal entries by IDs or delete all."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     data = request.get_json(silent=True)
     if not _is_payload(data):
         return jsonify({"error": "No data"}), 400
@@ -506,11 +495,9 @@ def api_journal_batch_delete():
 
 @bp.route("/api/journal/unassign", methods=["POST"])
 @require_auth(token_writes=True)
-def api_journal_unassign():
+@_require_storage
+def api_journal_unassign(_storage):
     """Remove incident assignment from journal entries."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     data = request.get_json(silent=True)
     if not _is_payload(data):
         return jsonify({"error": "No data"}), 400
@@ -541,11 +528,9 @@ def api_incidents_list():
 
 @bp.route("/api/incidents", methods=["POST"])
 @require_auth(token_writes=True)
-def api_incidents_create():
+@_require_storage
+def api_incidents_create(_storage):
     """Create a new incident container."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     fields, error = _incident_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
@@ -556,11 +541,9 @@ def api_incidents_create():
 
 @bp.route("/api/incidents/<int:incident_id>", methods=["GET"])
 @require_auth
-def api_incident_get(incident_id):
+@_require_storage
+def api_incident_get(_storage, incident_id):
     """Return single incident container with entry_count."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     incident = _storage.get_incident(incident_id)
     if not incident:
         return jsonify({"error": "Not found"}), 404
@@ -569,11 +552,9 @@ def api_incident_get(incident_id):
 
 @bp.route("/api/incidents/<int:incident_id>", methods=["PUT"])
 @require_auth(token_writes=True)
-def api_incident_update(incident_id):
+@_require_storage
+def api_incident_update(_storage, incident_id):
     """Update an existing incident container."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     fields, error = _incident_fields(request.get_json(silent=True))
     if error:
         return jsonify({"error": error}), 400
@@ -585,15 +566,13 @@ def api_incident_update(incident_id):
 
 @bp.route("/api/incidents/<int:incident_id>/extend", methods=["POST"])
 @require_auth(token_writes=True)
-def api_incident_extend(incident_id):
+@_require_storage
+def api_incident_extend(_storage, incident_id):
     """Widen a case's window so it covers the given days, e.g. events added from the log.
 
     The window only grows: an earlier start_date moves the start, a later end_date the end.
     A case without an end date already runs until today and keeps running.
     """
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     data = request.get_json(silent=True) or {}
     start_date = str(data.get("start_date") or "").strip() if isinstance(data, dict) else ""
     end_date = str(data.get("end_date") or "").strip() if isinstance(data, dict) else ""
@@ -620,11 +599,9 @@ def api_incident_extend(incident_id):
 
 @bp.route("/api/incidents/<int:incident_id>", methods=["DELETE"])
 @require_auth
-def api_incident_delete(incident_id):
+@_require_storage
+def api_incident_delete(_storage, incident_id):
     """Delete an incident container (entries become unassigned)."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     if not _storage.delete_incident(incident_id):
         return jsonify({"error": "Not found"}), 404
     audit_log.info("Incident deleted: ip=%s id=%d", _get_client_ip(), incident_id)
@@ -633,11 +610,9 @@ def api_incident_delete(incident_id):
 
 @bp.route("/api/incidents/<int:incident_id>/timeline")
 @require_auth
-def api_incident_timeline(incident_id):
+@_require_storage
+def api_incident_timeline(_storage, incident_id):
     """Return bundled timeline data for a single incident."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     incident = _storage.get_incident(incident_id)
     if not incident:
         return jsonify({"error": "Not found"}), 404
@@ -666,15 +641,11 @@ def api_incident_timeline(incident_id):
 
 @bp.route("/api/incidents/<int:incident_id>/report")
 @require_auth
-def api_incident_report(incident_id):
+@_require_storage
+def api_incident_report(_storage, incident_id):
     """Generate PDF complaint report for a specific incident."""
     from app.modules.reports.report import generate_incident_report
     from app.modules.reports.routes import _report_request_context, connection_monitor_summaries
-
-    _storage = _get_journal_storage()
-
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
 
     incident = _storage.get_incident(incident_id)
     if not incident:
@@ -720,11 +691,9 @@ def api_incident_report(incident_id):
 
 @bp.route("/api/incidents/<int:incident_id>/assign", methods=["POST"])
 @require_auth(token_writes=True)
-def api_incident_assign(incident_id):
+@_require_storage
+def api_incident_assign(_storage, incident_id):
     """Assign journal entries to an incident."""
-    _storage = _get_journal_storage()
-    if not _storage:
-        return jsonify({"error": "Storage not initialized"}), 500
     incident = _storage.get_incident(incident_id)
     if not incident:
         return jsonify({"error": "Incident not found"}), 404

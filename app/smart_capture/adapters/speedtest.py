@@ -10,7 +10,7 @@ from typing import Any
 import requests
 
 from ...modules.speedtest.client import RUN_ACCEPTED, SpeedtestClient, public_error
-from ...tz import UTC_FMT, utc_now
+from ...tz import UTC_FMT, parse_iso_utc, utc_now
 from ...types import EventDict
 from ..types import CAPTURE_ACTION_TYPE, ExecutionStatus
 
@@ -39,7 +39,7 @@ class SpeedtestAdapter:
 
     def _execute_locked(self, execution_id: int, event: EventDict) -> tuple[bool, str | None]:
         self._client = SpeedtestClient.from_config(self._config, self._client)  # settings can change at runtime
-        reference_ts = self._parse_timestamp(event.get("timestamp", ""))
+        reference_ts = parse_iso_utc(event.get("timestamp"))
         if reference_ts is None:
             reference_ts = datetime.now(timezone.utc)
 
@@ -128,9 +128,7 @@ class SpeedtestAdapter:
             if reason:
                 return reason
 
-            latest_fire_ts = self._parse_timestamp(
-                self._storage.get_latest_smart_capture_fire(self.action_type) or ""
-            )
+            latest_fire_ts = parse_iso_utc(self._storage.get_latest_smart_capture_fire(self.action_type))
             reason = self._interval_reason(
                 latest_fire_ts,
                 reference_ts,
@@ -154,9 +152,7 @@ class SpeedtestAdapter:
 
     def _latest_tracker_result_timestamp(self) -> datetime | None:
         timestamps = []
-        cached_ts = self._parse_timestamp(
-            self._storage.get_latest_speedtest_result_timestamp() or ""
-        )
+        cached_ts = parse_iso_utc(self._storage.get_latest_speedtest_result_timestamp())
         if cached_ts is not None:
             timestamps.append(cached_ts)
 
@@ -170,7 +166,7 @@ class SpeedtestAdapter:
         latest, _ = self._client.get_latest_with_error(1)
         # Tracker times without an offset are taken as UTC, as the result import does.
         ts = latest[0]["timestamp"] if latest else None
-        parsed = self._parse_timestamp(ts) if isinstance(ts, str) else None
+        parsed = parse_iso_utc(ts)
         if latest and parsed is None:
             log.debug("Smart Capture: latest STT result has no readable time")
         return parsed
@@ -211,7 +207,7 @@ class SpeedtestAdapter:
         # Parse all result timestamps upfront
         parsed_results = []
         for result in results:
-            result_ts = self._parse_timestamp(result.get("timestamp", ""))
+            result_ts = parse_iso_utc(result.get("timestamp"))
             if result_ts is not None:
                 parsed_results.append((result, result_ts))
 
@@ -222,7 +218,7 @@ class SpeedtestAdapter:
         match_window = self._match_window_seconds()
 
         for execution in fired:
-            fired_ts = self._parse_timestamp(execution.get("fired_at", ""))
+            fired_ts = parse_iso_utc(execution.get("fired_at"))
             if fired_ts is None:
                 continue
 
@@ -256,26 +252,3 @@ class SpeedtestAdapter:
     @staticmethod
     def _format_utc(dt: datetime) -> str:
         return dt.astimezone(timezone.utc).strftime(UTC_FMT)
-
-    @staticmethod
-    def _parse_timestamp(ts: str) -> datetime | None:
-        """Parse ISO-8601 timestamp to UTC datetime via fromisoformat().
-
-        Handles Z-suffix, offset-bearing timestamps (+00:00, +02:00),
-        and fractional seconds. All results are converted to UTC.
-        """
-        if not ts:
-            return None
-        try:
-            # fromisoformat handles offsets and fractional seconds natively
-            # but needs Z replaced with +00:00 on Python < 3.11
-            normalized = ts.replace("Z", "+00:00") if ts.endswith("Z") else ts
-            dt = datetime.fromisoformat(normalized)
-            # Convert to UTC if offset-aware
-            if dt.tzinfo is not None:
-                dt = dt.astimezone(timezone.utc)
-            else:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return dt
-        except (ValueError, TypeError):
-            return None

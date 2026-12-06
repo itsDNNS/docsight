@@ -136,7 +136,7 @@ function clearSpeedtestCache(btn) {
                     icon.setAttribute('data-lucide', 'trash-2');
                     btn.appendChild(icon);
                     btn.appendChild(document.createTextNode(' ' + (T['docsight.speedtest.clear_cache'] || 'Clear Cache')));
-                    if (typeof lucide !== 'undefined') lucide.createIcons();
+                    if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [btn]});
                 }, 2000);
             }
         })

@@ -243,7 +243,7 @@ function loadBnetzData() {
                 tbody.appendChild(detailTr);
             }
         });
-        lucide.createIcons();
+        lucide.createIcons({nodes: [tbody]});
     }).catch(function() {
         loading.hidden = true;
         DOCSightEmptyState.showError(empty, {retry: loadBnetzData});
@@ -265,7 +265,7 @@ function loadBnetzData() {
                 if (watcher.last_import_count > 0) parts.push(T.bnetz_watcher_last_import.replace('{count}', watcher.last_import_count));
                 if (watcher.next_poll_in > 0) parts.push(T.bnetz_watcher_next_check.replace('{min}', Math.round(watcher.next_poll_in / 60)));
                 watcherText.textContent = parts.join(' · ');
-                lucide.createIcons();
+                lucide.createIcons({nodes: [watcherBanner]});
             } else {
                 watcherBanner.hidden = true;
             }

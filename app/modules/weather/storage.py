@@ -2,7 +2,7 @@
 
 import logging
 from app.storage.migrations import run_migrations
-from app.storage.sqlite import DatabaseAccess, bulk_write, open_read
+from app.storage.sqlite import DatabaseAccess, bulk_write
 from app.tz import normalize_range_ts
 from .migrations import MIGRATIONS
 
@@ -51,7 +51,7 @@ class WeatherStorage(DatabaseAccess):
 
     def get_weather_data(self, limit=2000):
         """Return weather data, newest first."""
-        with open_read(self.db_path) as conn:
+        with self._read() as conn:
             rows = conn.execute(
                 "SELECT timestamp, temperature FROM weather_data "
                 "ORDER BY timestamp DESC LIMIT ?",
@@ -63,7 +63,7 @@ class WeatherStorage(DatabaseAccess):
         """Return weather data within a timestamp range, oldest first."""
         start_ts = normalize_range_ts(start_ts, " ")
         end_ts = normalize_range_ts(end_ts, " ")
-        with open_read(self.db_path) as conn:
+        with self._read() as conn:
             rows = conn.execute(
                 "SELECT timestamp, temperature FROM weather_data "
                 "WHERE timestamp >= ? AND timestamp <= ? "
@@ -74,6 +74,6 @@ class WeatherStorage(DatabaseAccess):
 
     def get_weather_count(self):
         """Return number of weather records."""
-        with open_read(self.db_path) as conn:
+        with self._read() as conn:
             row = conn.execute("SELECT COUNT(*) FROM weather_data").fetchone()
         return row[0] if row else 0
