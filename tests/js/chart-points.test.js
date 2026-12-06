@@ -18,7 +18,7 @@ function browser(lang = 'en') {
             if (!elements.has(id)) elements.set(id, element());
             return elements.get(id);
         }, documentElement: {lang, getAttribute: () => 'dark'}},
-        uPlot: Chart, T: {}, setTimeout: fn => fn(),
+        uPlot: Chart, T: {}, setTimeout: fn => fn(), clearTimeout() {},
         ResizeObserver: class {observe() {} disconnect() {}},
         DOCSightModal: {open() {}, close() {}},
     };

@@ -15,13 +15,7 @@ function downloadBackup() {
         return r.blob().then(function(blob) { return { blob: blob, fname: fname }; });
     })
     .then(function(res) {
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(res.blob);
-        a.download = res.fname;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(a.href);
+        docsightDownloadBlob(res.blob, res.fname);
         showTestResult(el, 'ok', T.backup_success || 'Backup downloaded');
         btn.disabled = false;
     })

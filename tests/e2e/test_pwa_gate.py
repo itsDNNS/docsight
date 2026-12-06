@@ -188,3 +188,42 @@ def test_offline_cached_shell_is_explicitly_read_only(
         context.set_offline(False)
     unexpected = [e for e in browser_errors.errors if "[HeroChart] Failed to load data" not in e]
     assert unexpected == []
+
+
+SHELL_ENTRIES = """async () => {
+    const names = (await caches.keys()).filter(name => name.includes('-shell-'));
+    let count = 0;
+    for (const name of names) count += (await (await caches.open(name)).keys()).length;
+    return count;
+}"""
+
+
+def test_logout_drops_the_cached_dashboard_shell(page, context, path_prefix_servers):
+    """After logout neither the worker cache nor an offline reload shows the signed-in dashboard."""
+    app_url = _open_authenticated_pwa(page, path_prefix_servers)
+    page.evaluate("() => navigator.serviceWorker.ready")
+    assert page.evaluate(SHELL_ENTRIES) > 0
+    with page.expect_navigation():
+        page.evaluate("() => document.querySelector('form[action$=\"/logout\"]').submit()")
+    assert urlsplit(page.url).path.endswith("/login")
+    assert page.evaluate(SHELL_ENTRIES) == 0
+    context.set_offline(True)
+    try:
+        with pytest.raises(PlaywrightError):
+            page.goto(f"{app_url}/", wait_until="domcontentloaded")
+    finally:
+        context.set_offline(False)
+
+
+def test_an_offline_login_page_never_shows_the_cached_dashboard(page, context, path_prefix_servers):
+    """Reaching the login page offline, as after a dropped logout, shows no dashboard and drops the cached one."""
+    app_url = _open_authenticated_pwa(page, path_prefix_servers)
+    page.evaluate("() => navigator.serviceWorker.ready")
+    assert page.evaluate(SHELL_ENTRIES) > 0
+    context.set_offline(True)
+    try:
+        for path in ("/login", "/"):
+            with pytest.raises(PlaywrightError):
+                page.goto(f"{app_url}{path}", wait_until="domcontentloaded")
+    finally:
+        context.set_offline(False)

@@ -90,10 +90,16 @@ const context = {
     fetchCount += 1;
     operations.fetched.push(typeof target === 'string' ? target : target.url);
     if (input.failFetch) throw new Error('offline');
-    return new Response('<html><head></head><body>DOCSight</body></html>', {
+    const response = new Response('<html><head></head><body>DOCSight</body></html>', {
       status: 200,
       headers: {'Content-Type': 'text/html'}
     });
+    // A login redirect the browser followed: the final page answers with status 200.
+    if (input.redirectToLogin) {
+      Object.defineProperty(response, 'redirected', {value: true});
+      Object.defineProperty(response, 'url', {value: new URL('login', input.scope).href});
+    }
+    return response;
   }
 };
 context.self = {
@@ -285,9 +291,69 @@ def test_service_worker_derives_mounted_install_urls_from_registration_scope(
     assert result["shellUrls"] == shell_urls
     assert result["criticalStaticUrls"] == critical_urls
     assert result["operations"]["added"] == [
-        {"cache": result["shellCache"], "urls": shell_urls},
         {"cache": result["staticCache"], "urls": critical_urls},
     ]
+    shell_puts = [put["key"] for put in result["operations"]["puts"] if put["cache"] == result["shellCache"]]
+    assert shell_puts == shell_urls
+
+
+@pytest.mark.parametrize("mount", ["", "/docsight"])
+def test_install_and_runtime_never_cache_a_login_redirect_as_the_shell(mount):
+    origin = "https://example.test"
+    result = _run_service_worker(
+        f"{origin}{mount}/",
+        redirectToLogin=True,
+        fetches=[{"method": "GET", "url": f"{origin}{mount}/", "mode": "navigate"}],
+    )
+
+    assert [put for put in result["operations"]["puts"] if put["cache"] == result["shellCache"]] == []
+    assert result["fetches"] == [{"responded": True, "fetches": 1, "openedCaches": []}]
+    assert result["shellCache"] in result["operations"]["deleted"]
+
+
+@pytest.mark.parametrize("page", ["/settings", "/login", "/setup", "/deep-link"])
+def test_pages_other_than_the_dashboard_are_never_cached(page):
+    result = _run_service_worker(
+        "https://example.test/docsight/",
+        fetches=[{"method": "GET", "url": f"https://example.test/docsight{page}", "mode": "navigate"}],
+    )
+
+    shell_puts = [put["key"] for put in result["operations"]["puts"] if put["cache"] == result["shellCache"]]
+    assert shell_puts == result["shellUrls"], "only the install puts the dashboard shell"
+    assert result["fetches"] == [{"responded": True, "fetches": 1, "openedCaches": []}]
+    # Reaching the login page (logout, expired session) drops the signed-in shell.
+    assert result["operations"]["deleted"] == ([result["shellCache"]] if page == "/login" else [])
+
+
+def test_a_logout_request_drops_the_shell_without_answering_it():
+    result = _run_service_worker(
+        "https://example.test/docsight/",
+        fetches=[{"method": "POST", "url": "https://example.test/docsight/logout"}],
+    )
+
+    assert result["operations"]["deleted"] == [result["shellCache"]]
+    assert result["fetches"] == [{"responded": False, "fetches": 0, "openedCaches": []}]
+
+
+def test_the_dashboard_is_cached_under_the_mount_root():
+    result = _run_service_worker(
+        "https://example.test/docsight/",
+        fetches=[{"method": "GET", "url": "https://example.test/docsight/?source=pwa", "mode": "navigate"}],
+    )
+
+    assert result["operations"]["puts"][-1] == {"cache": result["shellCache"], "key": "/docsight/"}
+
+
+def test_logout_tells_the_browser_to_drop_cached_pages(auth_config, route_app):
+    from app.runtime import current_runtime
+
+    current_runtime().config_manager = auth_config
+    current_runtime().storage = None
+    with route_app.test_client() as client:
+        response = client.post("/logout")
+
+    assert response.status_code == 302
+    assert response.headers["Clear-Site-Data"] == '"cache"'
 
 
 @pytest.mark.parametrize(
@@ -306,7 +372,7 @@ def test_service_worker_classifies_requests_identically_at_root_and_prefix(
         {"method": "GET", "url": f"{origin}{mount}/health"},
         {"method": "GET", "url": f"{origin}{mount}/static/app.js"},
         {"method": "GET", "url": f"{origin}{mount}/modules/example/main.js"},
-        {"method": "GET", "url": f"{origin}{mount}/deep-link", "mode": "navigate"},
+        {"method": "GET", "url": f"{origin}{mount}/", "mode": "navigate"},
         {"method": "GET", "url": "https://outside.test/docsight/", "mode": "navigate"},
         {"method": "POST", "url": f"{origin}{mount}/api/poll"},
         {"method": "DELETE", "url": f"{origin}{mount}/static/app.js"},
@@ -391,10 +457,9 @@ def test_install_survives_shell_assets_that_cannot_be_fetched():
     )
 
     assert result["operations"]["added"] == [
-        {"cache": result["shellCache"], "urls": result["shellUrls"]},
         {"cache": result["staticCache"], "urls": result["criticalStaticUrls"]},
     ]
-    assert [put for put in result["operations"]["puts"] if put["cache"] == result["staticCache"]] == []
+    assert result["operations"]["puts"] == []
 
 
 def test_offline_shell_uses_the_mounted_fallback_and_explicit_marker():
@@ -444,9 +509,8 @@ def test_dashboard_fragment_is_never_cached_and_reports_offline(offline):
             "offlineMarked": False,
         }
     ]
-    assert result["operations"]["puts"] == [
-        put for put in result["operations"]["puts"] if put["cache"] != result["shellCache"]
-    ]
+    shell_puts = [put["key"] for put in result["operations"]["puts"] if put["cache"] == result["shellCache"]]
+    assert shell_puts == ([] if offline else result["shellUrls"]), "only the install puts the dashboard shell"
 
 
 MODULE_FILE = "https://example.test/docsight/modules/community.wan/static/"
@@ -478,7 +542,7 @@ def test_a_module_update_replaces_cached_module_files(cached, requested, offline
     [
         {
             "method": "GET",
-            "url": "https://example.test/docsight/dashboard",
+            "url": "https://example.test/docsight/",
             "mode": "navigate",
         },
         {

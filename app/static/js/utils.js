@@ -7,6 +7,11 @@ function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, function(c) { return HTML_ESCAPES[c]; });
 }
 
+/* A health level as a class token; anything else reads as unknown. */
+function docsightHealthClass(health) {
+    return ['good', 'tolerated', 'marginal', 'critical', 'poor', 'unknown'].indexOf(health) !== -1 ? health : 'unknown';
+}
+
 /* Copy each column header into its cells' data-label, the label a data
    table shows when its rows stack on phones. A header may set its own
    data-label; cells spanning several columns keep none. */
@@ -119,7 +124,7 @@ function getExportPreviewText() {
         });
     }
     if (redactCustomers && redactCustomers.checked) {
-        text = text.replace(/\b(?:customer|account|contract|subscriber|kunden(?:nummer)?|kundennr\.?|client|ref(?:erence)?)\s*(?:id|number|no\.?|ref|nr\.?)?\s*[:#-]?\s*[A-Z0-9][A-Z0-9._/ -]{2,}\b/gi, '[redacted-customer]');
+        text = text.replace(/\b(?:customer|account|contract|subscriber|kunden(?:nummer)?|kundennr\.?|client|ref(?:erence)?)[ \t]*(?:(?:id|number|no\.?|ref|nr\.?)[ \t]*)?(?:[:#-][ \t]*)?[A-Z0-9](?:[A-Z0-9._/-]| +(?=[A-Z0-9._/-])){2,}\b/gi, '[redacted-customer]');
         text = text.replace(/\bK-\d{3,}\b/g, '[redacted-customer]');
         text = text.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-customer]');
     }
@@ -383,10 +388,14 @@ function copyComplaint() {
     textarea.setSelectionRange(0, textarea.value.length);
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(textarea.value).then(function() {
-            var orig = btn.innerHTML;
-            btn.innerHTML = docsightHTML('&#10003; ' + T.copied);
+            if (btn.dataset.copyLabel === undefined) btn.dataset.copyLabel = btn.textContent;
+            btn.textContent = '✓ ' + T.copied;
             setStatusLine('report-builder-status', T.report_builder_copied || 'Letter text copied. Attach the PDF package when you contact your ISP.', 'success');
-            setTimeout(function() { btn.innerHTML = docsightHTML(orig); }, 2000);
+            clearTimeout(btn._copyResetTimer);
+            btn._copyResetTimer = setTimeout(function() {
+                btn.textContent = btn.dataset.copyLabel;
+                delete btn.dataset.copyLabel;
+            }, 2000);
         });
     } else {
         document.execCommand('copy');
@@ -426,18 +435,21 @@ function fallbackCopy(textarea, btn, T) {
         setTimeout(function() { btn.textContent = T.export_copy; }, 3000);
     }
 }
-function downloadExportMarkdown() {
-    var text = document.getElementById('export-text').value || '';
-    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+/* Save a blob as a file. Its URL outlives the click so the browser can start the download. */
+function docsightDownloadBlob(blob, filename) {
     var url = URL.createObjectURL(blob);
     var link = document.createElement('a');
     link.href = url;
-    link.download = 'docsight-ai-export.md';
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setStatusLine('export-status', T.export_download_ready, 'success');
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+function downloadExportMarkdown() {
+    var text = document.getElementById('export-text').value || '';
+    docsightDownloadBlob(new Blob([text], { type: 'text/markdown;charset=utf-8' }), 'docsight-ai-export.md');
+    setStatusLine('export-status', T.export_download_ready, 'success');
 }
 function openSpeedtestSetupModal() {
     window.DOCSightModal.open('speedtest-setup-modal');

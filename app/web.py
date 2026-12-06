@@ -266,7 +266,11 @@ def password_setup():
 
 def logout():
     session.clear()
-    return redirect(url_for("login"))
+    response = redirect(url_for("login"))
+    # The browser drops its HTTP and back/forward cache copies of signed-in pages; the
+    # service worker drops its cached dashboard once the login page loads.
+    response.headers["Clear-Site-Data"] = '"cache"'
+    return response
 
 
 def inject_browser_url_bootstrap():

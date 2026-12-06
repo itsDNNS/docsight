@@ -66,15 +66,35 @@ function createApiToken() {
         document.getElementById('api-token-plaintext').textContent = res.data.token;
         banner.hidden = false;
         loadApiTokens();
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons({nodes: [banner]});
     }).catch(function() { showToast(T.error_prefix, false); });
+}
+
+/* Without a secure context (plain HTTP in the LAN) there is no Clipboard API. */
+function _copyTokenFallback(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    var copied = false;
+    try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+    document.body.removeChild(area);
+    showToast(copied ? T.api_token_copied : T.error_prefix, copied);
 }
 
 function copyToken() {
     var text = document.getElementById('api-token-plaintext').textContent;
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        _copyTokenFallback(text);
+        return;
+    }
     navigator.clipboard.writeText(text).then(function() {
         showToast(T.api_token_copied, true);
-    });
+    }).catch(function() { _copyTokenFallback(text); });
 }
 
 function revokeToken(id, name) {

@@ -75,9 +75,10 @@ function isShellRequest(request, url) {
     logicalPathname(url) === '/';
 }
 
-function shellCacheKey(url) {
-  if (logicalPathname(url) === '/') return MOUNT_ROOT;
-  return url.pathname + url.search;
+/* Only the dashboard itself is kept as the shell: a redirect (e.g. to the login
+   page) never is, and neither is any other page such as /settings or /setup. */
+function isCacheableShell(res) {
+  return res.ok && !res.redirected;
 }
 
 function markOfflineShell(response) {
@@ -103,26 +104,23 @@ function handleApiRequest(request) {
   return fetch(request);
 }
 
+function dropShell() {
+  return caches.delete(SHELL_CACHE).catch(function() {});
+}
+
 function handleShellRequest(request, url) {
-  var key = shellCacheKey(url);
+  // Logout and an expired session end on the login page: the signed-in dashboard is not kept, not even offline.
+  if (logicalPathname(url) === '/login') return dropShell().then(function() { return fetch(request); });
   return fetch(request)
     .then(function(res) {
-      if (!res.ok) return res;
+      if (res.redirected && logicalPathname(new URL(res.url)) === '/login') return dropShell().then(function() { return res; });
+      if (!isCacheableShell(res) || logicalPathname(url) !== '/') return res;
       return caches.open(SHELL_CACHE).then(function(cache) {
-        return cache.put(key, res.clone()).then(function() {
-          if (logicalPathname(url) === '/' && key !== MOUNT_ROOT) {
-            return cache.put(MOUNT_ROOT, res.clone());
-          }
-          return undefined;
-        }).then(function() { return res; });
+        return cache.put(MOUNT_ROOT, res.clone()).then(function() { return res; });
       }).catch(function() { return res; });
     }, function() {
       return caches.open(SHELL_CACHE)
-        .then(function(cache) {
-          return cache.match(key).then(function(match) {
-            return match || cache.match(MOUNT_ROOT);
-          });
-        })
+        .then(function(cache) { return cache.match(MOUNT_ROOT); })
         .then(markOfflineShell);
     });
 }
@@ -228,7 +226,13 @@ self.addEventListener('install', function(event) {
   event.waitUntil(
     Promise.all([
       caches.open(SHELL_CACHE)
-        .then(function(cache) { return cache.addAll(SHELL_URLS); })
+        .then(function(cache) {
+          return Promise.all(SHELL_URLS.map(function(url) {
+            return fetch(url).then(function(res) {
+              return isCacheableShell(res) ? cache.put(url, res) : undefined;
+            }).catch(function() { return undefined; });
+          }));
+        })
         .then(precacheShellAssets),
       caches.open(STATIC_CACHE).then(function(cache) { return cache.addAll(CRITICAL_STATIC_URLS); })
     ])
@@ -252,10 +256,10 @@ self.addEventListener('activate', function(event) {
 
 self.addEventListener('fetch', function(event) {
   var request = event.request;
-  if (request.method !== 'GET') return;
-
   var url = new URL(request.url);
   if (!isWithinMount(url)) return;
+  if (request.method === 'POST' && logicalPathname(url) === '/logout') event.waitUntil(dropShell());
+  if (request.method !== 'GET') return;
 
   if (isApiRequest(url)) {
     event.respondWith(handleApiRequest(request));

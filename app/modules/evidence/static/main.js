@@ -11,15 +11,7 @@ function _evidenceT(key, fallback) {
 }
 
 function _evidenceEscape(value) {
-    return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch) {
-        return {
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;'
-        }[ch];
-    });
+    return escapeHtml(value == null ? '' : value);
 }
 
 function _evidenceSafeStatus(status) {

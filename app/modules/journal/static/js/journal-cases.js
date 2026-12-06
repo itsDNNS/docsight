@@ -10,6 +10,15 @@
 var CASE_CARD_LIMIT = 6;
 var CASE_BADGE = {open: 'badge-warn', resolved: 'badge-good', escalated: 'badge-crit'};
 
+/* A case status as a class token; an unknown value falls back to "open". */
+function journalCaseStatus(status) {
+    return Object.prototype.hasOwnProperty.call(CASE_BADGE, status) ? status : 'open';
+}
+
+function journalCaseStatusLabel(status) {
+    return escapeHtml(T['incident_status_' + status] || status || '');
+}
+
 function _caseText(key, values) {
     var text = T[key];
     Object.keys(values || {}).forEach(function(name) { text = text.replace('{' + name + '}', values[name]); });
@@ -138,9 +147,9 @@ function renderIncidentBar(incidents) {
     incidents.forEach(function(inc) {
         var pill = document.createElement('button');
         pill.className = 'incident-pill incident-pill-has-edit' + (_activeIncidentFilter === inc.id ? ' active' : '');
-        var statusDot = '<span class="incident-pill-status incident-pill-status-' + inc.status + '"></span>';
-        pill.innerHTML = docsightHTML(statusDot + ' ' + escapeHtml(inc.name) + ' <span class="incident-pill-count">(' + (inc.entry_count || 0) + ')</span>' +
-            '<span class="incident-pill-edit" title="' + T.incident_edit + '">&#9998;</span>');
+        var statusDot = '<span class="incident-pill-status incident-pill-status-' + journalCaseStatus(inc.status) + '"></span>';
+        pill.innerHTML = docsightHTML(statusDot + ' ' + escapeHtml(inc.name) + ' <span class="incident-pill-count">(' + escapeHtml(inc.entry_count || 0) + ')</span>' +
+            '<span class="incident-pill-edit" title="' + escapeHtml(T.incident_edit) + '">&#9998;</span>');
         pill.onclick = function(e) {
             if (e.target.closest('.incident-pill-edit')) { e.stopPropagation(); openIncidentModal(inc.id); return; }
             filterByIncident(inc.id);
@@ -178,8 +187,7 @@ function renderIncidentSummary(incidentId) {
     }
     if (!inc) { el.hidden = true; return; }
 
-    var statusLabel = T['incident_status_' + inc.status] || inc.status;
-    var statusClass = 'incident-summary-status-' + inc.status;
+    var statusClass = 'incident-summary-status-' + journalCaseStatus(inc.status);
     var dateRange = '';
     if (inc.start_date) {
         dateRange = formatDateDE(inc.start_date);
@@ -189,11 +197,11 @@ function renderIncidentSummary(incidentId) {
 
     var html = '<div class="incident-summary-header">';
     html += '<div class="incident-summary-title">' + escapeHtml(inc.name) + '</div>';
-    html += '<span class="incident-summary-badge ' + statusClass + '">' + statusLabel + '</span>';
-    if (dateRange) html += '<span class="incident-summary-date">' + dateRange + '</span>';
-    html += '<span class="incident-summary-count">' + (inc.entry_count || 0) + ' ' + T.incident_entry_count + '</span>';
-    html += '<span class="incident-summary-evidence">' + T.incident_linked_evidence + '</span>';
-    var incidentArgs = ' data-action-args="[' + inc.id + ']"';
+    html += '<span class="incident-summary-badge ' + statusClass + '">' + journalCaseStatusLabel(inc.status) + '</span>';
+    if (dateRange) html += '<span class="incident-summary-date">' + escapeHtml(dateRange) + '</span>';
+    html += '<span class="incident-summary-count">' + escapeHtml((inc.entry_count || 0) + ' ' + T.incident_entry_count) + '</span>';
+    html += '<span class="incident-summary-evidence">' + escapeHtml(T.incident_linked_evidence) + '</span>';
+    var incidentArgs = ' data-action-args="' + escapeHtml(JSON.stringify([inc.id])) + '"';
     html += '<button type="button" class="incident-summary-edit" data-action="openIncidentModal"' + incidentArgs + ' title="' + escapeHtml(T.incident_edit) + '">&#9998;</button>';
     html += '<button type="button" class="incident-summary-timeline-btn" data-action="openIncidentTimeline"' + incidentArgs + '>' + escapeHtml(T.incident_view_timeline) + '</button>';
     html += '<button type="button" class="incident-summary-report-btn" data-action="openIncidentTimeline"' + incidentArgs + '>' + escapeHtml(T.incident_build_report) + '</button>';

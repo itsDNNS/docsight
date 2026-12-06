@@ -46,6 +46,12 @@ formatDocsightTimes(document);
         }
     }
 
+    // The sticky top bar and the toasts sit below the banner while it shows.
+    function updateOfflineBannerHeight() {
+        var banner = document.getElementById('offline-status-banner');
+        document.documentElement.style.setProperty('--offline-banner-height', (banner ? banner.getBoundingClientRect().height : 0) + 'px');
+    }
+
     function updateOfflineStatus() {
         var offlineMarker = document.querySelector('meta[name="docsight-offline-shell"][content="true"]');
         var offline = !navigator.onLine || !!offlineMarker || window.__DOCSIGHT_OFFLINE_SHELL__ === true;
@@ -61,15 +67,18 @@ formatDocsightTimes(document);
             try { stored = localStorage.getItem(LAST_KNOWN_STORAGE_KEY) || ''; } catch (err) {}
             lastKnown.textContent = stored ? T.offline_last_known.replace('{time}', DOCSightBrowserContracts.formatLastKnownTimestamp(stored)) : T.offline_last_known_unavailable;
         }
-        // The sticky top bar and the toasts sit below the banner while it shows.
-        document.documentElement.style.setProperty('--offline-banner-height', (banner ? banner.getBoundingClientRect().height : 0) + 'px');
+        updateOfflineBannerHeight();
         if (!offline) rememberOnlineShell();
     }
 
+    var bannerResizeTimer = null;
     window.updateOfflineStatus = updateOfflineStatus;
     window.addEventListener('online', updateOfflineStatus);
     window.addEventListener('offline', updateOfflineStatus);
-    window.addEventListener('resize', updateOfflineStatus);
+    window.addEventListener('resize', function() {
+        clearTimeout(bannerResizeTimer);
+        bannerResizeTimer = setTimeout(updateOfflineBannerHeight, 100);
+    });
     document.addEventListener('DOMContentLoaded', updateOfflineStatus);
     updateOfflineStatus();
 })();
@@ -238,6 +247,7 @@ formatDocsightTimes(document);
         var v = viewFromHash();
         var targetId = v === 'live' ? 'view-dashboard' : 'view-' + v;
         if (v !== currentView || !document.getElementById(targetId)) switchView(v, true);
+        else if (v === 'channels' && typeof initChannelView === 'function') initChannelView();
     });
 
     /* ── Auto refresh: a cheap check every minute; Home only changes when what it shows did ── */
