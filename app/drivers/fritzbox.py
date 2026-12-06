@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+import requests
+
 from .base import ModemDriver
 from .format_compat import unwrap
 from .formats.fritzbox import parse_fritzbox_data_lua
@@ -16,8 +18,8 @@ log = logging.getLogger("docsis.driver.fritzbox")
 class FritzBoxDriver(ModemDriver):
     """Driver for AVM FritzBox cable modems.
 
-    Manages SID-based authentication. The SID is refreshed on every
-    login() call to avoid session expiry issues.
+    Reuses an active SID across polling cycles and only re-authenticates
+    once the FritzBox reports it as expired.
     """
 
     FORMAT_FAMILIES = ("fritzbox_data_lua",)
@@ -27,10 +29,20 @@ class FritzBoxDriver(ModemDriver):
         self._sid: str | None = None
 
     def login(self) -> None:
+        if self._sid and fb.is_session_valid(self._url, self._sid):
+            return
         self._sid = fb.login(self._url, self._user, self._password)
 
     def get_docsis_data(self) -> DocsisData:
-        return unwrap(parse_fritzbox_data_lua(fb.get_docsis_data(self._url, self._sid)), log)
+        try:
+            raw = fb.get_docsis_data(self._url, self._sid)
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code not in (401, 403):
+                raise
+            self._sid = None
+            self._sid = fb.login(self._url, self._user, self._password)
+            raw = fb.get_docsis_data(self._url, self._sid)
+        return unwrap(parse_fritzbox_data_lua(raw), log)
 
     def get_device_info(self) -> DeviceInfo:
         info = fb.get_device_info(self._url, self._sid)

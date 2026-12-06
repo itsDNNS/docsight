@@ -37,6 +37,8 @@ class SegmentUtilizationCollector(Collector):
         self._storage = SegmentUtilizationStorage(storage.db_path)
         self._web = web
         self._last_maintenance: float = 0.0
+        self._sid: str | None = None
+        self._sid_key: tuple[str, object, object] | None = None
 
     @property
     def name(self):
@@ -47,21 +49,31 @@ class SegmentUtilizationCollector(Collector):
 
     def collect(self):
         url = (self._config.get("modem_url") or "").rstrip("/")
+        user = self._config.get("modem_user")
+        password = self._config.get("modem_password")
+        cred_key = (url, user, password)
         try:
-            sid = fb.login(
-                url,
-                self._config.get("modem_user"),
-                self._config.get("modem_password"),
-            )
+            if self._sid_key != cred_key or not self._sid or not fb.is_session_valid(url, self._sid):
+                self._sid = fb.login(url, user, password)
+                self._sid_key = cred_key
         except Exception as e:
             return CollectorResult(source=self.name, success=False, error=str(e))
 
         try:
             resp = requests.get(
                 f"{url}/api/v0/monitor/segment/0",
-                headers={"AUTHORIZATION": f"AVM-SID {sid}"},
+                headers={"AUTHORIZATION": f"AVM-SID {self._sid}"},
                 timeout=15,
             )
+            if resp.status_code in (401, 403):
+                self._sid = None
+                self._sid = fb.login(url, user, password)
+                self._sid_key = cred_key
+                resp = requests.get(
+                    f"{url}/api/v0/monitor/segment/0",
+                    headers={"AUTHORIZATION": f"AVM-SID {self._sid}"},
+                    timeout=15,
+                )
             resp.raise_for_status()
         except Exception as e:
             return CollectorResult(source=self.name, success=False, error=f"API request failed: {e}")
