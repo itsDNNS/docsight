@@ -1,5 +1,6 @@
 """Tests for fritzbox_cable segment utilization collector."""
 
+import time
 from unittest.mock import patch, MagicMock
 import pytest
 from app.collectors.segment_utilization import SegmentUtilizationCollector
@@ -103,6 +104,46 @@ class TestCollect:
         assert result.data["us_total"] == pytest.approx(11.4)
         assert result.data["ds_own"] == pytest.approx(0.05)
         assert result.data["us_own"] == pytest.approx(0.17)
+
+    @patch("app.collectors.segment_utilization.requests")
+    @patch("app.collectors.segment_utilization.fb")
+    def test_collect_stores_every_sample_in_one_batch(self, mock_fb, mock_requests, collector):
+        mock_requests.get.return_value.json.return_value = SEGMENT_RESPONSE
+        collector._last_maintenance = time.time()  # keep the samples raw
+        with patch.object(collector._storage, "save_batch", wraps=collector._storage.save_batch) as save_batch:
+            assert collector.collect().success is True
+        save_batch.assert_called_once()
+        assert [row["timestamp"] for row in reversed(collector._storage.get_latest(10))] == [
+            "2026-03-09T14:23:00Z", "2026-03-09T14:24:00Z", "2026-03-09T14:26:00Z",
+        ]
+
+    @patch("app.collectors.segment_utilization.requests")
+    @patch("app.collectors.segment_utilization.fb")
+    def test_collect_drops_a_trailing_slash_of_the_modem_url(self, mock_fb, mock_requests, collector, mock_config):
+        mock_config.get.side_effect = lambda k, d=None: {"modem_url": "http://192.168.178.1/"}.get(k, d)
+        mock_requests.get.return_value.json.return_value = SEGMENT_RESPONSE
+        collector.collect()
+        assert mock_fb.login.call_args.args[0] == "http://192.168.178.1"
+        assert mock_requests.get.call_args.args[0] == "http://192.168.178.1/api/v0/monitor/segment/0"
+
+    @pytest.mark.parametrize("timing", [
+        {"lastSampleTime": None},
+        {"lastSampleTime": 0},
+        {"lastSampleTime": -60},
+        {"lastSampleTime": True},
+        {"lastSampleTime": "1773066360"},
+        {"sampleInterval": 0},
+        {"sampleInterval": "60000"},
+    ])
+    @patch("app.collectors.segment_utilization.requests")
+    @patch("app.collectors.segment_utilization.fb")
+    def test_collect_rejects_invalid_sample_timing(self, mock_fb, mock_requests, collector, timing):
+        body = {key: value for key, value in {**SEGMENT_RESPONSE, **timing}.items() if value is not None}
+        mock_requests.get.return_value.json.return_value = body
+        result = collector.collect()
+        assert result.success is False
+        assert "Invalid sample timing" in result.error
+        assert collector._storage.get_latest(10) == []
 
     @patch("app.collectors.segment_utilization.fb")
     def test_collect_login_failure(self, mock_fb, collector):

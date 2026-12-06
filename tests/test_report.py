@@ -59,6 +59,19 @@ def test_generate_report_no_snapshots():
     assert pdf[:5] == b"%PDF-"
 
 
+def test_generate_incident_report_without_observed_bounds(monkeypatch):
+    from app.modules.reports import report
+
+    aggregate = report._aggregate_report_period
+
+    def without_bounds(*args):
+        period_aggregate, start, end = aggregate(*args)
+        return {**period_aggregate, "first_observed_at": None, "last_observed_at": None}, start, end
+
+    monkeypatch.setattr(report, "_aggregate_report_period", without_bounds)
+    assert generate_incident_report({"name": "Outage"}, [], MOCK_SNAPSHOTS, [], [])[:5] == b"%PDF-"
+
+
 def test_report_worst_values_keep_raw_mixed_counter_totals():
     analysis = {
         **MOCK_ANALYSIS,

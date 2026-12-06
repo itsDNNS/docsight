@@ -15,6 +15,7 @@ from app.web import _shell_nav_context, _web_link
     ("smokeping.lan/smokeping", ""),
     ("", ""),
     (None, ""),
+    ("http://[", ""),
 ])
 def test_only_web_addresses_become_links(value, expected):
     assert _web_link(value) == expected

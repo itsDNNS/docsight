@@ -218,11 +218,8 @@ def apply_module_i18n(module_id: str, catalogs: dict[str, dict[str, Any]]) -> No
         target_langs.add("en")
     for lang in sorted(target_langs):
         data = dict(fallback)
-        if lang != "en":
-            data.update(catalogs.get(lang, {}))
-        elif "en" in catalogs:
-            data = catalogs["en"]
-        elif not data:
+        data.update(catalogs.get(lang, {}))
+        if not data:
             continue
         _TRANSLATIONS.setdefault(lang, {})
         merged = 0

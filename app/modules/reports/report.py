@@ -973,7 +973,8 @@ def generate_incident_report(incident, entries, snapshots, speedtests, bnetz_lis
     if snapshots:
         complaint = _complaint_findings(
             s, isp, period_aggregate["worst"], len(snapshots),
-            period_aggregate["first_observed_at"][:10], period_aggregate["last_observed_at"][:10],
+            (period_aggregate.get("first_observed_at") or "")[:10],
+            (period_aggregate.get("last_observed_at") or "")[:10],
         )
     else:
         complaint = (

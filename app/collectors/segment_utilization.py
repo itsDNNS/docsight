@@ -1,6 +1,7 @@
 """Segment utilization collector for FritzBox cable modems."""
 
 import logging
+import math
 import time
 
 import requests
@@ -23,6 +24,10 @@ def _last_non_null(values):
     return None
 
 
+def _positive_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
 class SegmentUtilizationCollector(Collector):
     """Polls FritzBox /api/v0/monitor/segment/0 for cable segment utilization."""
 
@@ -41,7 +46,7 @@ class SegmentUtilizationCollector(Collector):
         return self._config.get("modem_type") == "fritzbox" and self._config.is_segment_utilization_enabled()
 
     def collect(self):
-        url = self._config.get("modem_url")
+        url = (self._config.get("modem_url") or "").rstrip("/")
         try:
             sid = fb.login(
                 url,
@@ -67,12 +72,17 @@ class SegmentUtilizationCollector(Collector):
             own = next(d for d in data_items if d["type"] == "own")
             total = next(d for d in data_items if d["type"] == "total")
 
-            last_sample_time = body.get("lastSampleTime", 0)
+            last_sample_time = body.get("lastSampleTime")
             sample_interval_ms = body.get("sampleInterval", 60000)
+            if not _positive_number(last_sample_time) or not _positive_number(sample_interval_ms):
+                return CollectorResult(
+                    source=self.name, success=False,
+                    error=f"Invalid sample timing: lastSampleTime={last_sample_time!r}, sampleInterval={sample_interval_ms!r}",
+                )
             sample_interval_s = sample_interval_ms / 1000
             n_samples = len(total["downstream"])
 
-            saved = 0
+            rows = []
             for i in range(n_samples):
                 ds_t = total["downstream"][i]
                 us_t = total["upstream"][i]
@@ -81,9 +91,8 @@ class SegmentUtilizationCollector(Collector):
                 if ds_t is None and us_t is None:
                     continue
                 sample_epoch = last_sample_time - (n_samples - 1 - i) * sample_interval_s
-                ts = epoch_to_utc(sample_epoch)
-                self._storage.save_at(ts, ds_t, us_t, ds_o, us_o)
-                saved += 1
+                rows.append((epoch_to_utc(sample_epoch), ds_t, us_t, ds_o, us_o))
+            saved = self._storage.save_batch(rows)
 
             ds_total = _last_non_null(total["downstream"])
             us_total = _last_non_null(total["upstream"])

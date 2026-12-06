@@ -4,7 +4,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from html import unescape
+from html import escape, unescape
 from pathlib import Path
 
 import pytest
@@ -1637,6 +1637,8 @@ class TestHomeOverview:
         # Home's refresh tag stays the same until a new speedtest arrives.
         etag = client.get("/?fragment=dashboard&lang=en").headers["ETag"]
         assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 304
+        # The fragment renders without the full glossary, yet matches the tag the page started with.
+        assert f'data-etag="{escape(etag)}"' in client.get("/?lang=en").get_data(as_text=True)
         SpeedtestStorage(storage.db_path).save_speedtest_results([{"id": 26, "timestamp": "2026-11-26T12:00:00Z", "download_mbps": 300}])
         assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 200
 

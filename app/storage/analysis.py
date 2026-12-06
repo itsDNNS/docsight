@@ -5,6 +5,7 @@ import json
 from app.channel_selector import match_channel, match_channels
 
 from ..error_counters import uncorrectable_channels
+from ..runtime import derived_storage_for
 from ..tz import utc_cutoff
 from .error_counters import unwrap_uint32_counter_series
 from .events import decode_details
@@ -68,7 +69,7 @@ class AnalysisMethods:
 
         if "speedtest" in sources:
             from app.modules.speedtest.storage import SpeedtestStorage
-            for st in SpeedtestStorage(self.db_path).get_speedtest_in_range(start_ts, end_ts):
+            for st in derived_storage_for(SpeedtestStorage, self.db_path).get_speedtest_in_range(start_ts, end_ts):
                 download_mbps = st.get("download_mbps")
                 timeline.append({
                     "timestamp": st["timestamp"],
@@ -104,7 +105,7 @@ class AnalysisMethods:
 
         if "bnetz" in sources:
             from app.modules.bnetz.storage import BnetzStorage
-            for m in BnetzStorage(self.db_path).get_bnetz_in_range(start_ts, end_ts):
+            for m in derived_storage_for(BnetzStorage, self.db_path).get_bnetz_in_range(start_ts, end_ts):
                 timeline.append({
                     "timestamp": m["timestamp"],
                     "source": "bnetz",
@@ -148,7 +149,7 @@ class AnalysisMethods:
         # Segment utilization
         if "segment" in sources:
             from app.storage.segment_utilization import SegmentUtilizationStorage
-            for row in SegmentUtilizationStorage(self.db_path).get_range(start_ts, end_ts):
+            for row in derived_storage_for(SegmentUtilizationStorage, self.db_path).get_range(start_ts, end_ts):
                 timeline.append({
                     "timestamp": row["timestamp"],
                     "source": "segment",
@@ -207,11 +208,7 @@ class AnalysisMethods:
         direction: 'ds' or 'us'. Returns keyed lists of channel history rows."""
         selectors = list(selectors or [])
         channel_ids = [int(c) for c in channel_ids]
-        targets = (
-            [(selector, {"selector": selector}) for selector in selectors]
-            if selectors
-            else [(channel_id, {"channel_id": channel_id}) for channel_id in channel_ids]
-        )
+        target_keys = selectors if selectors else channel_ids
         cutoff = utc_cutoff(hours=hours) if hours is not None else utc_cutoff(days=days)
         col = "ds_channels_json" if direction == "ds" else "us_channels_json"
         with self._read() as conn:
@@ -219,7 +216,7 @@ class AnalysisMethods:
                 f"SELECT timestamp, {col} FROM snapshots WHERE timestamp >= ? ORDER BY timestamp",
                 (cutoff,),
             ).fetchall()
-        results = {key: [] for key, _match_args in targets}
+        results = {key: [] for key in target_keys}
         for ts, channels_json in rows:
             channels = json.loads(channels_json)
             matches = match_channels(
@@ -227,7 +224,7 @@ class AnalysisMethods:
                 selectors=selectors if selectors else None,
                 channel_ids=channel_ids if not selectors else None,
             )
-            for key, _match_args in targets:
+            for key in target_keys:
                 channel = matches.get(key)
                 if channel is not None:
                     results[key].append(

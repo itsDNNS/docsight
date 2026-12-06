@@ -86,3 +86,44 @@ def test_consistent_copy_parameterizes_destination_with_quote(tmp_path):
     assert sqlite_owner.verify_database(str(destination)) == "ok"
     with sqlite3.connect(destination) as conn:
         assert conn.execute("SELECT value FROM records").fetchall() == [("kept",)]
+
+
+def test_write_transaction_switches_each_database_file_to_wal_once(tmp_path, monkeypatch):
+    db_path = tmp_path / "wal.db"
+    statements = []
+    connect = sqlite_owner.connect_sqlite
+
+    def traced(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(sqlite_owner, "connect_sqlite", traced)
+    for _ in range(2):
+        with sqlite_owner.write_transaction(str(db_path)) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS records (value TEXT)")
+    assert statements.count("PRAGMA journal_mode=WAL") == 1
+
+    # A database file put in place of the old one is switched again.
+    replacement = tmp_path / "replacement.db"
+    setup = sqlite3.connect(replacement)
+    setup.execute("CREATE TABLE records (value TEXT)")
+    setup.commit()
+    setup.close()
+    replacement.replace(db_path)
+    with sqlite_owner.write_transaction(str(db_path)) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert statements.count("PRAGMA journal_mode=WAL") == 2
+
+    # Restoring contents in place keeps the file, so the next write checks WAL again explicitly.
+    sqlite_owner.replace_contents(str(tmp_path / "replacement-source.db"), str(db_path))
+    with sqlite_owner.write_transaction(str(db_path)):
+        pass
+    assert statements.count("PRAGMA journal_mode=WAL") == 3
+
+
+def test_wal_cache_does_not_grow_with_temporary_databases(tmp_path, monkeypatch):
+    monkeypatch.setattr(sqlite_owner, "_wal_initialized", {f"/gone/{i}.db": (0, i) for i in range(64)})
+    with sqlite_owner.write_transaction(str(tmp_path / "new.db")):
+        pass
+    assert list(sqlite_owner._wal_initialized) == [str((tmp_path / "new.db").resolve())]

@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 
-from app.runtime import DerivedStorageCache, RuntimeState
+from app.runtime import DerivedStorageCache, RuntimeState, derived_storage_for
 
 
 def test_runtime_state_preserves_update_and_reset_semantics():
@@ -52,3 +52,16 @@ def test_drop_storages_keeps_short_tuple_and_other_keys():
 
     assert cache.value((dict, "/a.db"), None) is None
     assert all(cache.value(key, None) is not None for key in kept)
+
+
+class Storage:
+    def __init__(self, db_path):
+        self.db_path = db_path
+
+
+def test_derived_storage_for_is_cached_per_app_only(app):
+    assert derived_storage_for(Storage, "/a.db") is not derived_storage_for(Storage, "/a.db")
+    with app.app_context():
+        cached = derived_storage_for(Storage, "/a.db")
+        assert derived_storage_for(Storage, "/a.db") is cached
+        assert derived_storage_for(Storage, "/b.db") is not cached

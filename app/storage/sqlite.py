@@ -30,6 +30,34 @@ def connect_sqlite(db_path: str, **kwargs: Any) -> sqlite3.Connection:
 _transaction_state = threading.local()
 _write_locks: "weakref.WeakValueDictionary[str, threading.RLock]" = weakref.WeakValueDictionary()
 _write_locks_guard = threading.Lock()
+# File identity (st_dev, st_ino) per resolved path whose journal mode is already WAL.
+_wal_initialized: dict[str, tuple[int, int]] = {}
+
+
+def _file_identity(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def _ensure_wal(conn: sqlite3.Connection, db_path: str, resolved_path: str) -> None:
+    """Switch to WAL once per database file; a replaced file is switched again."""
+    if db_path == ":memory:":
+        conn.execute("PRAGMA journal_mode=WAL")
+        return
+    identity = _file_identity(resolved_path)
+    with _write_locks_guard:
+        if identity is not None and _wal_initialized.get(resolved_path) == identity:
+            return
+    conn.execute("PRAGMA journal_mode=WAL")
+    identity = _file_identity(resolved_path)
+    if identity is not None:
+        with _write_locks_guard:
+            if len(_wal_initialized) >= 64:  # backup and restore copies use a new path each time
+                _wal_initialized.clear()
+            _wal_initialized[resolved_path] = identity
 
 
 def database_write_lock(db_path: str) -> threading.RLock:
@@ -113,7 +141,7 @@ def write_transaction(
                 isolation_level=None,
             )
             _apply_common_policy(conn, busy_timeout_ms)
-            conn.execute("PRAGMA journal_mode=WAL")
+            _ensure_wal(conn, db_path, resolved_path)
             conn.execute("BEGIN IMMEDIATE")
             try:
                 yield conn
@@ -176,6 +204,9 @@ def replace_contents(source_path: str, target_path: str) -> None:
     A damaged target cannot take a copy, so it is replaced as a file instead.
     """
     deadline = time.monotonic() + DEFAULT_SQLITE_TIMEOUT_SECONDS
+    resolved_target = str(Path(target_path).expanduser().resolve())
+    with _write_locks_guard:
+        _wal_initialized.pop(resolved_target, None)
 
     def give_up_when_locked_too_long(_status, _remaining, _total):
         if time.monotonic() > deadline:
