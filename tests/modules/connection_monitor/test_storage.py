@@ -497,6 +497,30 @@ class TestAggregation:
         storage.aggregate_raw_to_buckets(tid, cutoff=base + 60, tz_name="UTC", bucket_seconds=60)
         assert storage.get_aggregated_samples(tid, bucket_seconds=60)[0]["p95_latency_ms"] == 19.0
 
+    @pytest.mark.parametrize(("max_points", "expected_len"), [(5, 5), (50, 30)])
+    def test_compress_samples_streams_iterables_identically(self, storage, max_points, expected_len):
+        """Streaming an ordered iterator through _compress_samples matches list compression."""
+        tid = storage.create_target("Test", "1.1.1.1")
+        base = 1700000000.0
+        storage.save_samples([
+            {"target_id": tid, "timestamp": base + i * 10, "latency_ms": None if i % 7 == 0 else float(10 + i),
+             "timeout": i % 7 == 0, "probe_method": "tcp"}
+            for i in range(30)
+        ])
+        as_list = storage.get_samples(tid)
+        as_stream = (
+            {"timestamp": ts, "latency_ms": lat, "timeout": to}
+            for ts, lat, to in storage.iter_samples(tid, start=base, end=base + 300)
+        )
+        expected = _compress_samples(as_list, base, base + 300, max_points=max_points)
+        streamed = _compress_samples(as_stream, base, base + 300, max_points=max_points)
+        assert len(streamed) == expected_len
+        if expected_len < 30:
+            assert streamed == expected
+            assert streamed[-1]["timestamp"] + streamed[-1]["bucket_seconds"] >= base + 290
+        else:
+            assert [s["timestamp"] for s in streamed] == [s["timestamp"] for s in expected]
+
     @pytest.mark.parametrize("roll_up", [False, True])
     def test_a_cutoff_inside_a_bucket_never_splits_it(self, storage, roll_up):
         """Runs whose cutoff falls inside a bucket keep that bucket whole instead of overwriting it with a part."""

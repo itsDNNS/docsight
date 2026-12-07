@@ -204,10 +204,10 @@ class TestSamplesAPI:
         c, storage = client
         tid = storage.create_target("Test", "1.1.1.1")
 
-        with patch.object(storage, "get_samples", return_value=[]) as get_samples:
+        with patch.object(storage, "iter_samples", return_value=iter(())) as iter_samples:
             c.get(f"/api/connection-monitor/samples/{tid}?{query}&resolution=raw")
 
-        assert get_samples.call_args.kwargs["limit"] == limit
+        assert iter_samples.call_args.kwargs["limit"] == limit
 
     @pytest.mark.parametrize("route", ["samples/{tid}", "outages/{tid}", "traces/{tid}", "stats"])
     @pytest.mark.parametrize("query", ["start=nan&end=1", "start=0&end=inf", "start=-inf"])
@@ -514,6 +514,63 @@ class TestSamplesResolution:
         assert "packet_loss_pct" in data["samples"][0]
         assert sum(sample["sample_count"] for sample in data["samples"]) == 120
         assert {sample["bucket_seconds"] for sample in data["samples"]} == {12}
+
+    @pytest.mark.parametrize(
+        ("query", "max_buckets", "include_agg"),
+        [
+            ("start={start}&end={end}&limit=0&max_points=6", 6, False),
+            ("start={start}&end={end}&limit=0&resolution=raw&max_points=6", 6, False),
+            ("limit=0&max_points=6", 6, False),
+            ("start={old_start}&end={end}&limit=0&max_points=10", 10, True),
+        ],
+    )
+    def test_max_points_covers_full_range_past_raw_cap(
+        self, client, monkeypatch, query, max_buckets, include_agg
+    ):
+        """With max_points, raw rows past _MAX_SAMPLES must still be compressed up to end."""
+        c, storage = client
+        monkeypatch.setattr("app.modules.connection_monitor.routes._MAX_SAMPLES", 20)
+        tid = storage.create_target("Test", "1.1.1.1")
+        end = time.time()
+        start = end - 600
+        storage.save_samples([
+            {
+                "target_id": tid, "timestamp": start + i * 10,
+                "latency_ms": None if i % 15 == 0 else float(10 + (i % 7)),
+                "timeout": i % 15 == 0, "probe_method": "tcp",
+            }
+            for i in range(60)
+        ])
+        expected_count = 60
+        if include_agg:
+            with storage._write() as conn:
+                conn.execute(
+                    """INSERT INTO connection_samples_aggregated
+                       (target_id, bucket_start, bucket_seconds, avg_latency_ms,
+                        min_latency_ms, max_latency_ms, p95_latency_ms, packet_loss_pct, sample_count)
+                       VALUES (?, ?, 60, 15.0, 10.0, 20.0, 18.0, 0.0, 12)""",
+                    (tid, end - 8 * 86400),
+                )
+            expected_count += 12
+
+        qs = query.format(start=start, end=end, old_start=end - 9 * 86400)
+        resp = c.get(f"/api/connection-monitor/samples/{tid}?{qs}")
+        assert resp.status_code == 200
+        data = resp.get_json()
+        samples = data["samples"]
+        assert 1 <= len(samples) <= max_buckets
+        assert sum(s["sample_count"] for s in samples) == expected_count
+        # Last bucket must reach the newest raw sample instead of stopping at _MAX_SAMPLES.
+        assert samples[-1]["timestamp"] + samples[-1]["bucket_seconds"] >= start + 590
+        if include_agg:
+            assert data["meta"]["tiers_used"] == ["raw", "1min"]
+            assert data["meta"]["mixed"] is True
+        else:
+            assert data["meta"]["tiers_used"] == ["raw"]
+
+        # Without max_points, _MAX_SAMPLES still caps raw responses.
+        uncapped_check = c.get(f"/api/connection-monitor/samples/{tid}?start={start}&end={end}&limit=0").get_json()
+        assert len(uncapped_check["samples"]) == 20
 
 
 class TestPinnedDaysAPI:

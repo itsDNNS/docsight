@@ -8,8 +8,10 @@ import math
 import os
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import datetime, timezone
+from itertools import chain, islice
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Blueprint, jsonify, request, Response
@@ -233,28 +235,64 @@ _RESOLUTION_MAP = {
 }
 
 
-def _compress_samples(samples: list[dict], start: float | None, end: float | None, max_points: int | None) -> list[dict]:
-    """Downsample chart samples to keep browser payloads bounded."""
-    if not max_points or max_points <= 0 or len(samples) <= max_points:
-        return samples
+def _finalize_bucket(bucket: dict, bucket_seconds: int) -> dict:
+    p95_values = bucket["p95_values"]
+    p95_values.sort()
+    return {
+        "timestamp": bucket["timestamp"],
+        "bucket_seconds": bucket_seconds,
+        "latency_ms": bucket["latency_sum"] / bucket["latency_count"] if bucket["latency_count"] else None,
+        "min_latency_ms": bucket["min_latency_ms"],
+        "max_latency_ms": bucket["max_latency_ms"],
+        "p95_latency_ms": p95_values[p95_index(len(p95_values))] if p95_values else None,
+        "packet_loss_pct": round(bucket["loss_weight"] / bucket["sample_count"], 2) if bucket["sample_count"] else 0.0,
+        "sample_count": bucket["sample_count"],
+    }
 
-    range_start = start if start is not None else samples[0]["timestamp"]
-    range_end = end if end is not None else samples[-1]["timestamp"]
+
+def _compress_samples(samples: Iterable[dict], start: float | None, end: float | None, max_points: int | None) -> list[dict]:
+    """Downsample time-ordered chart samples to keep browser payloads bounded."""
+    if not max_points or max_points <= 0:
+        return list(samples)
+
+    stream = iter(samples)
+    if start is None or end is None:
+        materialized = list(stream)
+        if len(materialized) <= max_points:
+            return materialized
+        range_start = start if start is not None else materialized[0]["timestamp"]
+        range_end = end if end is not None else materialized[-1]["timestamp"]
+        stream = iter(materialized)
+    else:
+        # Buffer at most max_points + 1 samples so sparse ranges stay uncompressed without materialising large streams.
+        head = list(islice(stream, max_points + 1))
+        if len(head) <= max_points:
+            return head
+        range_start, range_end = start, end
+        stream = chain(head, stream)
+
     bucket_seconds = max(1, math.ceil(max(range_end - range_start, 1) / max_points))
-    buckets: dict[int, dict] = {}
+    compressed: list[dict] = []
+    current_idx: int | None = None
+    bucket: dict | None = None
 
-    for sample in samples:
+    for sample in stream:
         bucket_idx = int((sample["timestamp"] - range_start) // bucket_seconds)
-        bucket = buckets.setdefault(bucket_idx, {
-            "timestamp": range_start + bucket_idx * bucket_seconds,
-            "sample_count": 0,
-            "loss_weight": 0.0,
-            "latency_sum": 0.0,
-            "latency_count": 0,
-            "min_latency_ms": None,
-            "max_latency_ms": None,
-            "p95_values": [],
-        })
+        if bucket_idx != current_idx:
+            # Flush finished buckets as we stream so only one bucket's p95 list stays in memory.
+            if bucket is not None:
+                compressed.append(_finalize_bucket(bucket, bucket_seconds))
+            current_idx = bucket_idx
+            bucket = {
+                "timestamp": range_start + bucket_idx * bucket_seconds,
+                "sample_count": 0,
+                "loss_weight": 0.0,
+                "latency_sum": 0.0,
+                "latency_count": 0,
+                "min_latency_ms": None,
+                "max_latency_ms": None,
+                "p95_values": [],
+            }
 
         sample_count = sample.get("sample_count") or 1
         loss_pct = sample.get("packet_loss_pct")
@@ -292,29 +330,8 @@ def _compress_samples(samples: list[dict], start: float | None, end: float | Non
         if p95_latency is not None:
             bucket["p95_values"].append(p95_latency)
 
-    compressed = []
-    for bucket in [buckets[idx] for idx in sorted(buckets)]:
-        latency_count = bucket["latency_count"]
-        avg_latency = None
-        if latency_count > 0:
-            avg_latency = bucket["latency_sum"] / latency_count
-
-        p95_latency = None
-        if bucket["p95_values"]:
-            bucket["p95_values"].sort()
-            p95_latency = bucket["p95_values"][p95_index(len(bucket["p95_values"]))]
-
-        compressed.append({
-            "timestamp": bucket["timestamp"],
-            "bucket_seconds": bucket_seconds,
-            "latency_ms": avg_latency,
-            "min_latency_ms": bucket["min_latency_ms"],
-            "max_latency_ms": bucket["max_latency_ms"],
-            "p95_latency_ms": p95_latency,
-            "packet_loss_pct": round(bucket["loss_weight"] / bucket["sample_count"], 2) if bucket["sample_count"] else 0.0,
-            "sample_count": bucket["sample_count"],
-        })
-
+    if bucket is not None:
+        compressed.append(_finalize_bucket(bucket, bucket_seconds))
     return compressed
 
 
@@ -323,27 +340,29 @@ def _exclusive_upper_bound(value: float) -> float:
     return math.nextafter(value, float("-inf"))
 
 
-def _append_raw_samples(samples: list[dict], raw_rows: list[dict]) -> int:
-    count = 0
-    for s in raw_rows:
-        samples.append({
-            "timestamp": s["timestamp"],
+def _iter_raw_samples(raw_rows, tiers_used: list[str]):
+    seen = False
+    for ts, latency_ms, timeout in raw_rows:
+        if not seen:
+            tiers_used.insert(0, "raw")
+            seen = True
+        yield {
+            "timestamp": ts,
             "bucket_seconds": None,
-            "latency_ms": s["latency_ms"],
+            "latency_ms": latency_ms,
             "min_latency_ms": None,
             "max_latency_ms": None,
             "p95_latency_ms": None,
-            "packet_loss_pct": 100.0 if s["timeout"] else 0.0,
+            "packet_loss_pct": 100.0 if timeout else 0.0,
             "sample_count": 1,
-        })
-        count += 1
-    return count
+        }
 
 
-def _append_aggregated_samples(samples: list[dict], agg_rows: list[dict]) -> int:
-    count = 0
+def _iter_aggregated_samples(agg_rows: list[dict], tier_name: str, tiers_used: list[str]):
+    if agg_rows:
+        tiers_used.insert(0, tier_name)
     for a in agg_rows:
-        samples.append({
+        yield {
             "timestamp": a["bucket_start"],
             "bucket_seconds": a["bucket_seconds"],
             "latency_ms": a["avg_latency_ms"],
@@ -352,9 +371,8 @@ def _append_aggregated_samples(samples: list[dict], agg_rows: list[dict]) -> int
             "p95_latency_ms": a["p95_latency_ms"],
             "packet_loss_pct": a["packet_loss_pct"],
             "sample_count": a["sample_count"],
-        })
-        count += 1
-    return count
+        }
+
 
 @bp.route("/api/connection-monitor/samples/<int:target_id>")
 @require_auth
@@ -392,60 +410,46 @@ def api_get_samples(target_id):
         res_name = resolution
         blended = False
 
-    samples = []
+    # Uncap raw streaming when compressing so max_points covers the full range up to end.
+    raw_limit = 0 if max_points and max_points > 0 else limit
     tiers_used: list[str] = []
 
-    if resolution != "auto" or not has_explicit_range:
-        if bucket_seconds is None:
-            raw = storage.get_samples(target_id, start=start, end=end, limit=limit)
-            if _append_raw_samples(samples, raw):
-                tiers_used.append("raw")
-        else:
-            agg = storage.get_aggregated_samples(
-                target_id, bucket_seconds=bucket_seconds, start=start, end=end,
-            )
-            if _append_aggregated_samples(samples, agg):
-                tiers_used.append(res_name)
-    else:
+    def _stream_samples():
+        if resolution != "auto" or not has_explicit_range:
+            if bucket_seconds is None:
+                yield from _iter_raw_samples(
+                    storage.iter_samples(target_id, start=start, end=end, limit=raw_limit), tiers_used,
+                )
+            else:
+                agg = storage.get_aggregated_samples(
+                    target_id, bucket_seconds=bucket_seconds, start=start, end=end,
+                )
+                yield from _iter_aggregated_samples(agg, res_name, tiers_used)
+            return
+
         now_ts = time.time()
-        range_start = start if start is not None else float("-inf")
-        range_end = end if end is not None else now_ts
+        if start > end:
+            return
 
-        if range_start <= range_end:
-            raw_start = max(range_start, now_ts - RAW_MAX_AGE)
-            if raw_start <= range_end:
-                raw = storage.get_samples(target_id, start=raw_start, end=end, limit=limit)
-                if _append_raw_samples(samples, raw):
-                    tiers_used.append("raw")
-
-            agg_60_start = max(range_start, now_ts - AGG_60S_MAX_AGE)
-            agg_60_end = _exclusive_upper_bound(min(range_end, now_ts - RAW_MAX_AGE))
-            if agg_60_start <= agg_60_end:
-                agg_60 = storage.get_aggregated_samples(
-                    target_id, bucket_seconds=60, start=agg_60_start, end=agg_60_end,
+        # Yield oldest-to-newest so the stream stays sorted; insert(0) keeps tiers_used in raw-first order.
+        for tier_name, tier_seconds, tier_start, tier_end in (
+            ("1hr", 3600, start, _exclusive_upper_bound(min(end, now_ts - AGG_300S_MAX_AGE))),
+            ("5min", 300, max(start, now_ts - AGG_300S_MAX_AGE), _exclusive_upper_bound(min(end, now_ts - AGG_60S_MAX_AGE))),
+            ("1min", 60, max(start, now_ts - AGG_60S_MAX_AGE), _exclusive_upper_bound(min(end, now_ts - RAW_MAX_AGE))),
+        ):
+            if (tier_seconds != 3600 or time_range > AGG_300S_MAX_AGE) and tier_start <= tier_end:
+                agg = storage.get_aggregated_samples(
+                    target_id, bucket_seconds=tier_seconds, start=tier_start, end=tier_end,
                 )
-                if _append_aggregated_samples(samples, agg_60):
-                    tiers_used.append("1min")
+                yield from _iter_aggregated_samples(agg, tier_name, tiers_used)
 
-            agg_300_start = max(range_start, now_ts - AGG_300S_MAX_AGE)
-            agg_300_end = _exclusive_upper_bound(min(range_end, now_ts - AGG_60S_MAX_AGE))
-            if agg_300_start <= agg_300_end:
-                agg_300 = storage.get_aggregated_samples(
-                    target_id, bucket_seconds=300, start=agg_300_start, end=agg_300_end,
-                )
-                if _append_aggregated_samples(samples, agg_300):
-                    tiers_used.append("5min")
+        raw_start = max(start, now_ts - RAW_MAX_AGE)
+        if raw_start <= end:
+            yield from _iter_raw_samples(
+                storage.iter_samples(target_id, start=raw_start, end=end, limit=raw_limit), tiers_used,
+            )
 
-            agg_3600_end = _exclusive_upper_bound(min(range_end, now_ts - AGG_300S_MAX_AGE))
-            if time_range > AGG_300S_MAX_AGE and range_start <= agg_3600_end:
-                agg_3600 = storage.get_aggregated_samples(
-                    target_id, bucket_seconds=3600, start=range_start, end=agg_3600_end,
-                )
-                if _append_aggregated_samples(samples, agg_3600):
-                    tiers_used.append("1hr")
-
-    samples.sort(key=lambda s: s["timestamp"])
-    samples = _compress_samples(samples, start=start, end=end, max_points=max_points)
+    samples = _compress_samples(_stream_samples(), start=start, end=end, max_points=max_points)
 
     return jsonify({
         "meta": {

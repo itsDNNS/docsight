@@ -251,6 +251,23 @@ class ConnectionMonitorStorage(DatabaseAccess):
             rows = conn.execute(query, params).fetchall()
             return [dict(r) for r in rows]
 
+    def iter_samples(
+        self,
+        target_id: int,
+        start: float | None = None,
+        end: float | None = None,
+        limit: int = 0,
+    ):
+        """Stream (timestamp, latency_ms, timeout) tuples ordered by timestamp. limit <= 0 means no limit."""
+        where, params = self._build_sample_where(target_id, start=start, end=end)
+        query = f"SELECT timestamp, latency_ms, timeout FROM connection_samples WHERE {where} ORDER BY timestamp"
+        if limit > 0:
+            query += " LIMIT ?"
+            params.append(limit)
+        with self._read() as conn:
+            conn.row_factory = None
+            yield from conn.execute(query, params)
+
     def get_range_stats(
         self,
         target_id: int,
