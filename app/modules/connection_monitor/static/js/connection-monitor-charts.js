@@ -1,9 +1,9 @@
 /**
- * Connection Monitor chart: one thin line per target on a linear latency axis from 0 ms,
- * outages as bands and packet loss as a short strip along the bottom edge.
+ * Connection Monitor chart: one thin average line per target on a linear latency axis from 0 ms,
+ * with a faint min/max band behind bucketed targets, outages as bands and packet loss along the bottom edge.
  * Uses renderChart() from chart-engine.js; dragging zooms and reports the visible period.
  */
-/* global renderChart, charts, zoomPlugin, chartXRange, docsightThemeColor, docsightFormatXAxisLabels */
+/* global renderChart, charts, bandPlugin, zoomPlugin, chartXRange, docsightThemeColor, docsightFormatXAxisLabels */
 var CMCharts = (function() {
     'use strict';
 
@@ -23,6 +23,25 @@ var CMCharts = (function() {
         var top = max * 1.15;
         var step = Math.pow(10, Math.floor(Math.log10(top))) / 2;
         return [0, +(Math.ceil(+(top / step).toPrecision(12)) * step).toPrecision(12)];
+    }
+
+    /* Highest visible value across shown lines (uPlot's dmax) and their bucket max bands in the current x view. */
+    function visibleLatencyMax(u, dmax, bands) {
+        var top = dmax > 0 ? dmax : 0;
+        var keys = Object.keys(bands);
+        if (!u || !keys.length) return top;
+        // uPlot updates series[0].idxs before calling scales.y.range, while u.scales.x still holds the prior range.
+        var idxs = u.series[0].idxs;
+        var i0 = idxs ? idxs[0] : 0;
+        var i1 = idxs ? idxs[1] : u.data[0].length - 1;
+        keys.forEach(function(lineIdx) {
+            if (u.series[lineIdx].show === false) return;
+            var maxData = u.data[bands[lineIdx].maxIdx];
+            for (var i = i0; i <= i1; i++) {
+                if (maxData[i] != null && maxData[i] > top) top = maxData[i];
+            }
+        });
+        return top;
     }
 
     function lossPctOf(sample) {
@@ -143,26 +162,41 @@ var CMCharts = (function() {
 
         var datasets = [];
         var losses = [];
+        var bands = {};
+        var bandPlugins = [];
         allTargetData.forEach(function(td, tIdx) {
             // uPlot series[0] is the x-axis, so this target's line is series datasets.length + 1
             var seriesIdx = datasets.length + 1;
             var byTime = {};
             td.samples.forEach(function(s) { byTime[s.timestamp] = s; });
             lastRender.seriesByTarget[td.target.id] = seriesIdx;
+            var data = [], minData = [], maxData = [], hasBand = false;
+            timestamps.forEach(function(t) {
+                var s = byTime[t];
+                var loss = s ? lossPctOf(s) : 0;
+                if (loss > 0) losses.push({ time: t, pct: loss, seriesIdx: seriesIdx });
+                var hasRange = !!(s && s.min_latency_ms != null && s.max_latency_ms != null);
+                if (hasRange) hasBand = true;
+                data.push(s && s.latency_ms != null ? s.latency_ms : null);
+                minData.push(hasRange ? s.min_latency_ms : null);
+                maxData.push(hasRange ? s.max_latency_ms : null);
+            });
+            var token = seriesToken(tIdx);
             datasets.push({
                 label: td.target.label + (td.target.host ? ' (' + td.target.host + ')' : ''),
-                data: timestamps.map(function(t) {
-                    var s = byTime[t];
-                    if (!s) return null;
-                    var loss = lossPctOf(s);
-                    if (loss > 0) losses.push({ time: t, pct: loss, seriesIdx: seriesIdx });
-                    return s.latency_ms == null ? null : s.latency_ms;
-                }),
-                color: docsightThemeColor(seriesToken(tIdx), 0.95),
+                data: data,
+                color: docsightThemeColor(token, 0.95),
                 lineWidth: 1.5,
                 show: !hiddenTargets[td.target.id],
                 spanGaps: false
             });
+            if (hasBand) {
+                var minIdx = datasets.length + 1, maxIdx = datasets.length + 2;
+                datasets.push({ data: minData, color: 'transparent', label: '_min_' + tIdx, show: false, hideInLegend: true });
+                datasets.push({ data: maxData, color: 'transparent', label: '_max_' + tIdx, show: false, hideInLegend: true });
+                bands[seriesIdx] = { minIdx: minIdx, maxIdx: maxIdx };
+                bandPlugins.push(bandPlugin(minIdx, maxIdx, docsightThemeColor(token, 0.25), seriesIdx));
+            }
         });
 
         // A refresh or redraw keeps the zoom (chart-engine restores it); the view is reported once.
@@ -171,7 +205,7 @@ var CMCharts = (function() {
             renderChart(containerId, labels, datasets, 'line', null, {
                 // Points by time, so a pause in the monitoring shows as a gap.
                 times: timestamps,
-                scales: { y: { range: function(u, dmin, dmax) { return latencyAxisRange(dmax); } } },
+                scales: { y: { range: function(u, dmin, dmax) { return latencyAxisRange(visibleLatencyMax(u, dmax, bands)); } } },
                 // uPlot leaves out ticks that would crowd a short axis; those come as null.
                 yTickCallback: function(v) { return v == null ? '' : v + ' ms'; },
                 zoomable: true,
@@ -183,9 +217,16 @@ var CMCharts = (function() {
                 tooltipLabelCallback: function(ctx) {
                     var val = ctx.parsed.y;
                     if (val == null) return '';
-                    return ctx.dataset.label + ': ' + val.toFixed(1) + ' ms';
+                    var text = ctx.dataset.label + ': ' + val.toFixed(1) + ' ms';
+                    var band = bands[ctx.seriesIndex];
+                    var data = band && charts[containerId] && charts[containerId].data;
+                    if (data) {
+                        var lo = data[band.minIdx][ctx.dataIndex], hi = data[band.maxIdx][ctx.dataIndex];
+                        if (lo != null && hi != null) text += ' (' + lo.toFixed(1) + '\u2013' + hi.toFixed(1) + ')';
+                    }
+                    return text;
                 },
-                plugins: [marksPlugin(outages || [], losses, handlers.onOutage), zoomPlugin(), viewPlugin(handlers.onView)]
+                plugins: [marksPlugin(outages || [], losses, handlers.onOutage), zoomPlugin(), viewPlugin(handlers.onView)].concat(bandPlugins)
             });
         } finally {
             rendering = false;
