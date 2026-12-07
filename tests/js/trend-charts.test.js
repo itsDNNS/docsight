@@ -337,3 +337,31 @@ test('tooltip titles follow the caller points across a gap', () => {
     tooltip.setCursor[0](u);
     assert.equal(made.find(el => el.className === 'uplot-tooltip-time').textContent, 'fourth');
 });
+
+test('tooltip stays inside the plot horizontally across cursor positions and narrow plots', () => {
+    const e = engine();
+    e.document.createElement = () => ({style: {}, appendChild() {}});
+    const hooks = e.tooltipPlugin(['12:00']).hooks;
+    let tooltip;
+    const u = {
+        over: {appendChild(el) { tooltip = el; }, offsetWidth: 0, offsetHeight: 200},
+        series: [{}, {label: 'Target', show: true, stroke: '#fff'}],
+        data: [[0], [10]],
+        cursor: {idx: 0, left: 0, top: 80},
+    };
+    hooks.init[0](u);
+    for (const [plotW, tw, left, expected] of [
+        [350, 223, 35, 47],   // left edge: fits right of cursor
+        [350, 223, 140, 0],   // middle: flip goes negative (-95), clamped to 0
+        [350, 223, 315, 80],  // right edge: flips left and fits
+        [350, 223, 370, 127], // past right edge: clamped so right edge stays in plot
+        [180, 223, 90, 0],    // tooltip wider than plot: starts at 0
+    ]) {
+        u.over.offsetWidth = plotW;
+        tooltip.offsetWidth = tw;
+        tooltip.offsetHeight = 60;
+        u.cursor.left = left;
+        hooks.setCursor[0](u);
+        assert.equal(tooltip.style.left, `${expected}px`, `plotW=${plotW} tw=${tw} left=${left}`);
+    }
+});
