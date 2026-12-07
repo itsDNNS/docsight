@@ -4,25 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
+const chartEngineContext = require('./chart-engine-context');
 
-function engine() {
-    const element = () => ({tagName: 'DIV', style: {}, offsetWidth: 600, offsetHeight: 300, closest: () => null, addEventListener() {}});
-    const elements = new Map();
-    function Chart(options, data) { Object.assign(this, {options, data, destroy() {}}); }
-    Chart.paths = {bars: () => () => {}, stepped: () => () => {}};
-    const context = {
-        document: {
-            getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
-            documentElement: {getAttribute: () => 'dark'},
-        },
-        uPlot: Chart, T: {}, setTimeout: fn => fn(), clearTimeout() {},
-        DOCSightCorrelationData: require('../../app/static/js/correlation-data.js'),
-        ResizeObserver: class { observe() {} disconnect() {} },
-    };
-    context.window = context;
-    vm.runInNewContext(fs.readFileSync('app/static/js/chart-engine.js', 'utf8'), context);
-    return context;
-}
+const engine = () => chartEngineContext({extra: {DOCSightCorrelationData: require('../../app/static/js/correlation-data.js')}});
 
 const row = (timestamp, errors) => ({timestamp, ds_uncorrectable_errors: errors});
 
@@ -363,5 +347,40 @@ test('tooltip stays inside the plot horizontally across cursor positions and nar
         u.cursor.left = left;
         hooks.setCursor[0](u);
         assert.equal(tooltip.style.left, `${expected}px`, `plotW=${plotW} tw=${tw} left=${left}`);
+    }
+});
+
+test('bandPlugin reduces per pixel column, splits polygons at nulls, draws single columns, and hides with its line', () => {
+    const e = engine();
+    for (const [name, xs, min, max, show, expectedPolys, expectedRects] of [
+        ['continuous', [0, 1, 2], [10, 12, 11], [20, 25, 18], true, [[[0, 20], [1, 25], [2, 18], [2, 11], [1, 12], [0, 10]]], []],
+        ['dense pixel columns', [10.1, 10.4, 10.7, 11.2, 12.1], [15, 12, 14, 16, 13], [25, 260, 22, 40, 20], true,
+            [[[10, 260], [11, 40], [12, 20], [12, 13], [11, 14], [10, 12]]], []],
+        ['middle gap', [0, 1, 2, 3, 4], [10, 12, null, 11, 13], [20, 25, null, 18, 22], true,
+            [[[0, 20], [1, 25], [1, 12], [0, 10]], [[3, 18], [4, 22], [4, 13], [3, 11]]], []],
+        ['edge and partial nulls', [0, 1, 2, 3, 4], [null, 10, 12, 14, null], [null, 20, 25, null, null], true,
+            [[[1, 20], [2, 25], [2, 12], [1, 10]]], []],
+        ['isolated bucket', [0, 1, 2], [null, 10, null], [null, 50, null], true, [], [[1, 10, 1, 40]]],
+        ['hidden line', [0, 1], [10, 12], [20, 25], false, [], []],
+    ]) {
+        const polys = [], rects = [];
+        let path = null;
+        const ctx = {
+            save() {}, restore() {}, rect() {}, clip() {}, closePath() {},
+            beginPath() { path = []; },
+            moveTo(x, y) { path.push([x, y]); },
+            lineTo(x, y) { path.push([x, y]); },
+            fill() { polys.push(path); },
+            fillRect(x, y, w, h) { rects.push([x, y, w, h]); },
+        };
+        const u = {
+            ctx, bbox: {left: 0, top: 0, width: 100, height: 100},
+            data: [xs, [], min, max],
+            series: [{}, {show}, {scale: 'y'}, {scale: 'y'}],
+            valToPos: v => v,
+        };
+        e.bandPlugin(2, 3, 'rgba(0,0,0,0.25)', 1).hooks.drawAxes[0](u);
+        assert.deepEqual(polys, expectedPolys, name);
+        assert.deepEqual(rects, expectedRects, name);
     }
 });

@@ -347,41 +347,52 @@ function zoomPlugin() {
 function bandPlugin(minSeriesIdx, maxSeriesIdx, color, lineSeriesIdx) {
     return {
         hooks: {
-            draw: [function(u) {
+            // drawAxes runs after grid lines and before series, so the band sits behind the lines.
+            drawAxes: [function(u) {
                 // A band belongs to its line: hiding the line hides the band.
                 if (lineSeriesIdx && u.series[lineSeriesIdx] && u.series[lineSeriesIdx].show === false) return;
                 var ctx = u.ctx;
                 var minData = u.data[minSeriesIdx];
                 var maxData = u.data[maxSeriesIdx];
                 if (!minData || !maxData) return;
+                var scale = u.series[minSeriesIdx].scale;
                 ctx.save();
                 ctx.beginPath();
                 ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
                 ctx.clip();
                 ctx.fillStyle = color;
-                ctx.beginPath();
-                var started = false;
-                for (var i = 0; i < maxData.length; i++) {
-                    if (maxData[i] != null && minData[i] != null) {
-                        var x = u.valToPos(u.data[0][i], 'x', true);
-                        var y = u.valToPos(maxData[i], u.series[minSeriesIdx].scale, true);
-                        if (!started) {
-                            ctx.moveTo(x, y);
-                            started = true;
+                for (var i = 0; i < minData.length;) {
+                    while (i < minData.length && (minData[i] == null || maxData[i] == null)) i++;
+                    // Collapse points in the same device-pixel column so narrow spikes stay visible.
+                    var cols = [];
+                    for (; i < minData.length && minData[i] != null && maxData[i] != null; i++) {
+                        var x = Math.round(u.valToPos(u.data[0][i], 'x', true));
+                        var prev = cols[cols.length - 1];
+                        if (prev && prev.x === x) {
+                            if (minData[i] < prev.lo) prev.lo = minData[i];
+                            if (maxData[i] > prev.hi) prev.hi = maxData[i];
                         } else {
-                            ctx.lineTo(x, y);
+                            cols.push({x: x, lo: minData[i], hi: maxData[i]});
                         }
                     }
-                }
-                for (var j = minData.length - 1; j >= 0; j--) {
-                    if (maxData[j] != null && minData[j] != null) {
-                        var x2 = u.valToPos(u.data[0][j], 'x', true);
-                        var y2 = u.valToPos(minData[j], u.series[minSeriesIdx].scale, true);
-                        ctx.lineTo(x2, y2);
+                    if (cols.length === 1) {
+                        var yHi = u.valToPos(cols[0].hi, scale, true);
+                        var yLo = u.valToPos(cols[0].lo, scale, true);
+                        ctx.fillRect(cols[0].x, Math.min(yHi, yLo), window.devicePixelRatio || 1, Math.abs(yLo - yHi));
+                    } else if (cols.length > 1) {
+                        ctx.beginPath();
+                        for (var k = 0; k < cols.length; k++) {
+                            var y = u.valToPos(cols[k].hi, scale, true);
+                            if (k === 0) ctx.moveTo(cols[k].x, y);
+                            else ctx.lineTo(cols[k].x, y);
+                        }
+                        for (var j = cols.length - 1; j >= 0; j--) {
+                            ctx.lineTo(cols[j].x, u.valToPos(cols[j].lo, scale, true));
+                        }
+                        ctx.closePath();
+                        ctx.fill();
                     }
                 }
-                ctx.closePath();
-                ctx.fill();
                 ctx.restore();
             }]
         }
@@ -640,7 +651,8 @@ function tooltipPlugin(labels, tooltipLabelCallback) {
                     raw: val,
                     parsed: {y: val},
                     dataset: {label: s.label, yAxisID: s._docsightAxisID},
-                    dataIndex: idx
+                    dataIndex: idx,
+                    seriesIndex: i
                 });
             } else {
                 text = s.label + ': ' + (typeof val === 'number' ? (val === Math.floor(val) && Math.abs(val) >= 1000 ? fmtK(val) : val.toFixed(2)) : val);
