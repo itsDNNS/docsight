@@ -56,30 +56,45 @@ function plotArea(series) {
     };
 }
 
-test('the latency axis runs between the 1-2-5 steps just outside the values', () => {
+test('the latency axis starts at 0 and rounds max + 15% up to half its decade', () => {
     const {api} = charts();
-    assert.deepEqual(Array.from(api.latencyAxisRange([0.8, 2.9, 180])), [0.5, 500]);
-    assert.deepEqual(Array.from(api.latencyAxisRange([1.9, 16, 170])), [1, 200]);
-    assert.deepEqual(Array.from(api.latencyAxisRange([12, 99])), [10, 200]);
-    assert.deepEqual(Array.from(api.latencyAxisRange([12, 40])), [10, 100]);
-    assert.deepEqual(Array.from(api.latencyAxisRange([100])), [50, 500]);
-    assert.deepEqual(Array.from(api.latencyAxisRange([])), [1, 100]);
+    for (const [max, expected] of [
+        [23, [0, 30]],
+        [26, [0, 30]],
+        [27.5, [0, 35]],
+        [1.4, [0, 2]],
+        [16, [0, 20]],
+        [0.05, [0, 0.06]],
+        [180, [0, 250]],
+        [170, [0, 200]],
+        [99, [0, 150]],
+        [40, [0, 50]],
+        [100, [0, 150]],
+        [0, [0, 100]],
+        [null, [0, 100]],
+        [undefined, [0, 100]],
+    ]) {
+        assert.deepEqual(Array.from(api.latencyAxisRange(max)), expected);
+    }
 });
 
-test('one thin line per target on a logarithmic axis, colored from the theme', () => {
+test('one thin line per target on a linear axis from 0 ms, colored from the theme', () => {
     const view = charts();
-    view.render([target(1, raw([1.2, 1.4])), target(2, raw([12, null]))]);
+    view.render([target(1, raw([1.1, 1.4])), target(2, raw([23, null]))]);
     const {datasets, zones, opts} = view.last();
     assert.equal(datasets.length, 2, 'no min/max bands');
     assert.equal(zones, null, 'no threshold zones');
     assert.deepEqual(Array.from(datasets, d => d.color), ['--text-secondary/0.95', '--info/0.95']);
     assert.deepEqual(Array.from(datasets, d => d.lineWidth), [1.5, 1.5]);
-    assert.deepEqual(Array.from(datasets[1].data), [12, null]);
-    assert.equal(opts.scales.y.distr, 3);
-    assert.deepEqual(Array.from(opts.scales.y.range()), [1, 20]);
-    const ticks = [];
-    opts.yAfterBuildTicks({ticks});
-    assert.deepEqual(ticks.map(t => t.value), [1, 10, 20]);
+    assert.deepEqual(Array.from(datasets[1].data), [23, null]);
+    assert.equal(opts.scales.y.distr, undefined);
+    assert.equal(opts.scales.y.log, undefined);
+    assert.equal(opts.yAfterBuildTicks, undefined);
+    // Regression: ~1 ms and ~23 ms targets get [0, 30]; hiding the slower one rescales to [0, 2].
+    assert.deepEqual(Array.from(opts.scales.y.range(null, 1.1, 23)), [0, 30]);
+    assert.deepEqual(Array.from(opts.scales.y.range(null, 1.1, 1.4)), [0, 2]);
+    assert.deepEqual(Array.from(opts.scales.y.range(null, null, null)), [0, 100]);
+    assert.equal(opts.yTickCallback(0), '0 ms');
     assert.equal(opts.yTickCallback(10), '10 ms');
     assert.equal(opts.yTickCallback(null), '', 'a tick left out on a short axis stays blank');
     assert.deepEqual(Array.from(opts.times), [1000, 1005]);
@@ -146,13 +161,13 @@ test('hidden targets stay hidden across renders and redraw repeats the last rend
     assert.equal(view.api.isTargetHidden(2), true);
 });
 
-test('answers faster than the axis floor sit on it; only timeouts leave a gap', () => {
+test('zero and sub-millisecond answers stay exact; only timeouts leave a gap', () => {
     const view = charts();
     view.render([target(1, raw([0, 0.05, null, 3]))]);
     const {datasets, opts} = view.last();
-    assert.deepEqual(Array.from(datasets[0].data), [0.1, 0.1, null, 3]);
-    assert.deepEqual(Array.from(opts.scales.y.range()), [0.1, 5]);
-    assert.equal(opts.tooltipLabelCallback({parsed: {y: 0.1}, dataset: {label: 'Gateway'}}), 'Gateway: \u2264 0.1 ms');
+    assert.deepEqual(Array.from(datasets[0].data), [0, 0.05, null, 3]);
+    assert.deepEqual(Array.from(opts.scales.y.range(null, 0, 3)), [0, 3.5]);
+    assert.equal(opts.tooltipLabelCallback({parsed: {y: 0}, dataset: {label: 'Gateway'}}), 'Gateway: 0.0 ms');
     assert.equal(opts.tooltipLabelCallback({parsed: {y: 3}, dataset: {label: 'Gateway'}}), 'Gateway: 3.0 ms');
 });
 
@@ -186,16 +201,16 @@ function withRealEngine() {
     return context;
 }
 
-test('the real chart engine draws a log axis with fixed ticks and keeps a zoom, reported once', () => {
+test('the real chart engine draws a linear axis with uPlot ticks and keeps a zoom, reported once', () => {
     const context = withRealEngine();
     const views = [];
     const render = () => context.CMCharts.renderCombinedChart('cm-combined-chart', [target(1, raw([0.05, 2, 3]))], 3600, [], {onView: v => views.push(v)});
     render();
     let chart = context.charts['cm-combined-chart'];
-    assert.equal(chart.options.scales.y.distr, 3);
-    assert.deepEqual(Array.from(chart.options.scales.y.range()), [0.1, 5]);
-    assert.deepEqual(Array.from(chart.options.axes[1].splits()), [0.1, 1, 5]);
-    assert.equal(chart.options.axes[1].values(chart, [1])[0], '1 ms');
+    assert.equal(chart.options.scales.y.distr, undefined);
+    assert.deepEqual(Array.from(chart.options.scales.y.range(chart, 0.05, 3)), [0, 3.5]);
+    assert.equal(chart.options.axes[1].splits, undefined);
+    assert.deepEqual(Array.from(chart.options.axes[1].values(chart, [0, 1, 3.5])), ['0 ms', '1 ms', '3.5 ms']);
 
     chart._zoomRange = {min: 1001, max: 1009};
     render();
