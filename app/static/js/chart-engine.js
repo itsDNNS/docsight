@@ -659,6 +659,8 @@ function tooltipPlugin(labels, tooltipLabelCallback) {
         var x = left + 12;
         var y = top - th - 8;
         if (x + tw > plotW) x = left - tw - 12;
+        // Keep the tooltip inside the plot; a tooltip wider than the plot starts at 0.
+        x = Math.max(0, Math.min(x, plotW - tw));
         if (y < 0) y = top + 12;
         if (y + th > plotH) y = plotH - th - 4;
         tooltip.style.left = x + 'px';
