@@ -1,5 +1,5 @@
 /**
- * Connection Monitor chart: one thin line per target on a logarithmic latency axis,
+ * Connection Monitor chart: one thin line per target on a linear latency axis from 0 ms,
  * outages as bands and packet loss as a short strip along the bottom edge.
  * Uses renderChart() from chart-engine.js; dragging zooms and reports the visible period.
  */
@@ -10,9 +10,6 @@ var CMCharts = (function() {
     // Line colors come from the theme; the first target is drawn in a neutral tone. Accent and info
     // look alike in some themes, so the third line takes the warm tone the earlier palette had there.
     var SERIES_TOKENS = ['--text-secondary', '--info', '--warn', '--accent', '--good', '--crit'];
-    var LOG_TICKS = [0.1, 1, 10, 100, 1000, 10000];
-    // A log axis has no zero: faster answers sit on its floor; only timeouts (null) leave a gap.
-    var LOG_FLOOR = 0.1;
     var lastRender = null;
     var rendering = false; // the chart reports its view once it is built, not while it restores a zoom
 
@@ -20,20 +17,12 @@ var CMCharts = (function() {
         return SERIES_TOKENS[index % SERIES_TOKENS.length];
     }
 
-    /* 1-2-5 steps just outside the measured latencies, at least one decade apart. */
-    function niceStep(value, up) {
-        var decade = Math.pow(10, Math.floor(Math.log10(value)));
-        var steps = up ? [1, 2, 5, 10] : [10, 5, 2, 1];
-        return decade * steps.find(function(f) { return up ? f * decade >= value : f * decade <= value; });
-    }
-
-    function latencyAxisRange(values) {
-        var min = Infinity;
-        var max = 0;
-        values.forEach(function(v) { min = Math.min(min, v); max = Math.max(max, v); });
-        if (!max) return [1, 100];
-        var lo = niceStep(Math.max(min / 1.15, LOG_FLOOR), false);
-        return [lo, niceStep(Math.max(max * 1.15, lo * 10), true)];
+    /* 0 ms to max + 15% headroom, rounded up to half its decade (e.g. 26.45 -> 30). */
+    function latencyAxisRange(max) {
+        if (!(max > 0)) return [0, 100];
+        var top = max * 1.15;
+        var step = Math.pow(10, Math.floor(Math.log10(top))) / 2;
+        return [0, +(Math.ceil(+(top / step).toPrecision(12)) * step).toPrecision(12)];
     }
 
     function lossPctOf(sample) {
@@ -154,7 +143,6 @@ var CMCharts = (function() {
 
         var datasets = [];
         var losses = [];
-        var values = [];
         allTargetData.forEach(function(td, tIdx) {
             // uPlot series[0] is the x-axis, so this target's line is series datasets.length + 1
             var seriesIdx = datasets.length + 1;
@@ -168,10 +156,7 @@ var CMCharts = (function() {
                     if (!s) return null;
                     var loss = lossPctOf(s);
                     if (loss > 0) losses.push({ time: t, pct: loss, seriesIdx: seriesIdx });
-                    if (s.latency_ms == null) return null;
-                    var latency = Math.max(s.latency_ms, LOG_FLOOR);
-                    values.push(latency);
-                    return latency;
+                    return s.latency_ms == null ? null : s.latency_ms;
                 }),
                 color: docsightThemeColor(seriesToken(tIdx), 0.95),
                 lineWidth: 1.5,
@@ -180,17 +165,13 @@ var CMCharts = (function() {
             });
         });
 
-        var yRange = latencyAxisRange(values);
         // A refresh or redraw keeps the zoom (chart-engine restores it); the view is reported once.
         rendering = true;
         try {
             renderChart(containerId, labels, datasets, 'line', null, {
                 // Points by time, so a pause in the monitoring shows as a gap.
                 times: timestamps,
-                scales: { y: { distr: 3, log: 10, range: function() { return yRange; } } },
-                yAfterBuildTicks: function(axis) {
-                    LOG_TICKS.concat(yRange).forEach(function(v) { if (v >= yRange[0] && v <= yRange[1] && !axis.ticks.some(function(t) { return t.value === v; })) axis.ticks.push({ value: v }); });
-                },
+                scales: { y: { range: function(u, dmin, dmax) { return latencyAxisRange(dmax); } } },
                 // uPlot leaves out ticks that would crowd a short axis; those come as null.
                 yTickCallback: function(v) { return v == null ? '' : v + ' ms'; },
                 zoomable: true,
@@ -202,7 +183,7 @@ var CMCharts = (function() {
                 tooltipLabelCallback: function(ctx) {
                     var val = ctx.parsed.y;
                     if (val == null) return '';
-                    return ctx.dataset.label + ': ' + (val <= LOG_FLOOR ? '\u2264 ' : '') + val.toFixed(1) + ' ms';
+                    return ctx.dataset.label + ': ' + val.toFixed(1) + ' ms';
                 },
                 plugins: [marksPlugin(outages || [], losses, handlers.onOutage), zoomPlugin(), viewPlugin(handlers.onView)]
             });
