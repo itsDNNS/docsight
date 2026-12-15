@@ -4,6 +4,7 @@ var _modDirection = 'us';
 var _modDays = 7;
 var _modCharts = [];
 var _modIntradayCharts = [];
+var _modRequestSeq = 0;
 
 /* QAM color scheme */
 var QAM_COLORS = {
@@ -162,20 +163,7 @@ function initModulation() {
 }
 
 function updateModulation() {
-    var noData = document.getElementById('modulation-no-data');
-    var overview = document.getElementById('modulation-overview');
-    var intraday = document.getElementById('modulation-intraday');
-    DOCSightEmptyState.hide(noData);
-
-    if (_modDays === 1) {
-        overview.hidden = true;
-        intraday.hidden = false;
-        fetchIntraday('');
-    } else {
-        overview.hidden = false;
-        intraday.hidden = true;
-        fetchOverview();
-    }
+    _fetchModulation(_modDirection, _modDays);
 }
 
 /* No modulation data in the selected range: offer the longest range. */
@@ -199,28 +187,55 @@ function _cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name);
 }
 
-/* ── Overview (multi-day) ── */
-function fetchOverview() {
-    fetch(docsightUrl('/api/modulation/distribution?direction=' + _modDirection + '&days=' + _modDays))
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            var noData = document.getElementById('modulation-no-data');
-            var kpis = document.getElementById('modulation-kpis');
+function _clearModulationContent() {
+    destroyCharts();
+    destroyIntradayCharts();
+    document.getElementById('modulation-kpis').style.display = 'none';
+    document.getElementById('modulation-protocol-groups').textContent = '';
+    document.getElementById('mod-click-hint').hidden = true;
+    document.getElementById('mod-intraday-title').textContent = '';
+    document.getElementById('modulation-intraday-content').textContent = '';
+    updateCapacityHistory(null);
+    document.getElementById('mod-disclaimer').hidden = true;
+}
 
-            if (!data.protocol_groups || data.protocol_groups.length === 0) {
-                _showModulationEmpty(noData);
-                kpis.style.display = 'none';
-                destroyCharts();
-                return;
+/* ── Shared Request Logic (overview + intraday) ── */
+function _fetchModulation(dir, days, dateStr) {
+    var seq = ++_modRequestSeq;
+    var isIntraday = days === 1;
+    var noData = document.getElementById('modulation-no-data');
+    DOCSightEmptyState.hide(noData);
+    _clearModulationContent();
+    document.getElementById('modulation-overview').hidden = isIntraday;
+    document.getElementById('modulation-intraday').hidden = !isIntraday;
+
+    var request = isIntraday
+        ? docsightJson('/api/modulation/intraday?direction=' + dir + (dateStr ? '&date=' + encodeURIComponent(dateStr) : ''))
+        : docsightJson('/api/modulation/distribution?direction=' + dir + '&days=' + days);
+
+    return request
+        .then(function(data) {
+            if (seq !== _modRequestSeq) return;
+            if (isIntraday) {
+                renderIntraday(data);
+            } else {
+                if (!data.protocol_groups || data.protocol_groups.length === 0) {
+                    _showModulationEmpty(noData);
+                    return;
+                }
+                document.getElementById('modulation-kpis').style.display = '';
+                updateOverviewKPIs(data);
+                renderProtocolGroups(data);
             }
-            kpis.style.display = '';
-            updateOverviewKPIs(data);
             updateCapacityHistory(data, rangeLabelForCapacity(data));
-            renderProtocolGroups(data);
             showDisclaimer(data.disclaimer);
-        }).catch(function(err) {
+        })
+        .catch(function(err) {
+            if (seq !== _modRequestSeq) return;
             console.error('Modulation fetch error:', err);
-            DOCSightEmptyState.showError(document.getElementById('modulation-no-data'), {retry: fetchOverview});
+            DOCSightEmptyState.showError(noData, {
+                retry: function() { _fetchModulation(dir, days, dateStr); }
+            });
         });
 }
 
@@ -347,10 +362,7 @@ function updateCapacityHistory(data, rangeLabel) {
 }
 
 function renderProtocolGroups(data) {
-    destroyCharts();
     var container = document.getElementById('modulation-protocol-groups');
-    container.textContent = '';
-
     var groups = data.protocol_groups || [];
     var renderDirection = data.direction || _modDirection;
     groups.forEach(function(pg, idx) {
@@ -618,49 +630,23 @@ function renderGroupTrendChart(pg, idx) {
 
 /* ── Intraday (single day) ── */
 function modDrillIntoDay(dateStr) {
-    document.getElementById('modulation-overview').hidden = true;
-    document.getElementById('modulation-intraday').hidden = false;
-    fetchIntraday(dateStr);
+    _fetchModulation(_modDirection, 1, dateStr);
 }
 
 function modBackToOverview() {
-    document.getElementById('modulation-overview').hidden = false;
-    document.getElementById('modulation-intraday').hidden = true;
-    destroyIntradayCharts();
     if (_modDays === 1) {
         _modDays = 7;
         syncSegments('modulation-range-tabs', function(b) { return parseInt(b.getAttribute('data-days'), 10) === _modDays; });
         _modWriteViewState();
     }
-    fetchOverview();
-}
-
-function fetchIntraday(dateStr) {
-    var url = docsightUrl('/api/modulation/intraday?direction=' + _modDirection);
-    if (dateStr) url += '&date=' + dateStr;
-
-    fetch(url)
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            renderIntraday(data);
-            updateCapacityHistory(data, rangeLabelForCapacity(data));
-            showDisclaimer(data.disclaimer);
-        }).catch(function(err) {
-            console.error('Modulation intraday fetch error:', err);
-            DOCSightEmptyState.showError(document.getElementById('modulation-no-data'), {
-                retry: function() { fetchIntraday(dateStr); }
-            });
-        });
+    updateModulation();
 }
 
 function renderIntraday(data) {
-    destroyIntradayCharts();
     document.getElementById('mod-intraday-title').textContent =
         T['docsight.modulation.intraday_title'] + ' \u2014 ' + data.date;
 
     var container = document.getElementById('modulation-intraday-content');
-    container.textContent = '';
-
     var groups = data.protocol_groups || [];
     if (groups.length === 0) {
         var empty = _el('div', 'view-empty');

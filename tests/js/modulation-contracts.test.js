@@ -63,7 +63,7 @@ function browser(lang = 'en', translations = require('./english-catalog')()) {
         getComputedStyle: () => ({getPropertyValue: () => ''}), uPlot: Chart,
         T: translations, currentLang: lang,
         docsightUrl: url => '/docsight' + url, console: {error: (...args) => assert.fail(args.join(' '))},
-        fetch: url => new Promise(resolve => requests.push({url, resolve})),
+        fetch: url => new Promise((resolve, reject) => requests.push({url, resolve, reject})),
         URLSearchParams, location: {hash: '#modulation'}, history: {replaceState(_state, _title, url) { context.location.hash = url; }},
     };
     context.window = context;
@@ -74,12 +74,20 @@ function browser(lang = 'en', translations = require('./english-catalog')()) {
     context.currentView = 'modulation'; // chart-engine.js starts on 'live'
     vm.runInContext(read('app/static/js/segmented.js'), context);
     vm.runInContext(read('app/static/js/view-state.js'), context);
+    vm.runInContext(read('app/static/js/utils.js'), context);
     vm.runInContext(read('app/modules/modulation/static/main.js'), context);
     return {ids, charts, requests, directions, ranges, context, init: () => context.initModulation(),
-        async reply(data, index = requests.length - 1) {
-            requests[index].resolve({json: async () => data});
+        async reply(data, index = requests.length - 1, {ok = true, status = ok ? 200 : 500, json, reject} = {}) {
+            if (reject) requests[index].reject(reject);
+            else requests[index].resolve({ok, status, json: json || (async () => data)});
             await new Promise(resolve => setImmediate(resolve));
         }};
+}
+
+function intraday(date = '2026-03-02', direction = 'us') {
+    return {date, direction, protocol_groups: [{docsis_version: '3.1', max_qam: '1024QAM', channels: [
+        {channel_id: 1, frequency: 52, health_index: 80, timeline: [{time: '12:00', modulation: '64QAM'}, {time: '12:05', modulation: '256QAM'}]},
+    ]}]};
 }
 
 function overview(direction = 'us', version = '3.1', count = 7) {
@@ -174,25 +182,148 @@ test('controls request fresh ranges and day bars drill into the selected date', 
     await b.reply({date: '2026-03-02', protocol_groups: []});
     assert.equal(b.ids.get('modulation-overview').hidden, true);
     assert.equal(b.ids.get('modulation-intraday').hidden, false);
+    assert.equal(b.ids.get('modulation-protocol-groups').children.length, 0);
+    assert.equal(b.ids.get('modulation-intraday-content').children[0].empty.kind, 'range');
     assert.ok(b.ids.get('mod-intraday-title').textContent.includes('2026-03-02'));
 });
 
+const cap = ds => ({downstream: {status: 'observed', capacity_current_mbps: ds}, upstream: {status: 'observed', capacity_current_mbps: 50}});
+
+function assertCleared(b, prevCharts) {
+    for (const c of prevCharts) assert.equal(c.destroyed, true);
+    assert.equal(b.ids.get('modulation-kpis').style.display, 'none');
+    assert.equal(b.ids.get('modulation-protocol-groups').children.length, 0);
+    assert.equal(b.ids.get('mod-click-hint').hidden, true);
+    assert.equal(b.ids.get('mod-intraday-title').textContent, '');
+    assert.equal(b.ids.get('modulation-intraday-content').children.length, 0);
+    assert.equal(b.ids.get('modulation-capacity-panel').hidden, true);
+    assert.equal(b.ids.get('mod-disclaimer').hidden, true);
+}
+
 for (const version of ['3.0', '3.1']) {
-    test(`a delayed ${version} response owns its palette and legend after direction changes`, async () => {
+    test(`active ${version} response owns palette and group context; switching clears immediately`, async () => {
         const b = browser();
         b.init();
-        b.directions[1].click();
-        await b.reply(overview('us', version), 0);
+        await b.reply({...overview('us', version), capacity_history: cap(100)}, 0);
         assert.ok((version === '3.1' ? red : green).has(b.charts[0].options.series.find(s => s.label === '64QAM').fill));
         assert.ok(b.ids.get('mod-dist-legend-0').textContent.includes(version === '3.1' ? '64QAM and below' : '64QAM is the healthy maximum'));
         const section = b.ids.get('modulation-protocol-groups').children[0];
         assert.equal(section.getAttribute('data-direction'), 'us');
         assert.equal(section.getAttribute('data-docsis-version'), version);
         assert.equal(section.children[0].children[0].textContent, `Upstream DOCSIS ${version} (max 1024QAM)`);
-        await b.reply(overview('ds'), 1);
+
+        const prevCharts = b.charts.slice();
+        b.ranges[2].click();
+        assertCleared(b, prevCharts);
+        b.directions[1].click();
+        await b.reply(overview('us', version, 30), 1);
+        assertCleared(b, prevCharts);
+        await b.reply(overview('ds', '3.0', 30), 2);
         assert.equal(b.charts.at(-2).options.series.find(s => s.label === '64QAM').fill, '#eab308');
+        assert.equal(b.ids.get('modulation-protocol-groups').children[0].getAttribute('data-direction'), 'ds');
+        assert.equal(b.ids.get('mod-kpi-samples').textContent, '30');
     });
 }
+
+const staleReplies = [
+    ['success', isDay => [isDay ? {...intraday('2026-03-01', 'us'), capacity_history: cap(250)} : {...overview('us', '3.1', 30), capacity_history: cap(250)}]],
+    ['empty', isDay => [isDay ? {date: '2026-03-01', protocol_groups: []} : {direction: 'us', protocol_groups: []}]],
+    ['http-401', () => [{error: 'Unauthorized'}, {ok: false, status: 401}]],
+    ['network', () => [null, {reject: new Error('offline')}]],
+];
+for (const [name, staleDay, activeDay, start, next, active] of [
+    ['overview', false, false, b => b.init(), b => b.directions[1].click(), {...overview('ds', '3.0', 7), capacity_history: cap(100)}],
+    ['intraday', true, true, b => b.context.modDrillIntoDay('2026-03-01'), b => b.context.modDrillIntoDay('2026-03-02'), {...intraday('2026-03-02', 'us'), capacity_history: cap(100)}],
+    ['overview-to-intraday', false, true, b => b.init(), b => b.context.modDrillIntoDay('2026-03-02'), {...intraday('2026-03-02', 'us'), capacity_history: cap(100)}],
+    ['intraday-to-overview', true, false, b => b.ranges[0].click(), b => b.context.modBackToOverview(), {...overview('us', '3.1', 7), capacity_history: cap(100)}],
+]) {
+    for (const [kind, makeReply] of staleReplies) {
+        test(`stale ${kind} is ignored after ${name}`, async () => {
+            const b = browser();
+            start(b);
+            next(b);
+            await b.reply(active, 1);
+            const chartsBefore = b.charts.length;
+            const [payload, opts] = makeReply(staleDay);
+            await b.reply(payload, 0, opts);
+
+            assert.equal(b.charts.length, chartsBefore);
+            assert.equal(b.ids.get('modulation-no-data').hidden, true);
+            assert.equal(b.ids.get('modulation-capacity-panel').hidden, false);
+            assert.equal(b.ids.get('mod-cap-ds-current').textContent, '100.0 Mbps');
+            assert.equal(b.ids.get('modulation-intraday').hidden, !activeDay);
+            if (activeDay) assert.ok(b.ids.get('mod-intraday-title').textContent.includes('2026-03-02'));
+            else assert.equal(b.ids.get('modulation-protocol-groups').children[0].getAttribute('data-direction'), active.direction);
+        });
+    }
+}
+
+for (const rejectJson of [false, true]) {
+    test(`stale json() ${rejectJson ? 'rejection' : 'resolution'} is ignored`, async () => {
+        const b = browser();
+        b.init();
+        let settle;
+        await b.reply(null, 0, {json: () => new Promise((res, rej) => { settle = rejectJson ? rej : res; })});
+        b.directions[1].click();
+        await b.reply({...overview('ds', '3.0', 7), capacity_history: cap(100)}, 1);
+        const chartsBefore = b.charts.length;
+        settle(rejectJson ? new Error('bad json') : {...overview('us', '3.1', 30), capacity_history: cap(250)});
+        await new Promise(r => setImmediate(r));
+        assert.equal(b.charts.length, chartsBefore);
+        assert.equal(b.ids.get('mod-cap-ds-current').textContent, '100.0 Mbps');
+        assert.equal(b.ids.get('modulation-no-data').hidden, true);
+    });
+}
+
+for (const [name, isDay, trigger, url, fail, recover] of [
+    ['overview 401', false, b => b.directions[1].click(), '/docsight/api/modulation/distribution?direction=ds&days=7',
+        [{error: 'Unauthorized'}, {ok: false, status: 401}], overview('ds', '3.0', 7)],
+    ['overview network', false, b => b.ranges[2].click(), '/docsight/api/modulation/distribution?direction=us&days=30',
+        [null, {reject: new Error('network')}], overview('us', '3.1', 30)],
+    ['intraday today 401', true, b => b.ranges[0].click(), '/docsight/api/modulation/intraday?direction=us',
+        [{error: 'Unauthorized'}, {ok: false, status: 401}], intraday('2026-03-03', 'us')],
+    ['intraday drilldown 400', true, b => b.context.modDrillIntoDay('2026-03-02'), '/docsight/api/modulation/intraday?direction=us&date=2026-03-02',
+        [{error: 'Invalid date'}, {ok: false, status: 400}], intraday('2026-03-02', 'us')],
+]) {
+    test(`error clears stale state and retries exact selection (${name})`, async () => {
+        const b = browser();
+        b.context.console.error = () => {};
+        b.init();
+        await b.reply({...overview('us', '3.1', 7), capacity_history: cap(100)});
+        if (isDay) {
+            b.context.modDrillIntoDay('2026-03-01');
+            await b.reply({...intraday('2026-03-01', 'us'), capacity_history: cap(100)});
+        }
+        const prevCharts = b.charts.slice();
+        trigger(b);
+        assert.equal(b.requests.at(-1).url, url);
+        assertCleared(b, prevCharts);
+        await b.reply(fail[0], b.requests.length - 1, fail[1]);
+
+        const noData = b.ids.get('modulation-no-data');
+        assert.equal(noData.hidden, false);
+        assert.equal(noData.empty.kind, 'error');
+        assertCleared(b, prevCharts);
+
+        noData.empty.retry();
+        assert.equal(noData.hidden, true);
+        assert.equal(b.requests.at(-1).url, url);
+        await b.reply(recover);
+        assert.equal(noData.hidden, true);
+        assert.equal(b.ids.get(isDay ? 'modulation-intraday-content' : 'modulation-protocol-groups').children.length, 1);
+    });
+}
+
+test('valid empty overview clears old group content', async () => {
+    const b = browser();
+    b.init();
+    await b.reply({...overview('us', '3.1', 7), capacity_history: cap(100)});
+    const prevCharts = b.charts.slice();
+    b.directions[1].click();
+    await b.reply({direction: 'ds', protocol_groups: []});
+    assert.equal(b.ids.get('modulation-no-data').empty.kind, 'range');
+    assertCleared(b, prevCharts);
+});
 
 for (const lang of ['en', 'de']) {
     test(`capacity range, units, localization, coverage and caveats: ${lang}`, async () => {
@@ -230,6 +361,8 @@ for (const lang of ['en', 'de']) {
         b.ranges[0].click();
         assert.equal(b.requests.at(-1).url, '/docsight/api/modulation/intraday?direction=us');
         await b.reply({date: '2026-03-03', protocol_groups: [], capacity_history: data.capacity_history});
+        assert.equal(b.ids.get('modulation-protocol-groups').children.length, 0);
+        assert.equal(b.ids.get('modulation-capacity-panel').hidden, false);
         assert.equal(text('mod-capacity-range-label'), 'Selected day: 2026-03-03');
         summary.unsupported_channel_families = {};
         summary.capacity_current_mbps = null;
