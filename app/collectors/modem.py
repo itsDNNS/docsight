@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import logging
+import threading
 import time
 
 from .base import Collector, CollectorResult
@@ -14,10 +16,16 @@ from ..analyzer import (
 from ..drivers.generic import GenericDriver
 from ..gaming_index import compute_gaming_index
 from ..modem_diagnosis import NoDocsisChannelsError
+from ..storage import sqlite
 from ..types import ConnectionInfo, DeviceInfo
 from ..tz import utc_now
 
 log = logging.getLogger("docsis.collector.modem")
+
+
+class _CollectorStopped(Exception):
+    """Internal abort signal raised when an in-flight collect observes stop()."""
+
 
 def format_uptime(seconds: int) -> str:
     """Format uptime seconds into a human-readable string: Xd Yh Zm."""
@@ -58,6 +66,21 @@ class AnalysisCollector(Collector):
         self._smart_capture = smart_capture
         # Connection count of the publisher when discovery was last sent.
         self._discovery_connection = None
+        self._stopped: threading.Event | None = None
+        self._publish_lock: threading.RLock | None = None
+
+    def _check_stopped(self) -> None:
+        if self._stopped is not None and self._stopped.is_set():
+            raise _CollectorStopped()
+
+    def _publish(self, fn, *args, db_write: bool = False, **kwargs):
+        if self._publish_lock is None:
+            return fn(*args, **kwargs)
+        # Acquire database_write_lock before _publish_lock so stop() never waits on a blocked DB lock.
+        db_lock = sqlite.database_write_lock(self._storage.db_path) if db_write else nullcontext()
+        with db_lock, self._publish_lock:
+            self._check_stopped()
+            return fn(*args, **kwargs)
 
     def _process(self, data, *, is_demo=False) -> CollectorResult:
         previous_analysis = self._storage.get_latest_snapshot()
@@ -78,7 +101,9 @@ class AnalysisCollector(Collector):
         if self._mqtt_pub and self._mqtt_pub.is_connected:
             connection = self._mqtt_pub.connection_count
             if self._discovery_connection != connection:
+                self._check_stopped()
                 self._mqtt_pub.publish_discovery(self._device_info)
+                self._check_stopped()
                 self._mqtt_pub.publish_channel_discovery(
                     analysis["ds_channels"], analysis["us_channels"], self._device_info
                 )
@@ -86,22 +111,28 @@ class AnalysisCollector(Collector):
                 time.sleep(1)
             speedtest = self._web.get_state().get("speedtest_latest")
             gi = compute_gaming_index(speedtest)
+            self._check_stopped()
             self._mqtt_pub.publish_data(analysis, gaming_index=gi)
 
         # Web state + persistent storage; demo snapshots keep no raw modem data.
-        self._web.update_state(analysis=analysis)
-        snapshot_id = self._storage.save_snapshot(analysis, is_demo=is_demo, raw_data=None if is_demo else data)
+        self._publish(self._web.update_state, analysis=analysis)
+        snapshot_id = self._publish(
+            self._storage.save_snapshot, analysis, is_demo=is_demo, raw_data=None if is_demo else data, db_write=True
+        )
 
         # Event detection
         events = self._event_detector.check(analysis, snapshot_id=snapshot_id)
         if events:
-            self._storage.save_events_with_ids(events, is_demo=is_demo)
+            self._publish(self._storage.save_events_with_ids, events, is_demo=is_demo, db_write=True)
             self._log.info(self._events_message, len(events))
             if self._notifier:
+                self._check_stopped()
                 self._notifier.dispatch(events)
             if self._smart_capture:
+                self._check_stopped()
                 self._smart_capture.evaluate(events)
 
+        self._check_stopped()
         return CollectorResult(source=self.name, data=analysis)
 
 
@@ -115,9 +146,23 @@ class ModemCollector(AnalysisCollector):
         self._driver = driver
         self._device_info: DeviceInfo | None = None
         self._connection_info: ConnectionInfo | None = None
+        self._stopped = threading.Event()
+        self._publish_lock = threading.RLock()
         self._event_detector.seed(self._storage.get_latest_snapshot())
 
+    def stop(self) -> None:
+        """Stop this collector and wait only for an already started web/storage write."""
+        self._stopped.set()
+        with self._publish_lock:
+            pass
+
     def collect(self) -> CollectorResult:
+        try:
+            return self._collect()
+        except _CollectorStopped:
+            return CollectorResult(source=self.name, success=False, error="Collector stopped")
+
+    def _collect(self) -> CollectorResult:
         try:
             self._driver.login()
         except Exception as exc:
@@ -133,7 +178,7 @@ class ModemCollector(AnalysisCollector):
                 self._device_info.get("sw_version", "?"),
                 self._device_info.get("docsis_status", "?"),
             )
-        self._web.update_state(device_info=self._device_info)
+        self._publish(self._web.update_state, device_info=self._device_info)
 
         # Device state tracking (reboots, sw updates, IP changes)
         if self._device_info:
@@ -226,17 +271,20 @@ class ModemCollector(AnalysisCollector):
                 })
 
             if events_to_log:
-                self._storage.save_events(events_to_log)
+                self._publish(self._storage.save_events, events_to_log, db_write=True)
                 if self._notifier:
+                    self._check_stopped()
                     self._notifier.dispatch(events_to_log)
 
             # Update the state database to hold the current 'last known' values.
-            self._storage.update_device_state(
+            self._publish(
+                self._storage.update_device_state,
                 uptime if uptime is not None else old_uptime,
                 sw_version if sw_version is not None else old_sw,
                 ipv4 if ipv4 is not None else old_ipv4,
                 ipv6 if ipv6 is not None else old_ipv6,
-                now_iso
+                now_iso,
+                db_write=True,
             )
 
         if self._connection_info is None:
@@ -246,6 +294,6 @@ class ModemCollector(AnalysisCollector):
                 us = (self._connection_info.get("max_upstream_kbps") or 0) // 1000
                 conn_type = self._connection_info.get("connection_type", "")
                 log.info("Connection: %d/%d Mbit/s (%s)", ds, us, conn_type)
-                self._web.update_state(connection_info=self._connection_info)
+                self._publish(self._web.update_state, connection_info=self._connection_info)
 
         return self._process(self._driver.get_docsis_data())

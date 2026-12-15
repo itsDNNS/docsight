@@ -1,9 +1,13 @@
 """Tests for modem collector behavior and error handling."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from operator import attrgetter
+import threading
 from types import SimpleNamespace
 
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 from app import modem_diagnosis
 from app.analyzer import analyze
@@ -18,7 +22,7 @@ from tests.analyzer.factories import make_data, make_ds30, make_us30
 _DEVICE_STATE = {"uptime_seconds": 60000, "sw_version": "1.0", "wan_ipv4": "203.0.113.1", "wan_ipv6": "::1"}
 
 
-def _make_collector(*, driver=None, analyzer_fn=None, mqtt_pub=None, smart_capture=None):
+def _make_collector(*, driver=None, analyzer_fn=None, storage=None, mqtt_pub=None, web=None, notifier=None, smart_capture=None):
     """A ModemCollector over mocks, returned together with each mock."""
     if driver is None:
         driver = MagicMock(spec=ModemDriver)
@@ -33,16 +37,19 @@ def _make_collector(*, driver=None, analyzer_fn=None, mqtt_pub=None, smart_captu
         analyzer_fn = MagicMock(return_value={"ds_channels": [{"channel_id": 1}], "us_channels": [], "summary": {}})
     event_detector = MagicMock()
     event_detector.check.return_value = []
-    storage = MagicMock()
-    storage.get_latest_spike_timestamp.return_value = None
-    storage.get_device_state.return_value = {}
-    web = MagicMock()
+    if storage is None:
+        storage = MagicMock()
+        storage.db_path = "docsis_history.db"
+        storage.get_latest_spike_timestamp.return_value = None
+        storage.get_device_state.return_value = {}
+    if web is None:
+        web = MagicMock()
     collector = ModemCollector(
         driver=driver, analyzer_fn=analyzer_fn, event_detector=event_detector, storage=storage,
-        mqtt_pub=mqtt_pub, web=web, poll_interval=60, smart_capture=smart_capture,
+        mqtt_pub=mqtt_pub, web=web, poll_interval=60, notifier=notifier, smart_capture=smart_capture,
     )
     return SimpleNamespace(collector=collector, driver=driver, analyzer_fn=analyzer_fn, event_detector=event_detector,
-                           storage=storage, web=web, smart_capture=smart_capture)
+                           storage=storage, web=web, notifier=notifier, smart_capture=smart_capture)
 
 
 class TestModemCollector:
@@ -400,3 +407,112 @@ class TestDeviceEventSmartCaptureIsolation:
         m.storage.save_events.assert_not_called()
         m.smart_capture.evaluate.assert_not_called()
         m.storage.update_device_state.assert_called_once()
+
+
+class TestModemCollectorStop:
+    """Regression: after stop(), an in-flight collect writes no further state, snapshot, or events."""
+
+    @staticmethod
+    def _pipeline(*, with_mqtt=True):
+        mqtt = MagicMock(is_connected=with_mqtt, connection_count=1)
+        m = _make_collector(mqtt_pub=mqtt, notifier=MagicMock(), smart_capture=MagicMock())
+        m.storage.get_device_state.return_value = _DEVICE_STATE
+        m.driver.get_device_info.return_value = {**_DEVICE_STATE, "uptime_seconds": 500, "reboot_reason": "power cycle"}
+        m.event_detector.check.return_value = [{"type": "power_change"}]
+        writes = (
+            m.web.update_state, m.storage.save_events, m.storage.update_device_state,
+            m.storage.save_snapshot, m.storage.save_events_with_ids,
+            m.notifier.dispatch, m.smart_capture.evaluate,
+            mqtt.publish_discovery, mqtt.publish_channel_discovery, mqtt.publish_data,
+        )
+        return m, lambda: [w.call_count for w in writes]
+
+    def test_stop_before_collect_does_not_wait_for_collect_lock(self):
+        m, write_counts = self._pipeline()
+        with m.collector._collect_lock:
+            thread = threading.Thread(target=m.collector.stop, daemon=True)
+            thread.start()
+            thread.join(timeout=1)
+            assert not thread.is_alive()
+
+        result = m.collector.collect()
+
+        assert (result.success, result.source, result.data) == (False, "modem", None)
+        assert result.error
+        assert not any(write_counts())
+
+    @pytest.mark.parametrize("target,on_call,with_mqtt", [
+        ("app.collectors.modem.log.info", 1, True),
+        ("db_lock", 1, True),
+        ("notifier.dispatch", 1, True),
+        ("db_lock", 2, True),
+        ("app.collectors.modem.log.info", 2, True),
+        ("app.collectors.modem.apply_spike_suppression", 1, False),
+        ("app.collectors.modem.time.sleep", 1, True),
+        ("app.collectors.modem.compute_gaming_index", 1, True),
+        ("db_lock", 3, True),
+        ("storage.save_snapshot", 1, True),
+        ("db_lock", 4, True),
+        ("notifier.dispatch", 2, True),
+        ("smart_capture.evaluate", 1, True),
+    ])
+    def test_stop_prevents_further_side_effects(self, target, on_call, with_mqtt):
+        m, write_counts = self._pipeline(with_mqtt=with_mqtt)
+        stopped = []
+        calls = 0
+
+        def stop_on_target(*_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == on_call:
+                m.collector.stop()
+                stopped.extend(write_counts())
+            return DEFAULT
+
+        lock = MagicMock()
+        with ExitStack() as stack:
+            stack.enter_context(patch("app.collectors.modem.time.sleep"))
+            stack.enter_context(patch("app.storage.sqlite.database_write_lock", return_value=lock))
+            if target == "db_lock":
+                lock.__enter__.side_effect = stop_on_target
+            elif target.startswith("app."):
+                stack.enter_context(patch(target, side_effect=stop_on_target))
+            else:
+                attrgetter(target)(m).side_effect = stop_on_target
+            result = m.collector.collect()
+
+        assert stopped and write_counts() == stopped
+        assert (result.success, result.source, result.data) == (False, "modem", None)
+        assert result.error
+
+    @pytest.mark.parametrize("target", ["web.update_state", "storage.save_snapshot"])
+    @patch("app.collectors.modem.time.sleep")
+    def test_stop_waits_for_started_write_before_returning(self, _sleep, target):
+        m, write_counts = self._pipeline(with_mqtt=False)
+        entered, release = threading.Event(), threading.Event()
+        stopped = []
+        stop_future = None
+
+        def slow_write(*_args, **_kwargs):
+            entered.set()
+            assert release.wait(timeout=2)
+            assert not stop_future.done()
+            stopped.extend(write_counts())
+            return DEFAULT
+
+        attrgetter(target)(m).side_effect = slow_write
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            poll = pool.submit(m.collector.collect)
+            try:
+                assert entered.wait(timeout=2)
+                stop_future = pool.submit(m.collector.stop)
+                assert m.collector._stopped.wait(timeout=2)
+                assert not stop_future.done()
+            finally:
+                release.set()
+            stop_future.result(timeout=2)
+            result = poll.result(timeout=2)
+
+        assert stopped and write_counts() == stopped
+        assert (result.success, result.source, result.data) == (False, "modem", None)
+        assert result.error
