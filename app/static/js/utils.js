@@ -108,17 +108,24 @@ function getExportPreviewText() {
     var redactIps = document.getElementById('export-redact-ips');
     var redactHostnames = document.getElementById('export-redact-hostnames');
     var redactCustomers = document.getElementById('export-redact-customers');
+    if (redactCustomers && redactCustomers.checked) {
+        text = text.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-customer]');
+    }
     if (redactIps && redactIps.checked) {
-        text = text.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[redacted-ip]');
-        text = text.replace(/\b[0-9a-fA-F]{1,4}:[0-9a-fA-F:]*:[0-9a-fA-F]{0,4}\b/g, function(match) {
-            var colonCount = (match.match(/:/g) || []).length;
-            if (match.indexOf('::') === -1 && colonCount < 3) return match;
-            return '[redacted-ip]';
-        });
+        var ipv4 = /(?:\d{1,3}\.){3}\d{1,3}/.source;
+        var hex = /[0-9a-fA-F]{1,4}/.source;
+        var group = '(?:' + hex + ':)';
+        var end = '(?:' + ipv4 + '|' + hex + ')';
+        var ipv6 = new RegExp(
+            '(^|[^0-9a-zA-Z])(?:(?:' + group + '{1,7}:|::)(?:' + group + '{0,6}' + end + ')?|' +
+            group + '{3,7}' + end + ')(?:\\/(?:12[0-8]|1[01]\\d|[1-9]?\\d))?(?![0-9a-zA-Z]|:[0-9a-zA-Z:])',
+            'g'
+        );
+        text = text.replace(ipv6, '$1[redacted-ip]');
+        text = text.replace(new RegExp('\\b' + ipv4 + '\\b', 'g'), '[redacted-ip]');
     }
     if (redactHostnames && redactHostnames.checked) {
         text = text.replace(/\b[a-zA-Z0-9][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9][a-zA-Z0-9-]*)+\b/g, function(match) {
-            if (match === '[redacted-ip]') return match;
             if (/^\d+(?:\.\d+)+$/.test(match)) return match;
             return '[redacted-hostname]';
         });
@@ -126,7 +133,6 @@ function getExportPreviewText() {
     if (redactCustomers && redactCustomers.checked) {
         text = text.replace(/\b(?:customer|account|contract|subscriber|kunden(?:nummer)?|kundennr\.?|client|ref(?:erence)?)[ \t]*(?:(?:id|number|no\.?|ref|nr\.?)[ \t]*)?(?:[:#-][ \t]*)?[A-Z0-9](?:[A-Z0-9._/-]| +(?=[A-Z0-9._/-])){2,}\b/gi, '[redacted-customer]');
         text = text.replace(/\bK-\d{3,}\b/g, '[redacted-customer]');
-        text = text.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-customer]');
     }
     return text;
 }

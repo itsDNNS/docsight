@@ -225,10 +225,8 @@ function loadUtils(globals = {}) {
     return page;
 }
 
-function redacted(text) {
-    const page = loadUtils({
-        document: {getElementById: id => ({checked: id === 'export-redact-customers'})},
-    });
+function redacted(text, toggles = ['customers']) {
+    const page = loadUtils({document: {getElementById: id => ({checked: toggles.includes(id.replace('export-redact-', ''))})}});
     page.exportRawText = text;
     return page.getExportPreviewText();
 }
@@ -243,6 +241,30 @@ test('customer redaction keeps covering its formats', () => {
     assert.equal(redacted('Contract #XY12345'), '[redacted-customer]');
     assert.equal(redacted('Contact: dennis@example.net'), 'Contact: [redacted-customer]');
     assert.equal(redacted('DOCSIS health: warning'), 'DOCSIS health: warning');
+});
+
+test('email redaction removes the full address under every toggle combination with customers enabled', () => {
+    for (const toggles of [['customers'], ['customers', 'ips'], ['customers', 'hostnames'], ['customers', 'ips', 'hostnames']]) {
+        for (const email of ['dennis@example.net', 'first.last@example.net', 'K-123@example.net']) {
+            assert.equal(redacted('Contact: ' + email, toggles), 'Contact: [redacted-customer]');
+        }
+    }
+});
+
+test('IP redaction covers IPv4, IPv6 short forms and prefixes while keeping times and punctuation intact', () => {
+    for (const ip of ['203.0.113.45', '2001:db8::42', '2001:0db8:85a3:0000:0000:8a2e:0370:7334',
+        '::1', '::', '2001:db8::', '2a02:8109::/48', '::ffff:192.0.2.1/128', '2001:db8::ffff:192.0.2.1']) {
+        assert.equal(redacted('Addr: ' + ip, ['ips']), 'Addr: [redacted-ip]', ip);
+    }
+    for (const [input, expected, toggles] of [
+        ['IP:2001:db8::42 and IP:2001:db8::/48', 'IP:[redacted-ip] and IP:[redacted-ip]', ['ips']],
+        ['2001:db8::1: failed', '[redacted-ip]: failed', ['ips']],
+        ['Time: 12:34:56, note foo::bar and DOCSIS 3.1', 'Time: 12:34:56, note foo::bar and DOCSIS 3.1', ['ips']],
+        ['IP: 203.0.113.45 Host: fritzbox.local Time: 12:34:56', 'IP: 203.0.113.45 Host: [redacted-hostname] Time: 12:34:56', ['hostnames']],
+        ['Account: 2001:db8::/48 Host: fritzbox.local', 'Account: [redacted-ip] Host: [redacted-hostname]', ['ips', 'hostnames', 'customers']],
+    ]) {
+        assert.equal(redacted(input, toggles), expected);
+    }
 });
 
 test('customer redaction stays linear on long whitespace and separator runs', () => {
