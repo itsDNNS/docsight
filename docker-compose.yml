@@ -7,6 +7,7 @@ services:
       - "8765:8765"
     volumes:
       - docsight_data:/data
+      - docsight_backup:/backup
     cap_add:
       - NET_RAW
     # environment:
@@ -15,3 +16,4 @@ services:
 
 volumes:
   docsight_data:
+  docsight_backup:
