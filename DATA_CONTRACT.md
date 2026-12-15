@@ -21,9 +21,12 @@ does not contribute. This is not a measurement of performance to game servers.
 The former `weight`, DOCSIS/SNR components, and `genres` predictions have been
 removed. MQTT score and grade retained messages are cleared when unavailable.
 
-New Speedtest results preserve missing latency, jitter and packet-loss
-measurements as null, including storage and display. Previously stored zeros
-cannot be distinguished from real zero measurements and are not rewritten.
+New Speedtest results preserve missing download, upload, latency, jitter and
+packet-loss measurements as null, including storage and display. Real zero
+measurements remain 0. Failed or incomplete tests without both speeds show no
+contract share or success state and do not link Smart Capture executions.
+Previously stored zeros cannot be distinguished from real zero measurements and
+are not rewritten.
 
 Speedtest Tracker results that are still running are not cached. A delta sync
 rechecks the ids above the tenth newest cached row. It imports a result once it

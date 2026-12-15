@@ -121,8 +121,10 @@ function sortSpeedtestData() {
         } else if (col === 'server_name') {
             return String(va || '').localeCompare(String(vb || '')) * dir;
         } else {
-            va = parseFloat(va) || 0;
-            vb = parseFloat(vb) || 0;
+            va = _speedtestNum(va);
+            vb = _speedtestNum(vb);
+            va = va == null ? -Infinity : va;
+            vb = vb == null ? -Infinity : vb;
         }
         if (va < vb) return -1 * dir;
         if (va > vb) return 1 * dir;
@@ -165,10 +167,16 @@ function _speedtestBooked(direction) {
     return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+function _speedtestNum(value) {
+    if (value == null || value === '') return null;
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
+}
+
 /* Results below 80 % of the booked speed are flagged; without one, 80 % of the median. */
 function _speedtestLimit(direction, values) {
     var booked = _speedtestBooked(direction);
-    return (booked || computeMedian(values)) * 0.8;
+    return (booked || computeMedian(values.filter(function(v) { return v != null; }))) * 0.8;
 }
 
 /* One table cell; data-label names the value in the stacked mobile layout. */
@@ -177,31 +185,29 @@ function _speedtestCell(columnClass, label, html, extraClass, title) {
         + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' + html + '</td>';
 }
 
+function _speedtestSpeedHtml(value, human, limit) {
+    if (value == null) return '&#8212;';
+    var cls = (limit > 0 && value < limit) ? ' class="val-bad"' : '';
+    return '<strong' + cls + '>' + escapeHtml(human || (value + ' Mbps')) + '</strong>';
+}
+
 function renderSpeedtestRows() {
     var tbody = document.getElementById('speedtest-tbody');
     var moreWrap = document.getElementById('speedtest-show-more');
     var moreBtn = document.getElementById('speedtest-more-btn');
     if (!tbody) return;
     tbody.replaceChildren();
-    var downloads = [], uploads = [];
-    for (var j = 0; j < _speedtestAllData.length; j++) {
-        var d = _speedtestAllData[j];
-        if (d.download_mbps != null) downloads.push(parseFloat(d.download_mbps) || 0);
-        if (d.upload_mbps != null) uploads.push(parseFloat(d.upload_mbps) || 0);
-    }
-    var dlLimit = _speedtestLimit('download', downloads);
-    var ulLimit = _speedtestLimit('upload', uploads);
+    var dlLimit = _speedtestLimit('download', _speedtestAllData.map(function(d) { return _speedtestNum(d.download_mbps); }));
+    var ulLimit = _speedtestLimit('upload', _speedtestAllData.map(function(d) { return _speedtestNum(d.upload_mbps); }));
     var show = Math.min(_speedtestVisible, _speedtestAllData.length);
     for (var i = 0; i < show; i++) {
         var r = _speedtestAllData[i];
-        var dlVal = parseFloat(r.download_mbps) || 0;
-        var ulVal = parseFloat(r.upload_mbps) || 0;
-        var pingVal = parseFloat(r.ping_ms) || 0;
-        var jitterVal = parseFloat(r.jitter_ms) || 0;
-        var dlClass = (dlLimit > 0 && dlVal < dlLimit) ? ' class="val-bad"' : '';
-        var ulClass = (ulLimit > 0 && ulVal < ulLimit) ? ' class="val-bad"' : '';
-        var pingClass = pingVal > 50 ? 'val-warn' : '';
-        var jitterClass = jitterVal > 20 ? 'val-warn' : '';
+        var dlVal = _speedtestNum(r.download_mbps);
+        var ulVal = _speedtestNum(r.upload_mbps);
+        var pingVal = _speedtestNum(r.ping_ms);
+        var jitterVal = _speedtestNum(r.jitter_ms);
+        var pingClass = pingVal != null && pingVal > 50 ? 'val-warn' : '';
+        var jitterClass = jitterVal != null && jitterVal > 20 ? 'val-warn' : '';
         var tr = document.createElement('tr');
         if (r.smart_capture) tr.className = 'st-row-sc';
         var serverCell = r.server_name
@@ -216,8 +222,8 @@ function renderSpeedtestRows() {
             + '<i data-lucide="chevron-right" aria-hidden="true"></i></button></td>'
             + _speedtestCell('st-col-time dt-primary', T.timestamp, escapeHtml(formatSpeedtestTimestamp(r.timestamp)))
             + serverCell
-            + _speedtestCell('st-col-dl dt-primary dt-num', T.download, '<strong' + dlClass + '>' + escapeHtml(r.download_human || (r.download_mbps + ' Mbps')) + '</strong>')
-            + _speedtestCell('st-col-ul dt-num', T.upload, '<strong' + ulClass + '>' + escapeHtml(r.upload_human || (r.upload_mbps + ' Mbps')) + '</strong>')
+            + _speedtestCell('st-col-dl dt-primary dt-num', T.download, _speedtestSpeedHtml(dlVal, r.download_human, dlLimit))
+            + _speedtestCell('st-col-ul dt-num', T.upload, _speedtestSpeedHtml(ulVal, r.upload_human, ulLimit))
             + _speedtestCell('st-col-ping dt-num', T.ping, r.ping_ms == null ? '&#8212;' : escapeHtml(String(r.ping_ms)) + ' ms', pingClass)
             + _speedtestCell('st-col-jitter dt-num', T.jitter, r.jitter_ms == null ? '&#8212;' : escapeHtml(String(r.jitter_ms)) + ' ms', jitterClass)
             + _speedtestCell('st-col-loss dt-num', T.packet_loss, r.packet_loss_pct == null ? '&#8212;' : r.packet_loss_pct > 0 ? '<span class="val-warn">' + r.packet_loss_pct + '%</span>' : '0%')
@@ -450,10 +456,9 @@ function renderSpeedtestChart() {
         labels.push(docsightFormatXAxisLabel(t, hours));
         titles.push(formatSpeedtestTimestamp(data[i].timestamp));
         times.push(t.getTime() / 1000);
-        dls.push(parseFloat(data[i].download_mbps) || 0);
-        uls.push(parseFloat(data[i].upload_mbps) || 0);
-        var ping = data[i].ping_ms == null ? NaN : Number(data[i].ping_ms);
-        pings.push(Number.isFinite(ping) ? ping : null);
+        dls.push(_speedtestNum(data[i].download_mbps));
+        uls.push(_speedtestNum(data[i].upload_mbps));
+        pings.push(_speedtestNum(data[i].ping_ms));
     }
     var limit = _speedtestLimit('download', dls);
     // The reference line marks the booked speed, or the 80 % median limit when none is known.
@@ -563,8 +568,12 @@ async function runSpeedtest() {
             if (done) return;
             if (r) break;
         }
-        finish(T.speedtest_complete + ': ' +
-            r.download_mbps + ' / ' + r.upload_mbps + ' Mbps, ' + r.ping_ms + ' ms', 'success');
+        if (_speedtestNum(r.download_mbps) == null || _speedtestNum(r.upload_mbps) == null) {
+            finish(T.settings_status_failed, 'error');
+        } else {
+            finish(T.speedtest_complete + ': ' + r.download_mbps + ' / ' + r.upload_mbps + ' Mbps'
+                + (_speedtestNum(r.ping_ms) == null ? '' : ', ' + r.ping_ms + ' ms'), 'success');
+        }
         loadSpeedtestHistory();
     } catch (e) {
         finish(T.network_error, 'error');

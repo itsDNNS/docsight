@@ -790,8 +790,8 @@ def _render_speedtests(pdf, s, speedtests):
     for st in speedtests:
         speeds = {}
         for direction in values:
-            speed = st.get(f"{direction}_mbps")
-            speeds[direction] = st.get(f"{direction}_human") if speed is None else speed
+            key = f"{direction}_mbps"
+            speeds[direction] = st[key] if key in st else st.get(f"{direction}_human")
             try:
                 values[direction].append(float(speeds[direction]))
             except (TypeError, ValueError):

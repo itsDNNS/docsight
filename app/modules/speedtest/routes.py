@@ -29,7 +29,7 @@ def _get_speedtest_storage():
 
 def _classify_speed(actual, booked):
     """Classify speed as good/warn/poor based on ratio to booked speed."""
-    if not booked or booked <= 0:
+    if actual is None or not booked or booked <= 0:
         return None
     ratio = actual / booked
     if ratio >= 0.8:
@@ -50,12 +50,14 @@ def _enrich_speedtest(result):
             booked_dl = conn_info.get("max_downstream_kbps", 0) // 1000 if conn_info.get("max_downstream_kbps") else 0
         if not booked_ul:
             booked_ul = conn_info.get("max_upstream_kbps", 0) // 1000 if conn_info.get("max_upstream_kbps") else 0
-    for key in ("download_mbps", "upload_mbps"):
-        result[key] = result.get(key) or 0  # a failed test fetched without the cache has none
-    dl_class = _classify_speed(result["download_mbps"], booked_dl)
-    ul_class = _classify_speed(result["upload_mbps"], booked_ul)
-    # speed_health is the worse of the two
-    if dl_class and ul_class:
+    dl = result.get("download_mbps")
+    ul = result.get("upload_mbps")
+    dl_class = _classify_speed(dl, booked_dl)
+    ul_class = _classify_speed(ul, booked_ul)
+    # speed_health is the worse of the two, unknown when either direction failed
+    if dl is None or ul is None:
+        speed_health = None
+    elif dl_class and ul_class:
         order = {"poor": 0, "warn": 1, "good": 2}
         speed_health = dl_class if order.get(dl_class, 2) <= order.get(ul_class, 2) else ul_class
     else:

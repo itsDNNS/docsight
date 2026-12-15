@@ -129,7 +129,7 @@ def format_speed_value(value):
     try:
         value = float(value)
     except (ValueError, TypeError):
-        return str(value)
+        return "—"
     if value >= 1000:
         # Convert to GBit: 1094 -> 1.1
         return f"{value / 1000:.1f}"
@@ -143,7 +143,7 @@ def format_speed_unit(value):
     try:
         value = float(value)
     except (ValueError, TypeError):
-        return "MBit/s"
+        return ""
     return "GBit/s" if value >= 1000 else "MBit/s"
 
 
@@ -548,7 +548,7 @@ def index():
             bnetz_latest = core_derived_storage(BnetzStorage).get_latest_bnetz()
         except sqlite3.Error as exc:
             log.warning("Latest BNetzA measurement unavailable (%s)", type(exc).__name__)
-    # The downloads of the last 20 speedtests, oldest first, for the trace next to the latest one (a failed test stores 0).
+    # The downloads of the last 20 speedtests, oldest first, for the trace next to the latest one (skip None and historical 0).
     speedtest_trace = ""
     if _storage and speedtest_latest:
         try:

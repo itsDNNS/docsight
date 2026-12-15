@@ -1628,11 +1628,11 @@ class TestHomeOverview:
         storage = SnapshotStorage(str(tmp_path / "docsight.db"))
         current_runtime().storage = storage
         SpeedtestStorage(storage.db_path).save_speedtest_results(
-            [{"id": i, "timestamp": f"2026-11-{i:02d}T12:00:00Z", "download_mbps": 200 + i} for i in range(1, 26)]
-            + [{"id": 30, "timestamp": "2026-11-20T13:00:00Z"}])  # a failed test, stored with 0
+            [{"id": i, "timestamp": f"2026-11-{i:02d}T12:00:00Z", "download_mbps": 0 if i == 10 else 200 + i} for i in range(1, 26)]
+            + [{"id": 30, "timestamp": "2026-11-20T13:00:00Z"}])  # missing (null) and historical 0 inside the last 20
         home = _dashboard_html(self._render(client, sample_analysis, speedtest_latest=_latest_speedtest()))
 
-        values = ",".join(str(200 + i) for i in range(7, 26))  # the failed test counts among the 20, without a point
+        values = ",".join(str(200 + i) for i in range(7, 26) if i != 10)  # both null and 0 are skipped in the trace
         assert f'data-spark-values="{values}"' in _tag_by_id(home, "spark-speed", "canvas")
         # Home's refresh tag stays the same until a new speedtest arrives.
         etag = client.get("/?fragment=dashboard&lang=en").headers["ETag"]
@@ -1642,7 +1642,7 @@ class TestHomeOverview:
         SpeedtestStorage(storage.db_path).save_speedtest_results([{"id": 26, "timestamp": "2026-11-26T12:00:00Z", "download_mbps": 300}])
         assert client.get("/?fragment=dashboard&lang=en", headers={"If-None-Match": etag}).status_code == 200
 
-    @pytest.mark.parametrize("download, status", [(90, "val-good"), (79.6, "val-good"), (60, "val-warn"), (30, "val-bad")])
+    @pytest.mark.parametrize("download, status", [(90, "val-good"), (79.6, "val-good"), (60, "val-warn"), (30, "val-bad"), (0, "val-bad")])
     def test_share_of_contract_is_colored_like_the_speedtest_card(self, client, config_mgr, sample_analysis, download, status):
         _configure_speedtest(config_mgr)
         config_mgr.save({"booked_download": 100, "booked_upload": 50})
@@ -1650,6 +1650,36 @@ class TestHomeOverview:
         kpi = _kpi(_dashboard_html(self._render(client, sample_analysis, speedtest_latest=latest)), "home-kpi-speedtest")
 
         assert f'<span class="{status}">{round(download)}% of contract</span>' in kpi
+
+    @pytest.mark.parametrize("overrides, booked, present, complete", [
+        ({"download_mbps": None, "upload_mbps": None, "ping_ms": None, "jitter_ms": None},
+         {"booked_download": 100, "booked_upload": 50}, ["—"], False),
+        ({"download_mbps": 812.4, "upload_mbps": None, "ping_ms": 12.0},
+         {"booked_download": 1000, "booked_upload": 50}, ["812", "—"], False),
+        ({"download_mbps": None, "upload_mbps": 54.2, "ping_ms": None}, {}, ["54", "—"], False),
+        ({"download_mbps": 0, "upload_mbps": 0, "ping_ms": 12.0},
+         {"booked_download": 100, "booked_upload": 50}, ["0", "MBit/s"], True),
+    ], ids=["failed", "download-only", "upload-only-unbooked", "measured-zero"])
+    def test_dashboard_speedtest_handles_failed_partial_and_real_zero(
+        self, client, config_mgr, sample_analysis, no_docsis_analysis, overrides, booked, present, complete,
+    ):
+        _configure_speedtest(config_mgr)
+        if booked:
+            config_mgr.save(booked)
+        latest = {**_latest_speedtest(), **overrides}
+        docsis_kpi = _kpi(_dashboard_html(self._render(client, sample_analysis, speedtest_latest=latest)), "home-kpi-speedtest")
+        card = _element_by_id(_dashboard_html(self._render(client, no_docsis_analysis, speedtest_latest=latest)), "metric-speed-card")
+        for surface in (docsis_kpi, card):
+            assert all(text in surface for text in present)
+            assert "None" not in surface and "badge-good" not in surface
+            assert ("The last reading failed" in surface) is (not complete)
+            if not complete:
+                assert "of contract" not in surface and "metric-range-viz" not in surface
+                if overrides["download_mbps"] is None and overrides["upload_mbps"] is None:
+                    assert "MBit/s" not in surface
+        if complete:
+            assert "0% of contract" in docsis_kpi
+            assert "badge-crit" in card and "metric-range-viz" in card
 
     def test_a_single_speedtest_leaves_no_empty_trace(self, client, config_mgr, sample_analysis, tmp_path):
         _configure_speedtest(config_mgr)
