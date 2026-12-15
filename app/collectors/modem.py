@@ -11,7 +11,9 @@ from ..analyzer import (
     apply_cumulative_error_baseline,
     apply_spike_suppression,
 )
+from ..drivers.generic import GenericDriver
 from ..gaming_index import compute_gaming_index
+from ..modem_diagnosis import NoDocsisChannelsError
 from ..types import ConnectionInfo, DeviceInfo
 from ..tz import utc_now
 
@@ -29,6 +31,14 @@ def format_uptime(seconds: int) -> str:
     minutes = seconds // 60
 
     return f"{days}d {hours}h {minutes}m"
+
+
+def ensure_docsis_channels(driver, analysis) -> None:
+    """Reject empty channel reads from DOCSIS drivers; GenericDriver is exempt."""
+    if isinstance(driver, GenericDriver):
+        return
+    if not analysis.get("ds_channels") and not analysis.get("us_channels"):
+        raise NoDocsisChannelsError()
 
 
 class AnalysisCollector(Collector):
@@ -53,6 +63,8 @@ class AnalysisCollector(Collector):
         previous_analysis = self._storage.get_latest_snapshot()
         last_spike_ts = self._storage.get_latest_spike_timestamp()
         analysis = self._analyzer(data)
+        if not is_demo:
+            ensure_docsis_channels(self._driver, analysis)
         apply_cumulative_error_baseline(
             analysis,
             previous_analysis,

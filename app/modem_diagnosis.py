@@ -76,6 +76,19 @@ def classify_failure(exc: BaseException, stage: str) -> str:
     return UNEXPECTED
 
 
+NO_CHANNELS_MESSAGE = (
+    "Modem reading failed: no DOCSIS channels found. "
+    "The modem may have lost sync or the channel data could not be read."
+)
+
+
+class NoDocsisChannelsError(RuntimeError):
+    """Raised when a DOCSIS modem returns neither downstream nor upstream channels."""
+
+    def __init__(self):
+        super().__init__(NO_CHANNELS_MESSAGE)
+
+
 _PUBLIC_MESSAGES = {
     UNREACHABLE: "Modem not reachable",
     AUTH: "Modem login failed",
@@ -88,6 +101,8 @@ def public_message(exc: BaseException) -> str:
 
     The modem collector marks login failures with ``modem_stage = "login"``.
     """
+    if isinstance(exc, NoDocsisChannelsError):
+        return NO_CHANNELS_MESSAGE
     stage = getattr(exc, "modem_stage", "read")
     reason = classify_failure(exc, stage)
     if stage == "login" and reason == UNEXPECTED:
