@@ -714,6 +714,7 @@ def test_ai_export_redaction_copy_and_download_states(demo_page):
     assert "fritzbox.local" not in redacted_text
     assert "K-123456" not in redacted_text
     assert "dennis@example.net" not in redacted_text
+    assert "dennis" not in redacted_text
     assert "[redacted-ip]" in redacted_text
     assert "[redacted-hostname]" in redacted_text
     assert "[redacted-customer]" in redacted_text
