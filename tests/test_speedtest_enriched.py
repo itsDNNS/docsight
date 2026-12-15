@@ -112,14 +112,23 @@ def test_save_upserts_every_field(tmp_path):
 
     assert {key: row[key] for key in corrected} == corrected
 
-    # A payload without measurements keeps the stored ones; a new failed test is still stored
+    # A payload without measurements keeps the stored ones; a new failed test keeps null speeds
     sparse = SpeedtestClient("http://stt", "token")._parse_result(
         {"id": 42, "status": "failed", "created_at": corrected["timestamp"]}
     )
     assert storage.save_speedtest_results([sparse, {**sparse, "id": 43}]) == [storage.get_speedtest_by_id(43)]
     assert storage.get_speedtest_by_id(42) == row
     failed = storage.get_speedtest_by_id(43)
-    assert (failed["download_mbps"], failed["upload_mbps"], failed["ping_ms"]) == (0, 0, None)
+    assert (failed["download_mbps"], failed["upload_mbps"], failed["ping_ms"]) == (None, None, None)
+
+    # Real 0 stays 0 and partial speeds keep only the missing direction as None
+    storage.save_speedtest_results([
+        {**sparse, "id": 46, "download_mbps": 0.0, "upload_mbps": 0.0},
+        {**sparse, "id": 47, "download_mbps": 250.0, "upload_mbps": None},
+    ])
+    zero, partial = storage.get_speedtest_by_id(46), storage.get_speedtest_by_id(47)
+    assert (zero["download_mbps"], zero["upload_mbps"]) == (0.0, 0.0)
+    assert (partial["download_mbps"], partial["upload_mbps"]) == (250.0, None)
 
     # A result listed twice, measured and then without measurements or any time, keeps its values and is
     # reported once as stored; a new result without a time is stored with an empty one

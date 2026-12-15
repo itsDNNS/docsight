@@ -550,8 +550,12 @@ def test_incident_report_never_loads_files_named_by_an_attachment(tmp_path):
 
 def test_report_pdf_carries_the_evidence_of_the_period_and_nothing_empty():
     evidence = {
-        "speedtests": [{"timestamp": "2026-05-01T10:00:00Z", "download_mbps": 0, "upload_mbps": 20.5,
-                        "ping_ms": 12, "jitter_ms": None, "packet_loss_pct": None}],
+        "speedtests": [
+            {"timestamp": "2026-05-01T10:00:00Z", "download_mbps": 0, "upload_mbps": 20.5,
+             "ping_ms": 12, "jitter_ms": None, "packet_loss_pct": None},
+            {"timestamp": "2026-05-01T11:00:00Z", "download_mbps": None, "upload_mbps": None,
+             "download_human": "0 Mbps", "upload_human": "0", "ping_ms": None, "jitter_ms": None, "packet_loss_pct": None},
+        ],
         "bnetz_list": [{"date": "2026-05-02", "tariff": "Cable 1000", "provider": "Example ISP",
                         "download_max_tariff": 1000, "download_measured_avg": 400,
                         "verdict_download": "deviation", "verdict_upload": "ok"}],
@@ -568,6 +572,10 @@ def test_report_pdf_carries_the_evidence_of_the_period_and_nothing_empty():
     assert "Gateway (192.0.2.1)" in text and "10.58%" in text
     assert "Replaced the splitter." in text
     assert "-%" not in text  # a missing packet loss is "-", not "-%"
+    assert "Average Upload: 20.5 Mbit/s" in text and "Minimum Upload: 20.5 Mbit/s" in text
+    failed_only = _report_text(MOCK_SNAPSHOTS, speedtests=[evidence["speedtests"][1]])
+    assert s["section_speedtest"] in failed_only and s["speedtest_avg"] not in failed_only
+    assert "0 Mbps" not in failed_only and "2026-05-01 11:00 - - - - -" in " ".join(failed_only.split())
     assert s["complaint_bnetz_header"] in text  # the letter cites the measurement, as the text letter does
     assert not any(section in _report_text(MOCK_SNAPSHOTS) for section in sections)
 

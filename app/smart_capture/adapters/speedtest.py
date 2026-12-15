@@ -204,9 +204,11 @@ class SpeedtestAdapter:
         if not fired:
             return
 
-        # Parse all result timestamps upfront
+        # Parse all result timestamps upfront; skip failed/incomplete results without both speeds
         parsed_results = []
         for result in results:
+            if result.get("download_mbps") is None or result.get("upload_mbps") is None:
+                continue
             result_ts = parse_iso_utc(result.get("timestamp"))
             if result_ts is not None:
                 parsed_results.append((result, result_ts))

@@ -17,11 +17,8 @@ _COLUMNS = (
     "ul_latency_iqm", "ul_latency_jitter", "dl_bytes", "ul_bytes",
     "dl_elapsed_ms", "ul_elapsed_ms", "external_ip", "is_vpn", "result_url",
 )
-# A new result without these (a failed test) is stored as before; a known id keeps what a result omits
-_INSERT_DEFAULTS = {
-    "timestamp": "''", "download_mbps": "0", "upload_mbps": "0", "download_human": "''", "upload_human": "''",
-    "server_name": "''",
-}
+# Text defaults keep NOT NULL/string fields intact on insert; missing speeds stay NULL and known ids keep stored values
+_INSERT_DEFAULTS = {"timestamp": "''", "download_human": "''", "upload_human": "''", "server_name": "''"}
 _UPSERT = (
     f"INSERT INTO speedtest_results ({', '.join(_COLUMNS)}) VALUES ("
     + ", ".join(f"COALESCE(?{n}, {_INSERT_DEFAULTS[c]})" if c in _INSERT_DEFAULTS else f"?{n}"

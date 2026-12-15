@@ -574,18 +574,30 @@ def test_the_speedtest_page_falls_back_to_the_cache(stt_sync, setup):
 
 
 class TestSpeedtestAPI:
-    @pytest.mark.parametrize("result, download, ping", [
-        (SAMPLE_RESULT, 1100.0, 12.5), ({**STARTED_RESULT, "status": "failed"}, 0, None),
-    ])
+    @pytest.mark.parametrize("result, expected", [
+        (SAMPLE_RESULT, (1100.0, 55.0, 12.5, "good", "good", "good")),
+        ({**STARTED_RESULT, "status": "failed"}, (None, None, None, None, None, None)),
+        ({**STARTED_RESULT, "status": "completed", "download_bits": 0, "upload_bits": 0, "ping": 0},
+         (0.0, 0.0, 0.0, "poor", "poor", "poor")),
+        ({**STARTED_RESULT, "status": "failed", "download_bits": 1_100_000_000, "upload_bits": None},
+         (1100.0, None, None, "good", None, None)),
+        ({**STARTED_RESULT, "status": "failed", "download_bits": None, "upload_bits": 55_000_000},
+         (None, 55.0, None, None, "good", None)),
+    ], ids=["measured", "failed", "measured-zero", "download-only", "upload-only"])
     @patch("app.modules.speedtest.client.requests.Session.get")
-    def test_api_speedtest(self, mock_get, speedtest_client, result, download, ping):
+    def test_api_speedtest(self, mock_get, speedtest_client, result, expected):
+        current_runtime().config_manager.save({"booked_download": 1000, "booked_upload": 50})
         mock_get.side_effect = _stt_api({"data": [result]})
 
         resp = speedtest_client.get("/api/speedtest?days=7")
         assert resp.status_code == 200
         data = resp.get_json()
         assert len(data) == 1
-        assert (data[0]["download_mbps"], data[0]["ping_ms"]) == (download, ping)
+        r = data[0]
+        assert (
+            r["download_mbps"], r["upload_mbps"], r["ping_ms"],
+            r["download_class"], r["upload_class"], r["speed_health"],
+        ) == expected
 
     @pytest.mark.parametrize("newest, results", [(SAMPLE_RESULT, 1), ({**STARTED_RESULT, "status": "running"}, 0)])
     @patch("app.modules.speedtest.client.requests.Session.get")

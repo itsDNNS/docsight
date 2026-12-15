@@ -290,8 +290,12 @@ function journalTimelineScales(data, width, height) {
     var snrMin = snrValues.length ? Math.floor(snrRange.min - 2) : 20;
     var snrMax = snrValues.length ? Math.ceil(snrRange.max + 2) : 45;
 
-    var dlValues = speedtest.map(function(d) { return d.download_mbps || 0; });
-    var speedMax = dlValues.length ? Math.ceil(_minMax(dlValues).max * 1.1) : 500;
+    var speedValues = [];
+    for (var j = 0; j < speedtest.length; j++) {
+        if (Number.isFinite(speedtest[j].download_mbps)) speedValues.push(speedtest[j].download_mbps);
+        if (Number.isFinite(speedtest[j].upload_mbps)) speedValues.push(speedtest[j].upload_mbps);
+    }
+    var speedMax = speedValues.length ? Math.ceil(_minMax(speedValues).max * 1.1) : 500;
     if (speedMax < 10) speedMax = 100;
 
     return {
@@ -321,9 +325,10 @@ function _renderTimelineChart(data) {
 
     var modem = data.filter(function(d) { return d.source === 'modem'; });
     var speedtest = data.filter(function(d) { return d.source === 'speedtest'; });
+    var hasSpeed = speedtest.some(function(d) { return Number.isFinite(d.download_mbps) || Number.isFinite(d.upload_mbps); });
     var events = data.filter(function(d) { return d.source === 'event'; });
 
-    if (modem.length === 0 && speedtest.length === 0) {
+    if (modem.length === 0 && !hasSpeed) {
         ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#888';
         ctx.font = '13px system-ui, sans-serif';
         ctx.textAlign = 'center';
@@ -378,7 +383,7 @@ function _renderTimelineChart(data) {
     }
 
     // Right axis labels (Speed)
-    if (speedtest.length > 0) {
+    if (hasSpeed) {
         ctx.textAlign = 'left';
         ctx.fillStyle = goodColor;
         for (var v = 0; v <= speedMax; v += sc.speedStep) {
@@ -403,18 +408,17 @@ function _renderTimelineChart(data) {
     }
 
     // Speed dots
+    var drawSpeedDot = function(x, value, color, radius) {
+        if (!Number.isFinite(value)) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, yDl(value), radius, 0, Math.PI * 2);
+        ctx.fill();
+    };
     speedtest.forEach(function(d) {
         var x = xScale(_timelineMs(d));
-        // Download dot
-        ctx.fillStyle = goodColor;
-        ctx.beginPath();
-        ctx.arc(x, yDl(d.download_mbps || 0), 4, 0, Math.PI * 2);
-        ctx.fill();
-        // Upload dot (smaller)
-        ctx.fillStyle = uploadColor;
-        ctx.beginPath();
-        ctx.arc(x, yDl(d.upload_mbps || 0), 3, 0, Math.PI * 2);
-        ctx.fill();
+        drawSpeedDot(x, d.download_mbps, goodColor, 4);
+        drawSpeedDot(x, d.upload_mbps, uploadColor, 3);
     });
 
     // Event markers
@@ -451,7 +455,7 @@ function _renderTimelineChart(data) {
         ctx.fillText('SNR', lx + 16, legendY);
         lx += 50;
     }
-    if (speedtest.length > 0) {
+    if (hasSpeed) {
         ctx.fillStyle = goodColor;
         ctx.beginPath(); ctx.arc(lx + 4, legendY - 4, 3, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = textColor;
@@ -529,9 +533,11 @@ function _renderTimelineTable(data) {
             details = '<span class="st-health-badge health-' + health + '">' + escapeHtml(healthLabels[health] || health) + '</span>' + escapeHtml(modemText);
         } else if (e.source === 'speedtest') {
             srcBadge = '<span class="timeline-source-badge timeline-source-badge-speedtest">' + escapeHtml(T.timeline_source_speedtest) + '</span>';
-            details = (e.download_mbps ? e.download_mbps.toFixed(1) + ' / ' + (e.upload_mbps || 0).toFixed(1) + ' Mbps' : '');
-            if (e.ping_ms) details += ' | Ping ' + e.ping_ms + ' ms';
-            details = escapeHtml(details);
+            var hasDl = Number.isFinite(e.download_mbps), hasUl = Number.isFinite(e.upload_mbps);
+            var parts = [!hasDl && !hasUl ? T.settings_status_failed
+                : (hasDl ? e.download_mbps.toFixed(1) : '\u2014') + ' / ' + (hasUl ? e.upload_mbps.toFixed(1) : '\u2014') + ' Mbps'];
+            if (e.ping_ms != null) parts.push('Ping ' + e.ping_ms + ' ms');
+            details = escapeHtml(parts.join(' | '));
         } else if (e.source === 'event') {
             srcBadge = '<span class="timeline-source-badge timeline-source-badge-event">' + escapeHtml(T.timeline_source_event) + '</span>';
             details = typeof formatEventMessage === 'function' ? formatEventMessage(e) : escapeHtml(e.message || '');

@@ -285,22 +285,32 @@ class TestSpeedtestAdapterPreflight:
         assert "unknown" in row["last_error"]
 
 
+def _measured_result(result_id=42, timestamp="2026-03-15T10:00:42Z", **overrides):
+    return {"id": result_id, "timestamp": timestamp, "download_mbps": 100.0, "upload_mbps": 20.0, **overrides}
+
+
 class TestSpeedtestAdapterMatching:
     def _make_adapter(self, storage):
         config = _make_config()
         with patch("app.smart_capture.adapters.speedtest.requests.Session"):
             return SpeedtestAdapter(storage, config)
 
-    def test_matches_result_in_time_window(self, storage):
+    @pytest.mark.parametrize("overrides, status, linked", [
+        ({}, "completed", 42),
+        ({"download_mbps": 0.0, "upload_mbps": 0.0}, "completed", 42),
+        ({"download_mbps": None, "upload_mbps": None}, "fired", None),
+        ({"upload_mbps": None}, "fired", None),
+        ({"download_mbps": None}, "fired", None),
+    ], ids=["measured", "measured-zero", "both-missing", "upload-missing", "download-missing"])
+    def test_matches_result_in_time_window(self, storage, overrides, status, linked):
         adapter = self._make_adapter(storage)
         eid = storage.save_execution(
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:05Z",
         )
-        adapter.on_results_imported([{"id": 42, "timestamp": "2026-03-15T10:00:42Z"}])
+        adapter.on_results_imported([_measured_result(**overrides)])
         row = storage.get_execution(eid)
-        assert row["status"] == "completed"
-        assert row["linked_result_id"] == 42
+        assert (row["status"], row["linked_result_id"]) == (status, linked)
 
     def test_ignores_result_outside_window(self, storage):
         adapter = self._make_adapter(storage)
@@ -308,7 +318,7 @@ class TestSpeedtestAdapterMatching:
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:05Z",
         )
-        adapter.on_results_imported([{"id": 99, "timestamp": "2026-03-15T10:20:00Z"}])
+        adapter.on_results_imported([_measured_result(99, "2026-03-15T10:20:00Z")])
         assert storage.get_execution(eid)["status"] == "fired"
 
     def test_ignores_result_before_fired_at(self, storage):
@@ -317,7 +327,7 @@ class TestSpeedtestAdapterMatching:
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:05Z",
         )
-        adapter.on_results_imported([{"id": 99, "timestamp": "2026-03-15T09:55:00Z"}])
+        adapter.on_results_imported([_measured_result(99, "2026-03-15T09:55:00Z")])
         assert len(storage.get_fired_unmatched("capture")) == 1
 
     def test_fifo_matching_oldest_first(self, storage):
@@ -330,7 +340,7 @@ class TestSpeedtestAdapterMatching:
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:10Z",
         )
-        adapter.on_results_imported([{"id": 42, "timestamp": "2026-03-15T10:00:42Z"}])
+        adapter.on_results_imported([_measured_result()])
         assert storage.get_execution(eid1)["status"] == "completed"
         assert storage.get_execution(eid1)["linked_result_id"] == 42
         assert storage.get_execution(eid2)["status"] == "fired"
@@ -342,8 +352,9 @@ class TestSpeedtestAdapterMatching:
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:00Z",
         )
         adapter.on_results_imported([
-            {"id": 99, "timestamp": "2026-03-15T10:04:00Z"},
-            {"id": 42, "timestamp": "2026-03-15T10:00:30Z"},
+            _measured_result(41, "2026-03-15T10:00:10Z", download_mbps=None, upload_mbps=None),
+            _measured_result(99, "2026-03-15T10:04:00Z"),
+            _measured_result(42, "2026-03-15T10:00:30Z"),
         ])
         assert storage.get_execution(eid)["linked_result_id"] == 42
 
@@ -353,7 +364,7 @@ class TestSpeedtestAdapterMatching:
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:05Z",
         )
-        adapter.on_results_imported([{"id": 42, "timestamp": ""}])
+        adapter.on_results_imported([_measured_result(42, "")])
         assert len(storage.get_fired_unmatched("capture")) == 1
 
     def test_matches_offset_bearing_timestamp(self, storage):
@@ -364,7 +375,7 @@ class TestSpeedtestAdapterMatching:
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:05Z",
         )
         adapter.on_results_imported([
-            {"id": 42, "timestamp": "2026-03-15T10:00:42+00:00"},
+            _measured_result(42, "2026-03-15T10:00:42+00:00"),
         ])
         assert storage.get_execution(eid)["status"] == "completed"
         assert storage.get_execution(eid)["linked_result_id"] == 42
@@ -379,7 +390,7 @@ class TestSpeedtestAdapterMatching:
         )
         # Result at 12:00:42+02:00 = 10:00:42 UTC — within window
         adapter.on_results_imported([
-            {"id": 42, "timestamp": "2026-03-15T12:00:42+02:00"},
+            _measured_result(42, "2026-03-15T12:00:42+02:00"),
         ])
         assert storage.get_execution(eid)["status"] == "completed"
 
@@ -390,7 +401,7 @@ class TestSpeedtestAdapterMatching:
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:05Z",
         )
         adapter.on_results_imported([
-            {"id": 42, "timestamp": "2026-03-15T10:00:42.123456+00:00"},
+            _measured_result(42, "2026-03-15T10:00:42.123456+00:00"),
         ])
         assert storage.get_execution(eid)["status"] == "completed"
 
@@ -400,7 +411,7 @@ class TestSpeedtestAdapterMatching:
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:00Z",
         )
-        adapter.on_results_imported([{"id": 42, "timestamp": "2026-03-15T10:16:40Z"}])
+        adapter.on_results_imported([_measured_result(42, "2026-03-15T10:16:40Z")])
         row = storage.get_execution(eid)
         assert row["status"] == "completed"
         assert row["linked_result_id"] == 42
@@ -411,7 +422,7 @@ class TestSpeedtestAdapterMatching:
             trigger_type="modulation_change", action_type="capture",
             status=ExecutionStatus.FIRED, fired_at="2026-03-15T10:00:00Z",
         )
-        adapter.on_results_imported([{"id": 42, "timestamp": "2026-03-15T10:00:42Z"}])
+        adapter.on_results_imported([_measured_result()])
         assert storage.get_execution(eid)["status"] == "fired"
 
 
@@ -468,7 +479,7 @@ class TestEndToEnd:
         fired_dt = datetime.strptime(fired_at.rstrip("Z"), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
         result_ts = (fired_dt + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         adapter.on_results_imported([
-            {"id": 42, "timestamp": result_ts},
+            _measured_result(42, result_ts),
         ])
 
         # Verify COMPLETED

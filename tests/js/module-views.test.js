@@ -74,12 +74,49 @@ test('Speedtest rows distinguish missing measurements from measured zero', () =>
     context._speedtestAllData = [
         {id: 1, download_mbps: 100, upload_mbps: 20, ping_ms: null, jitter_ms: null, packet_loss_pct: null},
         {id: 2, download_mbps: 100, upload_mbps: 20, ping_ms: 0, jitter_ms: 0, packet_loss_pct: 0},
+        {id: 3, download_mbps: null, upload_mbps: null, ping_ms: null, jitter_ms: null, packet_loss_pct: null},
+        {id: 4, download_mbps: 0, upload_mbps: 0, ping_ms: '<b>x</b>', jitter_ms: 0, packet_loss_pct: 0},
+        {id: 5, download_mbps: 100, upload_mbps: null, ping_ms: 10, jitter_ms: 1, packet_loss_pct: 0},
     ];
     context.renderSpeedtestRows();
     assert.equal((rows[0].match(/&#8212;/g) || []).length, 3);
     assert.doesNotMatch(rows[0], /null|0%/);
     assert.match(rows[1], /0 ms/);
     assert.match(rows[1], /0%/);
+    assert.equal((rows[2].match(/&#8212;/g) || []).length, 5);
+    assert.doesNotMatch(rows[2], /null|Mbps|val-bad/);
+    assert.match(rows[3], /0 Mbps.*0 Mbps.*<b>x<\/b> ms/);
+    assert.match(rows[4], /100 Mbps/);
+    assert.equal((rows[4].match(/&#8212;/g) || []).length, 1);
+    assert.doesNotMatch(rows[4], /null|val-bad/);
+});
+
+test('Speedtest chart keeps missing speeds null, real zero at 0, excludes null from median and skips tint over null', () => {
+    const {context} = browser(['speedtest-chart-container', 'speedtest-chart']);
+    let chartArgs;
+    Object.assign(context, {
+        getPillValue: () => '7', docsightParseTime: v => new Date(v),
+        docsightFormatXAxisLabel: () => 't', formatDocsightTime: v => v,
+        getComputedStyle: () => ({getPropertyValue: () => '#888'}),
+        renderChart: (...args) => { chartArgs = args; },
+    });
+    run(context, 'app/modules/speedtest/static/main.js');
+    context._speedtestAllData = [
+        {id: 1, timestamp: '2026-01-01T10:00:00Z', download_mbps: 100, upload_mbps: 20, ping_ms: 10},
+        {id: 2, timestamp: '2026-01-01T11:00:00Z', download_mbps: null, upload_mbps: null, ping_ms: null},
+        {id: 3, timestamp: '2026-01-01T12:00:00Z', download_mbps: 0, upload_mbps: 0, ping_ms: 0},
+        {id: 4, timestamp: '2026-01-01T13:00:00Z', download_mbps: 100, upload_mbps: 20, ping_ms: 10},
+    ];
+    context.renderSpeedtestChart();
+    const [, , datasets, , zones, opts] = chartArgs;
+    assert.deepEqual(Array.from(datasets, d => Array.from(d.data)), [[100, null, 0, 100], [20, null, 0, 20], [10, null, 0, 10]]);
+    assert.equal(zones[1].value, 80); // median of [100, 0, 100] is 100 (null excluded)
+    const rects = [];
+    const ctx = {save() {}, restore() {}, fillRect(x, _y, w) { rects.push([x, w]); }};
+    opts.plugins[0].hooks.drawAxes[0]({
+        data: [[0, 1, 2, 3], [100, null, 0, 100]], ctx, bbox: {top: 0, height: 100}, valToPos: x => x * 10,
+    });
+    assert.deepEqual(rects, [[20, 10]]);
 });
 
 function speedtestDetail(signal, data) {
@@ -198,6 +235,14 @@ for (const [label, queuedId, first, polls, answerAt, toast, sent, posts] of [
     ['ignores a first answer that fails after the deadline', 102, 'broken', [], 160, ranLong, 0, 0],
     ['starts no test when the first request fails', 102, 500, [], null, failed, 0, 0],
     ['ends once when a request throws', 102, 'throw', [], null, failed, 0, 0],
+    ['reports failure when queued test has no speeds', 102, before, [[{id: 102, download_mbps: null, upload_mbps: null, ping_ms: null}]],
+        null, 'error: The last reading failed', 1, 1],
+    ['reports failure when one speed is missing', 102, before, [[{id: 102, download_mbps: 102, upload_mbps: null, ping_ms: 5}]],
+        null, 'error: The last reading failed', 1, 1],
+    ['omits ping when complete pair has null ping', 102, before, [[{id: 102, download_mbps: 102, upload_mbps: 1, ping_ms: null}]],
+        null, 'success: Speedtest complete: 102 / 1 Mbps', 1, 1],
+    ['keeps measured zero speeds as complete', 102, before, [[{id: 102, download_mbps: 0, upload_mbps: 0, ping_ms: 0}]],
+        null, 'success: Speedtest complete: 0 / 0 Mbps, 0 ms', 1, 1],
 ]) {
     test(`Run Speedtest ${label}`, async () => {
         const {context, elements} = browser(['speedtest-run-btn']);
