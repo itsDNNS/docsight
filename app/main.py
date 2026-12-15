@@ -298,11 +298,13 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
             stt_collector.on_import = stt_adapter.on_results_imported
             log.info("Smart Capture: STT adapter wired to speedtest collector")
 
-    # Wire Smart Capture to Connection Monitor collector
-    cm_collector = next((c for c in collectors if c.name == "connection_monitor"), None)
-    if cm_collector and hasattr(cm_collector, 'set_smart_capture'):
+    # Wire Smart Capture and Notifications to Connection Monitor collector
+    from .modules.connection_monitor.collector import ConnectionMonitorCollector
+    cm_collector = next((c for c in collectors if isinstance(c, ConnectionMonitorCollector)), None)
+    if cm_collector:
         cm_collector.set_smart_capture(smart_capture)
         log.info("Smart Capture: wired to Connection Monitor collector")
+        cm_collector.set_notifier(notifier)
 
     # Inject collectors into web layer for manual polling and status endpoint
     modem_collector = next((c for c in collectors if c.name in ("modem", "demo")), None)

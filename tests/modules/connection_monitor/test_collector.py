@@ -464,3 +464,73 @@ def test_failing_probe_is_logged_and_stored_as_timeout(offline_collector, caplog
     sample = cm.get_samples(tid)[0]
     assert (sample["latency_ms"], sample["timeout"], sample["probe_method"]) == (None, 1, "error")
     assert f"Probe of target {tid} failed: boom" in caplog.text
+
+
+@pytest.mark.parametrize("min_severity, cooldowns, expected_sent", [
+    ("info", "{}", [("cm_target_unreachable", 1), ("cm_packet_loss_warning", 1), ("cm_target_recovered", 1)]),
+    ("warning", "{}", [("cm_target_unreachable", 1), ("cm_packet_loss_warning", 1)]),
+    ("critical", "{}", [("cm_target_unreachable", 1)]),
+    ("info", '{"cm_packet_loss_warning:warning": 0}', [("cm_target_unreachable", 1), ("cm_target_recovered", 1)]),
+])
+def test_event_notifications_wiring_and_dispatch(offline_collector, min_severity, cooldowns, expected_sent):
+    import threading
+    from types import SimpleNamespace
+    from app import main
+    from app.notifier import NotificationDispatcher
+
+    collector, core = offline_collector
+    cm = collector.get_storage()
+    t1, t2 = cm.create_target("One", "192.0.2.1"), cm.create_target("Two", "192.0.2.2")
+    targets = [cm.get_target(t1), cm.get_target(t2)]
+    loss = {t1: 0.0, t2: 0.0}
+    cm.get_summary = lambda tid, window_seconds=60: {"packet_loss_pct": loss[tid]}
+
+    cfg = collector._config_mgr
+    cfg.get.side_effect = {
+        "notify_min_severity": min_severity,
+        "notify_cooldown": 3600,
+        "notify_cooldowns": cooldowns,
+    }.get
+    cfg.is_notify_configured.return_value = True
+    cfg.is_speedtest_configured.return_value = False
+    spoof = SimpleNamespace(
+        name="connection_monitor",
+        is_enabled=lambda: False,
+        set_smart_capture=MagicMock(),
+        set_notifier=MagicMock(),
+    )
+    stop_event = threading.Event()
+    stop_event.set()
+    with patch.object(main, "discover_collectors", return_value=[spoof, collector]), \
+            patch.object(collector, "stop"):
+        main._run_collectors(cfg, core, stop_event, collector._web, {"poll_interval": 900}, None)
+
+    assert collector._smart_capture is not None
+    assert isinstance(collector._notifier, NotificationDispatcher)
+    spoof.set_smart_capture.assert_not_called()
+    spoof.set_notifier.assert_not_called()
+
+    channel = MagicMock(send=MagicMock(return_value=True))
+    collector._notifier._get_channels = lambda: [channel]
+    with patch.object(collector._notifier, "dispatch", wraps=collector._notifier.dispatch) as spy_dispatch:
+        collector._check_events([{"target_id": t1, "timeout": False}], targets)
+        for _ in range(4):
+            collector._check_events([{"target_id": t1, "timeout": True}], targets)
+        loss[t1] = loss[t2] = 5.0
+        collector._check_events(
+            [{"target_id": t1, "timeout": True}, {"target_id": t2, "timeout": False}],
+            targets,
+        )
+        collector._check_events([{"target_id": t1, "timeout": False}], targets)
+
+    assert [
+        [(e["event_type"], e["details"]["target_id"]) for e in call.args[0]]
+        for call in spy_dispatch.call_args_list
+    ] == [
+        [("cm_target_unreachable", t1), ("cm_packet_loss_warning", t1), ("cm_packet_loss_warning", t2)],
+        [("cm_target_recovered", t1)],
+    ]
+    stored_loss = core.get_events(event_type="cm_packet_loss_warning")
+    assert [e["details"]["packet_loss_pct"] for e in stored_loss] == [5.0, 5.0]
+    sent = [(c.args[0]["event_type"], c.args[0]["details"]["target_id"]) for c in channel.send.call_args_list]
+    assert sent == expected_sent

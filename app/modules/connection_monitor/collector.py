@@ -77,7 +77,12 @@ class ConnectionMonitorCollector(Collector):
         )
 
         self._seeded = False
+        self._notifier = None
         self._smart_capture = None
+
+    def set_notifier(self, notifier):
+        """Inject notification dispatcher for event alerts."""
+        self._notifier = notifier
 
     def set_smart_capture(self, smart_capture):
         """Inject Smart Capture engine for event evaluation."""
@@ -217,6 +222,8 @@ class ConnectionMonitorCollector(Collector):
 
         if all_events:
             self._core_storage.save_events_with_ids(all_events)
+            if self._notifier:
+                self._notifier.dispatch(all_events)
             if self._smart_capture:
                 self._smart_capture.evaluate(all_events)
 
