@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from cryptography.fernet import Fernet
 from io import BytesIO
 from werkzeug.datastructures import FileStorage
 
@@ -69,7 +70,7 @@ def data_dir(tmp_path):
     # Create config files
     config = {"modem_type": "fritzbox", "poll_interval": 900}
     (d / "config.json").write_text(json.dumps(config))
-    (d / ".config_key").write_bytes(b"test-key-data")
+    (d / ".config_key").write_bytes(Fernet.generate_key())
     (d / ".session_key").write_bytes(b"session-secret")
     (d / ".auth_state").write_bytes(b"auth-state-fingerprint")
 
@@ -501,9 +502,9 @@ class TestValidateBackup:
     def test_rejects_an_archive_with_too_many_entries(self, monkeypatch):
         monkeypatch.setattr(backup_module, "MAX_BACKUP_MEMBERS", 3)
 
-        validate_backup(_archive({"a": b"", "b": b""}))
+        validate_backup(_archive({"config.json": b"{}", "b": b""}))
         with pytest.raises(ValueError, match="too many entries"):
-            validate_backup(_archive({"a": b"", "b": b"", "c": b""}))
+            validate_backup(_archive({"config.json": b"{}", "b": b"", "c": b""}))
 
     def test_rejects_oversized_meta(self, monkeypatch):
         monkeypatch.setattr(backup_module, "MAX_BACKUP_META_BYTES", 16)
@@ -724,7 +725,7 @@ class TestRestore:
 
     @pytest.mark.parametrize("member_type", [tarfile.LNKTYPE, tarfile.SYMTYPE])
     def test_restores_only_regular_files(self, tmp_path, member_type):
-        archive = _archive({".config_key": b"key"})
+        archive = _archive({".config_key": Fernet.generate_key() + b"\n"})
         buf = BytesIO()
         with tarfile.open(fileobj=archive, mode="r:gz") as source, tarfile.open(fileobj=buf, mode="w:gz") as tar:
             for member in source.getmembers():

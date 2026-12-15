@@ -12,6 +12,8 @@ import os
 import shutil
 import sqlite3
 
+from cryptography.fernet import Fernet
+
 from app.modules.connection_monitor.migrations import MIGRATIONS as CONNECTION_MONITOR_MIGRATIONS
 from app.storage.cleanup import purge_demo_rows
 from app.web_auth import desktop_mode_requested
@@ -174,6 +176,33 @@ def create_backup_to_file(data_dir, dest_dir):
     return filename
 
 
+def _reject_json_constant(token):
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
+def _load_json_object(raw, name, max_bytes=None):
+    if max_bytes is not None and len(raw) > max_bytes:
+        raise ValueError(f"Invalid backup: {name} is too large")
+    try:
+        data = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"Invalid backup: {name} is not valid JSON") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid backup: {name} is not an object")
+    return data
+
+
+def _validate_config_member(name, stream):
+    try:
+        if name == "config.json":
+            _load_json_object(stream.read(), name)
+        else:
+            Fernet(stream.read().strip())
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
 def validate_backup(archive_bytes):
     """Validate a backup archive and return metadata.
 
@@ -188,6 +217,9 @@ def validate_backup(archive_bytes):
 
     try:
         with tarfile.open(fileobj=archive_bytes, mode="r:gz") as tar:
+            restorable = {}
+            config_errors = {}
+            meta_bytes = None
             # Members are read lazily, so a bomb is stopped before it is decompressed in full.
             for count, member in enumerate(tar, 1):
                 if count > MAX_BACKUP_MEMBERS:
@@ -195,6 +227,12 @@ def validate_backup(archive_bytes):
                 _check_uncompressed_size(member.offset_data + member.size)
                 if member.name.startswith("/") or ".." in member.name:
                     raise ValueError(f"Unsafe path in archive: {member.name}")
+                if member.name == BACKUP_META_FILE:
+                    meta_bytes = tar.extractfile(member).read(MAX_BACKUP_META_BYTES + 1) if member.isfile() else None
+                elif member.name in DATA_FILES and member.isfile():
+                    restorable[member.name] = member.size
+                    if member.name in ("config.json", ".config_key"):
+                        config_errors[member.name] = _validate_config_member(member.name, tar.extractfile(member))
             # Read on to the gzip trailer while the stream is near its end, so its checksum is verified.
             while tar.fileobj.read(1 << 20):
                 _check_uncompressed_size(tar.fileobj.tell())
@@ -202,27 +240,24 @@ def validate_backup(archive_bytes):
             names = tar.getnames()
             if BACKUP_META_FILE not in names:
                 raise ValueError("Missing backup_meta.json - not a valid DOCSight backup")
-
-            meta_member = tar.getmember(BACKUP_META_FILE)
-            meta_file = tar.extractfile(meta_member) if meta_member.isfile() else None
-            if meta_file is None:
+            if meta_bytes is None:
                 raise ValueError("Cannot read backup_meta.json")
 
-            meta_bytes = meta_file.read(MAX_BACKUP_META_BYTES + 1)
-            if len(meta_bytes) > MAX_BACKUP_META_BYTES:
-                raise ValueError("Invalid backup: backup_meta.json is too large")
-            meta = json.loads(meta_bytes.decode("utf-8"))
-            if not isinstance(meta, dict):
-                raise ValueError("Invalid backup: backup_meta.json is not an object")
+            meta = _load_json_object(meta_bytes, BACKUP_META_FILE, MAX_BACKUP_META_BYTES)
             if meta.get("magic") != MAGIC:
                 raise ValueError("Invalid backup: wrong magic value")
             version = meta.get("format_version", 0)
             if isinstance(version, bool) or not isinstance(version, int):
                 raise ValueError("Invalid backup: format_version is not an integer")
+            if not restorable or 0 in restorable.values():
+                raise ValueError("Invalid backup: archive contains no restorable files or an empty file")
+            for error in config_errors.values():
+                if error:
+                    raise ValueError(error)
 
             meta["files"] = names
-            meta["has_database"] = "docsis_history.db" in names
-            meta["has_config"] = "config.json" in names
+            meta["has_database"] = "docsis_history.db" in restorable
+            meta["has_config"] = "config.json" in restorable
             return meta
 
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as e:
