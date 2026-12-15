@@ -5,25 +5,32 @@ from types import SimpleNamespace
 import pytest
 from unittest.mock import MagicMock, patch
 
+from app import modem_diagnosis
+from app.analyzer import analyze
 from app.collectors.modem import ModemCollector
 from app.drivers.base import ModemDriver
+from app.drivers.formats.vodafone import parse_ultrahub7_json
+from app.drivers.generic import GenericDriver
+from tests.analyzer.factories import make_data, make_ds30, make_us30
 
 
 # Last known device state of the device event tests.
 _DEVICE_STATE = {"uptime_seconds": 60000, "sw_version": "1.0", "wan_ipv4": "203.0.113.1", "wan_ipv6": "::1"}
 
 
-def _make_collector(*, mqtt_pub=None, smart_capture=None):
+def _make_collector(*, driver=None, analyzer_fn=None, mqtt_pub=None, smart_capture=None):
     """A ModemCollector over mocks, returned together with each mock."""
-    driver = MagicMock(spec=ModemDriver)
-    driver.get_device_info.return_value = {"model": "6690", "sw_version": "7.57"}
-    driver.get_connection_info.return_value = {
-        "max_downstream_kbps": 1000000,
-        "max_upstream_kbps": 50000,
-        "connection_type": "Cable",
-    }
-    driver.get_docsis_data.return_value = {"some": "data"}
-    analyzer_fn = MagicMock(return_value={"ds_channels": [], "us_channels": [], "summary": {}})
+    if driver is None:
+        driver = MagicMock(spec=ModemDriver)
+        driver.get_device_info.return_value = {"model": "6690", "sw_version": "7.57"}
+        driver.get_connection_info.return_value = {
+            "max_downstream_kbps": 1000000,
+            "max_upstream_kbps": 50000,
+            "connection_type": "Cable",
+        }
+        driver.get_docsis_data.return_value = make_data(ds30=[make_ds30()])
+    if analyzer_fn is None:
+        analyzer_fn = MagicMock(return_value={"ds_channels": [{"channel_id": 1}], "us_channels": [], "summary": {}})
     event_detector = MagicMock()
     event_detector.check.return_value = []
     storage = MagicMock()
@@ -247,15 +254,10 @@ class TestModemCollectorSpikeSuppression:
         m = _make_collector()
         m.driver.get_device_info.return_value = {"model": "Test", "sw_version": "1.0"}
         m.driver.get_connection_info.return_value = None
-        m.driver.get_docsis_data.return_value = {"channelDs": {"docsis30": []}, "channelUs": {"docsis30": []}}
         m.event_detector.check.return_value = [{"type": "power_change"}]  # suppression applies before event handling
         previous_analysis = {"summary": {"ds_correctable_errors": 1, "ds_uncorrectable_errors": 1}, "ds_channels": [], "us_channels": []}
         m.storage.get_latest_snapshot.return_value = previous_analysis
-        analysis = m.analyzer_fn.return_value = {
-            "summary": {"health": "good", "health_issues": [], "ds_total": 0, "us_total": 0},
-            "ds_channels": [],
-            "us_channels": [],
-        }
+        analysis = m.analyzer_fn.return_value
 
         with patch("app.collectors.modem.apply_cumulative_error_baseline") as mock_baseline, \
              patch("app.collectors.modem.apply_spike_suppression") as mock_suppress:
@@ -305,10 +307,55 @@ class TestModemCollectorErrors:
         m = _make_collector()
         m.driver.get_device_info.return_value = {"model": "X", "sw_version": "1"}
         m.driver.get_connection_info.return_value = {}
-        m.driver.get_docsis_data.return_value = {}
         m.storage.save_snapshot.side_effect = RuntimeError("Disk full")
         with pytest.raises(RuntimeError, match="Disk full"):
             m.collector.collect()
+
+    @pytest.mark.parametrize("raw_data", [
+        parse_ultrahub7_json({}).value,
+        make_data(),
+    ], ids=["ultrahub7-empty", "fritzbox-empty"])
+    def test_empty_docsis_channels_raise_public_read_error_without_publishing(self, raw_data):
+        mqtt = MagicMock(is_connected=True, connection_count=1)
+        m = _make_collector(analyzer_fn=analyze, mqtt_pub=mqtt, smart_capture=MagicMock())
+        m.driver.get_docsis_data.return_value = raw_data
+
+        with pytest.raises(RuntimeError) as raised:
+            m.collector.collect()
+
+        message = modem_diagnosis.public_message(raised.value)
+        assert message == str(raised.value)
+        assert "reading failed" in message.lower()
+        assert "no docsis channels" in message.lower()
+        assert "sync" in message.lower() and "could not be read" in message.lower()
+        raised.value.args = ("internal detail",)
+        assert modem_diagnosis.public_message(raised.value) == message
+        mqtt.publish_discovery.assert_not_called()
+        mqtt.publish_channel_discovery.assert_not_called()
+        mqtt.publish_data.assert_not_called()
+        assert not any("analysis" in call.kwargs for call in m.web.update_state.call_args_list)
+        m.storage.save_snapshot.assert_not_called()
+        m.event_detector.check.assert_not_called()
+        m.storage.save_events_with_ids.assert_not_called()
+        m.smart_capture.evaluate.assert_not_called()
+
+    @pytest.mark.parametrize("driver,raw_data,expected_ds,expected_us", [
+        (None, make_data(ds30=[make_ds30()]), 1, 0),
+        (None, make_data(us30=[make_us30()]), 0, 1),
+        (GenericDriver("http://x", "", ""), None, 0, 0),
+    ], ids=["ds-only", "us-only", "generic-empty"])
+    def test_partial_and_generic_channel_reads_succeed(self, driver, raw_data, expected_ds, expected_us):
+        m = _make_collector(driver=driver, analyzer_fn=analyze)
+        if raw_data is not None:
+            m.driver.get_docsis_data.return_value = raw_data
+
+        result = m.collector.collect()
+
+        assert result.success is True
+        assert result.data["summary"]["ds_total"] == expected_ds
+        assert result.data["summary"]["us_total"] == expected_us
+        m.storage.save_snapshot.assert_called_once()
+        assert any("analysis" in call.kwargs for call in m.web.update_state.call_args_list)
 
 
 # ── Device Event / Smart Capture Isolation Regression Tests ──
@@ -332,7 +379,6 @@ class TestDeviceEventSmartCaptureIsolation:
         """A detected reboot, software update or standalone IP change must not call smart_capture.evaluate()."""
         m = _make_collector(smart_capture=MagicMock())
         m.driver.get_connection_info.return_value = None
-        m.driver.get_docsis_data.return_value = {}
         m.storage.get_device_state.return_value = _DEVICE_STATE
         m.driver.get_device_info.return_value = device_info
         m.collector.collect()
@@ -347,7 +393,6 @@ class TestDeviceEventSmartCaptureIsolation:
         must be stored and Smart Capture must not be called."""
         m = _make_collector(smart_capture=MagicMock())
         m.driver.get_connection_info.return_value = None
-        m.driver.get_docsis_data.return_value = {}
         m.storage.get_device_state.return_value = None
         m.driver.get_device_info.return_value = {**_DEVICE_STATE, "uptime_seconds": 5000, "reboot_reason": None}
         m.collector.collect()
