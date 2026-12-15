@@ -43,7 +43,7 @@
             </div>
             <div class="form-field">
                 <label class="form-label" for="notify_cooldown">{{ t.notify_cooldown_label }}</label>
-                <input class="form-input" type="number" id="notify_cooldown" name="notify_cooldown" value="{{ config.notify_cooldown or 3600 }}" min="0" step="1">
+                <input class="form-input" type="number" id="notify_cooldown" name="notify_cooldown" value="{{ config.notify_cooldown }}" min="0" step="1">
                 <span class="form-hint">{{ t.notify_cooldown_hint }}</span>
             </div>
         </div>

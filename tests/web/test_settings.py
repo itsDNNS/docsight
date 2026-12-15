@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from bs4 import BeautifulSoup
 
 from app.config import ConfigManager
@@ -337,6 +338,25 @@ class TestSettingsRoute:
         assert "••••••••" not in admin_input
         assert 'value=""' in admin_input
         assert 'data-saved-secret="true"' in admin_input
+
+    @pytest.mark.parametrize(("submitted", "expected"), [("0", 0), ("", 3600), ("900", 900)])
+    def test_settings_notify_cooldown_roundtrip(self, client, config_mgr, submitted, expected):
+        def save_and_render(payload):
+            assert client.post("/api/config", json=payload).status_code == 200
+            config_mgr.reload()
+            assert config_mgr.get("notify_cooldown") == expected
+            assert config_mgr.get("notify_cooldown", 3600) == expected
+            resp = client.get("/settings?lang=en")
+            assert resp.status_code == 200
+            rendered = _rendered_panel(resp.get_data(as_text=True), "panel-notifications").select_one(
+                "#notify_cooldown"
+            )["value"]
+            assert rendered == str(expected)
+            return rendered
+
+        rendered_value = save_and_render({"notify_cooldown": submitted})
+        save_and_render({"notify_cooldown": rendered_value, "isp_name": "Telekom"})
+        assert config_mgr.get("isp_name") == "Telekom"
 
 
 class TestSetupRoute:
