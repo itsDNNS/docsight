@@ -15,11 +15,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.modules.backup.backup import FORMAT_VERSION, MAGIC, restore_backup
+from cryptography.fernet import Fernet
+
+from app.modules.backup.backup import FORMAT_VERSION, MAGIC, restore_backup, validate_backup
 from app.storage.sqlite import verify_database
 
 
-def _archive(files: dict[str, bytes]) -> io.BytesIO:
+def _archive(files: dict[str, bytes], links: dict[str, str] | None = None) -> io.BytesIO:
     meta = json.dumps({"magic": MAGIC, "format_version": FORMAT_VERSION}).encode()
     payload = io.BytesIO()
     with tarfile.open(fileobj=payload, mode="w:gz") as tar:
@@ -27,6 +29,11 @@ def _archive(files: dict[str, bytes]) -> io.BytesIO:
             info = tarfile.TarInfo(name)
             info.size = len(content)
             tar.addfile(info, io.BytesIO(content))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tar.addfile(info)
     payload.seek(0)
     return payload
 
@@ -270,9 +277,7 @@ def test_validation_decompresses_the_archive_once():
             self.read_bytes += len(data)
             return data
 
-    from app.modules.backup.backup import validate_backup
-
-    archive = CountingReader(_archive({"config.json": os.urandom(4 << 20)}).getvalue())
+    archive = CountingReader(_archive({"docsis_history.db": os.urandom(4 << 20), "config.json": b"{}"}).getvalue())
     validate_backup(archive)
 
     assert archive.read_bytes < 1.5 * len(archive.getvalue())
@@ -505,3 +510,72 @@ def test_restore_rebuilds_only_the_storages_of_replaced_databases(
     with app.app_context():
         assert (_get_journal_storage() is journal) == ("docsis_history.db" not in files)
     assert get_runtime(app).derived_storage.value("speedtest_last_trigger", 0.0) == 123.0
+
+
+@pytest.mark.parametrize(
+    ("archive_files", "links", "prepend_db"),
+    [
+        pytest.param({}, None, False, id="metadata-only"),
+        pytest.param({"notes.txt": b"ignored", ".session_key": b"secret"}, None, False, id="unknown-files-only"),
+        pytest.param({}, {"config.json": "backup_meta.json"}, False, id="non-regular-only"),
+        pytest.param({"docsis_history.db": b""}, None, False, id="empty-main-db"),
+        pytest.param({"connection_monitor.db": b""}, None, False, id="empty-monitor-db"),
+        pytest.param({"docsis_history.db": b"", "config.json": b"{}"}, None, False, id="empty-main-db-with-config"),
+        pytest.param({"connection_monitor.db": b""}, None, True, id="empty-monitor-db-after-valid-db"),
+        pytest.param({"config.json": b"{broken"}, None, True, id="corrupt-config-json"),
+        pytest.param({"config.json": b"\xff\xfe"}, None, True, id="invalid-utf8-config-json"),
+        pytest.param({"config.json": b"[]"}, None, True, id="non-object-config-json"),
+        pytest.param({"config.json": b'{"n":NaN}'}, None, True, id="nan-config-json"),
+        pytest.param({"config.json": b'{"modem_type": "new"}', ".config_key": b"bad-key"}, None, True, id="corrupt-config-key"),
+        pytest.param({"config.json": b"{}", ".config_key": b" \n "}, None, True, id="empty-config-key"),
+    ],
+)
+def test_invalid_or_empty_archives_are_rejected_before_touching_disk(tmp_path, archive_files, links, prepend_db):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    live_files = {
+        "docsis_history.db": _database_bytes(tmp_path, ["live"]),
+        "config.json": b'{"modem_type": "live"}',
+        ".config_key": Fernet.generate_key(),
+    }
+    for name, content in live_files.items():
+        (data_dir / name).write_bytes(content)
+
+    files = {"docsis_history.db": _database_bytes(tmp_path, ["incoming"]), **archive_files} if prepend_db else archive_files
+    payload = _archive(files, links=links).getvalue()
+
+    restored = []
+    with pytest.raises(ValueError):
+        validate_backup(payload)
+    with pytest.raises(ValueError):
+        restore_backup(payload, str(data_dir), restored)
+    missing_dir = tmp_path / "uncreated"
+    with pytest.raises(ValueError):
+        restore_backup(payload, str(missing_dir))
+
+    assert restored == []
+    assert not missing_dir.exists()
+    assert sorted(p.name for p in data_dir.iterdir()) == sorted(live_files)
+    assert all((data_dir / name).read_bytes() == content for name, content in live_files.items())
+
+
+def test_restore_allows_real_sqlite_database_with_empty_tables(tmp_path):
+    data_dir = tmp_path / "data"
+    result = restore_backup(_archive({"docsis_history.db": _database_bytes(tmp_path, [])}), str(data_dir))
+    assert result["restored_files"] == ["docsis_history.db"]
+    assert verify_database(str(data_dir / "docsis_history.db")) == "ok"
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        pytest.param("config.json", b'{"k":"' + b"a" * (1024 * 1024) + b'"}', id="large-config-json"),
+        pytest.param(".config_key", b" " * 5000 + Fernet.generate_key(), id="padded-config-key"),
+    ],
+)
+def test_restore_allows_large_config_and_padded_key_partial_backups(tmp_path, name, content):
+    data_dir = tmp_path / "data"
+    result = restore_backup(_archive({name: content}), str(data_dir))
+    assert result["restored_files"] == [name]
+    assert [p.name for p in data_dir.iterdir()] == [name]
+    assert (data_dir / name).read_bytes() == content
