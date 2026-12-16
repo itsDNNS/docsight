@@ -14,9 +14,11 @@ function makeNode() {
     let text = '';
     return {
         hidden: false,
+        children,
         get textContent() { return text + children.map(c => c.textContent).join(''); },
         set textContent(v) { children.length = 0; text = String(v); },
         appendChild(c) { children.push(c); return c; },
+        addEventListener() {},
     };
 }
 
@@ -27,23 +29,28 @@ const FAILURES = [
 ];
 const NODE_IDS = ['module-registry-gallery', 'module-registry-empty', 'module-registry-loading', 'registry-gallery'];
 
+function setupRegistry(queue) {
+    const nodes = Object.fromEntries(NODE_IDS.map(id => [id, makeNode()]));
+    const urls = [];
+    const ctx = vm.createContext({
+        DOCSightSettings: {}, T,
+        document: {getElementById: id => nodes[id] || null, createElement: makeNode},
+        docsightUrl: path => '/prefix' + path,
+        fetch(url) {
+            urls.push(url);
+            return queue.shift()();
+        },
+    });
+    SOURCES.forEach(src => vm.runInContext(src, ctx));
+    return {ctx, nodes, urls};
+}
+
 test('registries show persistent fetch error instead of empty state and recover on retry', async t => {
     for (const kind of ['modules', 'themes']) {
         for (const [label, fail] of FAILURES) {
             await t.test(`${kind}: ${label}`, async () => {
-                const nodes = Object.fromEntries(NODE_IDS.map(id => [id, makeNode()]));
-                const queue = [fail, async () => ({ok: true, status: 200, json: async () => []})];
-                const toasts = [], urls = [];
-                const ctx = vm.createContext({
-                    DOCSightSettings: {}, T,
-                    document: {getElementById: id => nodes[id] || null, createElement: makeNode},
-                    docsightUrl: path => '/prefix' + path,
-                    fetch(url) {
-                        urls.push(url);
-                        return queue.shift()();
-                    },
-                });
-                SOURCES.forEach(src => vm.runInContext(src, ctx));
+                const toasts = [];
+                const {ctx, nodes, urls} = setupRegistry([fail, async () => ({ok: true, status: 200, json: async () => []})]);
                 const isModules = kind === 'modules';
                 const run = isModules
                     ? ctx.DOCSightSettings.module_registry({showToast: (...a) => toasts.push(a)}).refreshModuleRegistry
@@ -75,4 +82,15 @@ test('registries show persistent fetch error instead of empty state and recover 
             });
         }
     }
+});
+
+test('module registry shows activation state in status text', async () => {
+    const modules = ['installed_enabled', 'installed_disabled', 'not_installed'].map(status => ({status}));
+    const {ctx, nodes} = setupRegistry([async () => ({ok: true, status: 200, json: async () => modules})]);
+    ctx.DOCSightSettings.module_registry({showToast() {}}).refreshModuleRegistry();
+    await tick();
+    const statuses = nodes['module-registry-gallery'].children.map(
+        card => card.children[0].children.find(n => n.className === 'registry-card-meta').children[0].textContent
+    );
+    assert.deepEqual(statuses, ['Installed \u00B7 enabled', 'Installed \u00B7 disabled', 'Not installed']);
 });

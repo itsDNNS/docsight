@@ -76,12 +76,10 @@ function _renderRegistryCards(gallery, modules) {
         var statusSpan = document.createElement('span');
         if (status === 'not_installed') {
             statusSpan.textContent = T.extensions_not_installed;
-        } else if (status === 'installed_disabled') {
-            statusSpan.textContent = T.extensions_installed;
-            statusSpan.className = 'registry-status-warn';
         } else {
-            statusSpan.textContent = T.extensions_installed;
-            statusSpan.className = 'registry-status-good';
+            var disabled = status === 'installed_disabled';
+            statusSpan.textContent = T.extensions_installed + ' \u00B7 ' + (disabled ? T.disabled : T.enabled).toLowerCase();
+            statusSpan.className = disabled ? 'registry-status-warn' : 'registry-status-good';
         }
         meta.appendChild(statusSpan);
 
