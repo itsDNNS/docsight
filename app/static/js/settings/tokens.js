@@ -12,16 +12,22 @@ function loadApiTokens() {
     var body = document.getElementById('api-tokens-body');
     var empty = document.getElementById('api-tokens-empty');
     if (!table || !body) return;
-    fetch(docsightUrl('/api/tokens')).then(function(r) { return r.json(); }).then(function(data) {
-        var tokens = (data.tokens || []).filter(function(t) { return !t.revoked; });
-        while (body.firstChild) body.removeChild(body.firstChild);
-        if (tokens.length === 0) {
-            table.hidden = true;
-            if (empty) empty.hidden = false;
-            return;
+    function setState(message) {
+        body.replaceChildren();
+        table.hidden = !!message;
+        if (empty) {
+            if (message) empty.textContent = message;
+            empty.hidden = !message;
         }
-        table.hidden = false;
-        if (empty) empty.hidden = true;
+    }
+    fetch(docsightUrl('/api/tokens')).then(function(r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+    }).then(function(data) {
+        if (!data || !Array.isArray(data.tokens)) throw new Error();
+        var tokens = data.tokens.filter(function(t) { return !t.revoked; });
+        if (tokens.length === 0) { setState(T.api_tokens_none); return; }
+        setState(null);
         tokens.forEach(function(tk) {
             var tr = document.createElement('tr');
             tr.appendChild(_tokenCell(tk.name));
@@ -47,7 +53,7 @@ function loadApiTokens() {
             body.appendChild(tr);
         });
         labelDataTable(table);
-    }).catch(function() {});
+    }).catch(function() { setState(T.empty_error_title); });
 }
 
 function createApiToken() {
