@@ -168,15 +168,16 @@ class SpeedtestClient:
             return [], msg
 
     def _collect(self, limit, floor=float("-inf"), known_ids=()):
-        """Up to limit finished results above floor and not in known_ids, newest first, returning (results, error|None).
+        """Finished results above floor and not in known_ids, newest first, up to limit if set, returning (results, error|None).
 
         Creation times can tie, so ids are not strictly descending: only a page
         entirely at or below the floor ends the scan.
         """
         results, error, page = [], None, 1
+        size = 500 if limit is None else min(limit, 500)  # a fixed size, so skipped results do not shift pages
         try:
-            while len(results) < limit:
-                body = self._get_page(min(limit, 500), page)  # a fixed size, so skipped results do not shift pages
+            while limit is None or len(results) < limit:
+                body = self._get_page(size, page)
                 fresh = [item for item in body["data"] if item["id"] > floor]
                 results.extend(self._parse_result(r) for r in fresh if r["id"] not in known_ids and is_finished(r))
                 if not body["data"] or page >= body.get("meta", {}).get("last_page", 1):
@@ -189,15 +190,17 @@ class SpeedtestClient:
         except Exception as exc:
             error = public_error(exc)
             log.warning("Failed to fetch speedtest results: %s (%s)", error, type(exc).__name__)
-        return results[:limit], error
+        return (results if limit is None else results[:limit]), error
 
     def get_results_with_error(self, per_page=100):
         """Fetch up to per_page finished results, newest first, returning (results, error_string|None)."""
         return self._collect(per_page)
 
     def get_newer_than(self, floor, known_ids):
-        """Fetch the newest 500 finished results above floor that are not known yet, oldest first.
+        """Fetch all finished results above floor that are not known yet, oldest first.
 
         Rechecking the ids above the floor picks up a test that finished after a newer one.
+        A failed page returns nothing so a partial read never advances the floor over older gaps.
         """
-        return self._collect(500, floor, known_ids)[0][::-1]
+        results, error = self._collect(None, floor, known_ids)
+        return [] if error else list(reversed({r["id"]: r for r in results}.values()))

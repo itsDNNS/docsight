@@ -60,13 +60,13 @@ SAMPLE_API_RESPONSE = {
 # Speedtest Tracker lists a test as soon as it starts, without measurements
 UNFINISHED_STATUSES = ("waiting", "started", "checking", "running", "benchmarking")
 STARTED_RESULT = {"id": 3, "created_at": "2025-01-16T10:30:00Z", "data": {}}
+UNPARSABLE_RESULT = {"id": 1000, "data": "unparsable"}
 
 
 _SYNC_FUNCS = (
     ("full-read", lambda client: client.get_results_with_error(500)[0]),
     ("newer-than", lambda client: client.get_newer_than(0, set())),
 )
-SYNC_CALLS = pytest.mark.parametrize("sync", [fn for _, fn in _SYNC_FUNCS], ids=[name for name, _ in _SYNC_FUNCS])
 TRACKER_SETTING_CHANGES = pytest.mark.parametrize("changed", [
     {"speedtest_tracker_url": "http://new:8999"}, {"speedtest_tracker_token": "new-token"}, {"speedtest_tls_insecure": True},
 ], ids=["url", "token", "tls"])
@@ -220,18 +220,39 @@ class TestSpeedtestClient:
         ids = [r["id"] for r in sync(self._make_client())]
         assert sorted(ids) == ([1, 3] if kept else [1])
 
-    @SYNC_CALLS
-    @pytest.mark.parametrize("newest, broken", [(500, []), (501, [{"id": 1000, "data": "unparsable"}])],
-                             ids=["complete", "parse-error"])
+    @pytest.mark.parametrize("sync, newest, broken, expected", [
+        (_SYNC_FUNCS[0][1], 500, [], list(range(500, 0, -1))),
+        (_SYNC_FUNCS[0][1], 501, [UNPARSABLE_RESULT], list(range(501, 1, -1))),
+        (_SYNC_FUNCS[1][1], 501, [], list(range(1, 502))),
+        (_SYNC_FUNCS[1][1], 501, [UNPARSABLE_RESULT], []),
+    ], ids=["full-read-complete", "full-read-parse-error", "newer-than-over-500", "newer-than-parse-error"])
     @patch("app.modules.speedtest.client.requests.Session.get")
-    def test_sync_returns_500_distinct_results(self, mock_get, newest, broken, sync):
-        """Pages do not overlap after skipping a running result, and a parse error keeps the cap."""
+    def test_sync_returns_distinct_results_across_pages(self, mock_get, sync, newest, broken, expected):
+        """Full reads keep their cap and partial results on error. Delta reads fetch all pages or nothing."""
         running = {**STARTED_RESULT, "id": newest + 1, "status": "running"}
         items = [running, *({**SAMPLE_RESULT, "id": i} for i in range(newest, 0, -1)), *broken]
         mock_get.side_effect = _stt_api({"data": items})
 
-        ids = [r["id"] for r in sync(self._make_client())]
-        assert sorted(ids) == list(range(newest - 499, newest + 1))
+        assert [r["id"] for r in sync(self._make_client())] == expected
+        assert [c.kwargs["params"]["page[size]"] for c in mock_get.call_args_list] == [500, 500]
+
+    @patch("app.modules.speedtest.client.requests.Session.get")
+    def test_newer_than_deduplicates_overlap_and_stops_at_old_page(self, mock_get):
+        """Overlapping ids across a 500-item page boundary are returned once, and a fully old page ends the scan."""
+        items = [
+            *({**SAMPLE_RESULT, "id": i} for i in range(1506, 1007, -1)),
+            {**STARTED_RESULT, "id": 1007, "status": "failed"},
+            {**SAMPLE_RESULT, "id": 1007},
+            *({**SAMPLE_RESULT, "id": i} for i in range(1006, 0, -1)),
+        ]
+        mock_get.side_effect = _stt_api({"data": items})
+        known = {1008}
+
+        results = self._make_client().get_newer_than(1005, known)
+        assert [r["id"] for r in results] == [1006, 1007, *range(1009, 1507)]
+        assert results[1]["download_mbps"] == 1100.0
+        assert known == {1008}
+        assert mock_get.call_count == 3
 
     @patch("app.modules.speedtest.client.requests.Session.get")
     def test_newer_than_scans_past_a_lower_id(self, mock_get):
@@ -523,7 +544,7 @@ def test_a_row_cached_while_running_is_corrected(stt_sync, still_running, newer)
 @pytest.mark.parametrize("stt_sync", ["collector"], indirect=True)
 @pytest.mark.parametrize("broken, failing, reread_again", [
     ([], None, False),
-    ([{"id": 1000, "data": "unparsable"}], None, True),
+    ([UNPARSABLE_RESULT], None, True),
     ([], "INSERT ON speedtest_meta WHEN NEW.key = 'running_rows_reread'", True),
 ], ids=["complete", "parse-error", "marker-write-fails"])
 def test_a_filled_cache_is_reread_until_once_complete(stt_sync, broken, failing, reread_again):
@@ -538,6 +559,30 @@ def test_a_filled_cache_is_reread_until_once_complete(stt_sync, broken, failing,
     sync()
     assert (cache.get_speedtest_by_id(0)["ping_ms"] is not None) == reread_again
     assert _reported_ids(on_import) == [[51]]
+
+
+@pytest.mark.parametrize("stt_sync", ["collector"], indirect=True)
+def test_delta_sync_imports_over_500_results_and_retries_page_errors(stt_sync):
+    """Delta sync paginates past 500 results without losing older ids, and discards partial reads on error."""
+    sync, stt, cache, on_import = stt_sync
+    stt["data"] = [{**SAMPLE_RESULT, "id": i} for i in range(50, 0, -1)]
+    sync()  # complete the initial reread so the next sync uses get_newer_than
+    assert cache.get_meta("running_rows_reread") == "1"
+
+    stt["data"] = [*({**SAMPLE_RESULT, "id": i} for i in range(551, 0, -1)), UNPARSABLE_RESULT]
+    sync()  # page 2 fails, so page 1 must not be cached and advance the floor past id 51
+    assert cache.get_speedtest_count() == 50
+    assert _reported_ids(on_import) == []
+
+    stt["data"].pop()
+    sync()
+    assert cache.get_speedtest_count() == 551
+    assert cache.get_speedtest_by_id(51) is not None
+    reported = _reported_ids(on_import)
+    assert len(reported) == 1 and sorted(reported[0]) == list(range(51, 552))
+
+    sync()
+    assert len(_reported_ids(on_import)) == 1
 
 
 def test_the_dashboard_follows_the_cache(stt_sync):
