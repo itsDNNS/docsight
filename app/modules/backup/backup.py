@@ -6,6 +6,7 @@ for consistency), config files, and encryption keys.  No Flask dependency.
 
 import contextlib
 import gzip
+import itertools
 import json
 import logging
 import os
@@ -50,12 +51,22 @@ FORMAT_VERSION = 1
 MAGIC = "docsight-backup"
 MAX_BACKUP_META_BYTES = 1024 * 1024
 MAX_BACKUP_MEMBERS = 1000
+MAX_RESTORE_UPLOAD_BYTES = 500 * 1024 * 1024
 MAX_RESTORE_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
+
+
+class BackupTooLargeError(ValueError):
+    """Raised when a backup exceeds a restore size limit."""
+
+
+def _check_archive_size(size):
+    if size > MAX_RESTORE_UPLOAD_BYTES:
+        raise BackupTooLargeError("Backup exceeds maximum compressed size")
 
 
 def _check_uncompressed_size(size):
     if size > MAX_RESTORE_UNCOMPRESSED_BYTES:
-        raise ValueError("Backup exceeds maximum uncompressed size")
+        raise BackupTooLargeError("Backup exceeds maximum uncompressed size")
 
 
 def _get_table_counts(db_path):
@@ -119,22 +130,26 @@ def _write_backup_archive(data_dir, archive_target, work_dir=None):
         with open(meta_path, "w") as f:
             json.dump(meta, f, indent=2)
 
-        if isinstance(archive_target, (str, bytes, os.PathLike)):
-            tar_context = tarfile.open(name=archive_target, mode="w:gz")
-        else:
-            tar_context = tarfile.open(fileobj=archive_target, mode="w:gz")
-
-        with tar_context as tar:
-            tar.add(meta_path, arcname=BACKUP_META_FILE)
-            for db_name, has_db in vacuumed.items():
-                if has_db:
-                    tar.add(os.path.join(tmp, db_name), arcname=db_name)
-            for fname in DATA_FILES:
-                if fname in db_files:
-                    continue  # already added via vacuum copy
-                fpath = os.path.join(data_dir, fname)
-                if os.path.exists(fpath):
-                    tar.add(fpath, arcname=fname)
+        raw_context = (
+            open(archive_target, "wb")
+            if isinstance(archive_target, (str, bytes, os.PathLike))
+            else contextlib.nullcontext(archive_target)
+        )
+        with raw_context as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw) as gz:
+                with tarfile.open(fileobj=gz, mode="w") as tar:
+                    tar.add(meta_path, arcname=BACKUP_META_FILE)
+                    for db_name, has_db in vacuumed.items():
+                        if has_db:
+                            tar.add(os.path.join(tmp, db_name), arcname=db_name)
+                    for fname in DATA_FILES:
+                        if fname in db_files:
+                            continue  # already added via vacuum copy
+                        fpath = os.path.join(data_dir, fname)
+                        if os.path.exists(fpath):
+                            tar.add(fpath, arcname=fname)
+                _check_uncompressed_size(gz.tell())
+            _check_archive_size(raw.tell())
 
 
 def backup_filename():
@@ -157,19 +172,31 @@ def create_backup_to_file(data_dir, dest_dir):
         Filename of the created backup.
     """
     os.makedirs(dest_dir, exist_ok=True)
-    filename = backup_filename()
-    dest_path = os.path.join(dest_dir, filename)
+    stem = backup_filename().removesuffix(".tar.gz")
 
     temp_fd, temp_path = tempfile.mkstemp(
-        prefix=f".{filename}.", suffix=".tmp", dir=dest_dir
+        prefix=f".{stem}.", suffix=".tmp", dir=dest_dir
     )
+    dest_path = None
     try:
         os.close(temp_fd)
         _write_backup_archive(data_dir, temp_path, work_dir=data_dir)
+        for index in itertools.count():
+            filename = f"{stem}.tar.gz" if index == 0 else f"{stem}_{index:04d}.tar.gz"
+            candidate = os.path.join(dest_dir, filename)
+            try:
+                dest_fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                continue
+            dest_path = candidate
+            os.close(dest_fd)
+            break
         os.replace(temp_path, dest_path)
     except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(temp_path)
+        for path in (dest_path, temp_path):
+            if path is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(path)
         raise
 
     log.info("Backup saved to %s", dest_path)
@@ -420,7 +447,7 @@ def list_backups(backup_dir):
     if not os.path.isdir(backup_dir):
         return []
 
-    backups = []
+    entries = []
     for fname in os.listdir(backup_dir):
         if not fname.startswith("docsight_backup_") or not fname.endswith(".tar.gz"):
             continue
@@ -428,14 +455,19 @@ def list_backups(backup_dir):
         if not os.path.isfile(fpath):
             continue
         stat = os.stat(fpath)
-        backups.append({
-            "filename": fname,
-            "size": stat.st_size,
-            "modified": datetime.fromtimestamp(stat.st_mtime).isoformat(),
-        })
+        if stat.st_size == 0:
+            continue
+        entries.append((
+            (stat.st_mtime_ns, fname),
+            {
+                "filename": fname,
+                "size": stat.st_size,
+                "modified": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+            },
+        ))
 
-    backups.sort(key=lambda b: b["modified"], reverse=True)
-    return backups
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [entry for _, entry in entries]
 
 
 def cleanup_old_backups(backup_dir, keep=5):

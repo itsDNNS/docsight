@@ -13,14 +13,20 @@ from app.runtime import current_runtime
 from werkzeug.utils import secure_filename
 
 from .backup import (
-    _write_backup_archive, backup_filename, browse_directory, cleanup_old_backups, configured_backup_dir,
-    create_backup_to_file, list_backups, positive_int, restore_backup, validate_backup,
+    BackupTooLargeError, MAX_RESTORE_UPLOAD_BYTES, _write_backup_archive, backup_filename,
+    browse_directory, cleanup_old_backups, configured_backup_dir, create_backup_to_file,
+    list_backups, positive_int, restore_backup, validate_backup,
 )
 
 audit_log = logging.getLogger("docsis.audit")
 log = logging.getLogger("docsis.web")
 
 bp = Blueprint("backup_bp", __name__)
+
+def _backup_too_large_response(action, exc):
+    log.warning("%s: %s", action, exc)
+    return jsonify({"error": str(exc)}), 400
+
 
 def _read_upload():
     """Return (archive bytes, None), or (None, error response) for a missing or too large upload."""
@@ -29,7 +35,7 @@ def _read_upload():
     f = request.files["file"]
     if not f.filename:
         return None, (jsonify({"error": "No file selected"}), 400)
-    limit = 500 * 1024 * 1024
+    limit = MAX_RESTORE_UPLOAD_BYTES
     data = f.read(limit + 1)
     if len(data) > limit:
         return None, (jsonify({"error": "File too large"}), 400)
@@ -79,6 +85,8 @@ def api_backup_download():
             shutil.rmtree(temp_dir, ignore_errors=True)
         if not isinstance(exc, Exception):
             raise
+        if isinstance(exc, BackupTooLargeError):
+            return _backup_too_large_response("Backup creation failed", exc)
         log.exception("Backup creation failed")
         return jsonify({"error": "Backup failed. See the DOCSight log for details."}), 500
 
@@ -105,6 +113,8 @@ def api_backup_scheduled():
         cleanup_old_backups(backup_path, keep=retention)
         audit_log.info("Scheduled backup created: ip=%s file=%s", _get_client_ip(), filename)
         return jsonify({"success": True, "filename": filename})
+    except BackupTooLargeError as exc:
+        return _backup_too_large_response("Scheduled backup failed", exc)
     except Exception:
         log.exception("Scheduled backup failed")
         return jsonify({"error": "Backup failed. See the DOCSight log for details."}), 500
