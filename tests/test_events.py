@@ -1,9 +1,11 @@
 """Tests for event detection, storage, and API endpoints."""
 
+from contextlib import contextmanager
 import csv
 import io
 import json
 import sqlite3
+from types import SimpleNamespace
 import pytest
 from datetime import datetime, timedelta, timezone
 
@@ -281,8 +283,8 @@ class TestEventExportApi:
         assert resp.content_type.startswith("text/csv")
         assert "attachment" in resp.headers["Content-Disposition"]
         assert "docsight-events" in resp.headers["Content-Disposition"]
-        assert resp.headers["X-DOCSight-Export-Limit"] == "10000"
-        assert resp.headers["X-DOCSight-Export-Truncated"] == "false"
+        assert "X-DOCSight-Export-Limit" not in resp.headers
+        assert "X-DOCSight-Export-Truncated" not in resp.headers
         rows = list(csv.DictReader(io.StringIO(resp.get_data(as_text=True))))
         assert [row["message"] for row in rows] == ["DS power changed"]
         assert rows[0]["timestamp"] == "2026-04-29T22:23:26Z"
@@ -290,6 +292,25 @@ class TestEventExportApi:
         assert rows[0]["event_type"] == "power_change"
         assert rows[0]["acknowledged"] == "false"
         assert json.loads(rows[0]["details"])["current"] == 4.5
+
+    @pytest.mark.parametrize("with_storage", [True, False])
+    def test_events_export_csv_empty_returns_header_only(self, events_client, with_storage):
+        if not with_storage:
+            current_runtime().storage = None
+        resp = events_client.get("/api/events/export.csv")
+        assert resp.status_code == 200
+        assert resp.get_data(as_text=True).splitlines() == [
+            "timestamp,severity,event_type,message,acknowledged,details"
+        ]
+
+    def test_events_export_csv_storage_error_returns_503(self, events_client):
+        _drop_events_table(current_runtime())
+        resp = events_client.get("/api/events/export.csv")
+        assert (resp.status_code, resp.get_json(), resp.content_type) == (
+            503,
+            {"error": "Reading stored data failed. See the DOCSight log for details."},
+            "application/json",
+        )
 
     @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
     def test_events_export_csv_neutralizes_spreadsheet_formulas(self, events_client, storage, prefix):
@@ -313,36 +334,88 @@ class TestEventExportApi:
         assert resp.status_code == 400
         assert resp.get_json() == {"error": "Invalid acknowledged filter"}
 
-    def test_events_export_csv_sets_truncation_header_when_limited(
-        self, events_client, storage, monkeypatch
+    @pytest.mark.parametrize("mutation", ["acknowledge", "insert"])
+    def test_events_export_csv_streams_consistent_snapshot_past_10000(
+        self, events_client, storage, monkeypatch, mutation
     ):
-        requested_limits = []
+        total = 10037
+        same_ts = "2026-04-01T00:00:00Z"
+        # Insert unsorted timestamps (newest first, oldest last) around 10035 equal-timestamp rows.
+        newest_id = storage.save_event("2026-04-01T00:00:01Z", "info", "channel_change", str(total - 1))
+        storage.save_events([
+            {"timestamp": same_ts, "severity": "info", "event_type": "channel_change", "message": str(i)}
+            for i in range(1, total - 1)
+        ])
+        storage.save_event("2026-03-31T23:59:59Z", "info", "channel_change", "0")
+        acked_id = storage.save_event(same_ts, "info", "channel_change", "already-acked")
+        storage.acknowledge_event(acked_id)
+        storage.save_event(same_ts, "warning", "power_change", "wrong-severity")
+        storage.save_event(same_ts, "info", "monitoring_started", "operational")
 
-        def get_events(**kwargs):
-            requested_limits.append(kwargs["limit"])
-            return [
-                {
-                    "id": index + 1,
-                    "timestamp": f"2026-04-29T22:{index % 60:02d}:26Z",
-                    "severity": "info",
-                    "event_type": "channel_change",
-                    "message": f"Event {index}",
-                    "details": {"channel_count": 32, "sequence": index},
-                    "acknowledged": index % 2,
-                }
-                for index in range(kwargs["limit"])
-            ]
+        queries, fetches = [], []
+        orig_read = storage._read
 
-        monkeypatch.setattr(storage, "get_events", get_events)
+        @contextmanager
+        def spy_read():
+            with orig_read() as conn:
+                def execute(sql, params=()):
+                    queries.append(sql)
+                    cur = conn.execute(sql, params)
+                    return SimpleNamespace(fetchmany=lambda size=1: fetches.append(size) or cur.fetchmany(size))
 
-        resp = events_client.get("/api/events/export.csv")
+                yield SimpleNamespace(execute=execute)
 
-        assert resp.status_code == 200
-        assert resp.headers["X-DOCSight-Export-Limit"] == "10000"
-        assert resp.headers["X-DOCSight-Export-Truncated"] == "true"
-        rows = list(csv.DictReader(io.StringIO(resp.get_data(as_text=True))))
-        assert len(rows) == 10000
-        assert requested_limits == [10001]
+        monkeypatch.setattr(storage, "_read", spy_read)
+
+        query = "/api/events/export.csv?severity=info&acknowledged=0&exclude_operational=true"
+        with events_client.get(query, buffered=False) as resp:
+            assert resp.status_code == 200
+            lines = (line for chunk in resp.iter_encoded() for line in chunk.decode("utf-8").splitlines(keepends=True))
+            reader = csv.DictReader(lines)
+            assert next(reader)["message"] == str(total - 1)
+            assert len(queries) == 1
+            assert "LIMIT" not in queries[0].upper() and "OFFSET" not in queries[0].upper()
+            assert len(fetches) == 1 and 0 < fetches[0] <= 1000
+
+            if mutation == "acknowledge":
+                assert storage.acknowledge_event(newest_id) is True
+            else:
+                storage.save_event(same_ts, "info", "channel_change", "new-same-ts")
+                storage.save_event("2026-04-02T00:00:00Z", "info", "channel_change", "new-later-ts")
+
+            for expected in range(total - 2, -1, -1):
+                assert next(reader)["message"] == str(expected)
+            assert next(reader, None) is None
+
+        assert len(queries) == 1
+        assert len(fetches) > 1 and all(0 < size <= 1000 for size in fetches)
+
+    @pytest.mark.parametrize("method", ["GET", "HEAD"])
+    def test_events_export_csv_releases_read_on_abort(self, events_client, storage, monkeypatch, method):
+        storage.save_events([
+            {"timestamp": "2026-04-01T00:00:00Z", "severity": "info", "event_type": "t", "message": str(i)}
+            for i in range(1001)
+        ])
+        orig_read = storage._read
+        active = 0
+
+        @contextmanager
+        def track_read():
+            nonlocal active
+            active += 1
+            try:
+                with orig_read() as conn:
+                    yield conn
+            finally:
+                active -= 1
+
+        monkeypatch.setattr(storage, "_read", track_read)
+        with events_client.open("/api/events/export.csv", method=method, buffered=False) as resp:
+            assert resp.status_code == 200
+            if method == "GET":
+                next(resp.iter_encoded())
+                assert active == 1
+        assert active == 0
 
 
 # ── EventDetector Tests ──
@@ -1229,14 +1302,17 @@ class TestEventsAPI:
         assert resp.get_json() == {"count": 2, "window_hours": 24}
         assert client.get("/api/events/count").get_json()["count"] == 5
 
-    @pytest.mark.parametrize(("path", "limit", "offset"), [("/api/events", 5, 2), ("/api/events/export.csv", 10001, 0)])
-    def test_event_list_and_export_pass_every_filter(self, client, api_storage, monkeypatch, path, limit, offset):
+    @pytest.mark.parametrize(("path", "method", "extra", "result"), [
+        ("/api/events", "get_events", {"limit": 5, "offset": 2}, lambda: []),
+        ("/api/events/export.csv", "iter_event_batches", {"batch_size": 1000}, lambda: (_ for _ in ())),
+    ])
+    def test_event_list_and_export_pass_every_filter(self, client, api_storage, monkeypatch, path, method, extra, result):
         calls = []
-        monkeypatch.setattr(api_storage, "get_events", lambda **kwargs: calls.append(kwargs) or [])
+        monkeypatch.setattr(api_storage, method, lambda **kwargs: calls.append(kwargs) or result())
         resp = client.get(f"{path}?limit=5&offset=2&severity=warning&event_type=power_change"
                           "&event_prefix=power_&acknowledged=1&exclude_operational=true")
         assert resp.status_code == 200
-        assert calls == [{"limit": limit, "offset": offset, "severity": "warning", "event_type": "power_change",
+        assert calls == [{**extra, "severity": "warning", "event_type": "power_change",
                           "event_prefix": "power_", "acknowledged": 1, "exclude_operational": True}]
 
     @pytest.mark.parametrize(("path", "acknowledged"), ACK_ROUTES.items())
