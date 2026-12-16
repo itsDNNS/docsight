@@ -1047,18 +1047,29 @@ class TestSettingsInstantToggleSave:
         expect(card.locator(".cooldown-table")).to_be_visible()
 
     def test_per_event_rules_are_sent_with_save(self, settings_page):
-        payloads = []
+        payloads, test_requests = [], []
         settings_page.route("**/api/config", lambda route: (payloads.append(route.request.post_data_json), route.fulfill(json={"success": True})))
+        settings_page.route("**/api/notifications/test", lambda route: (
+            test_requests.append(route.request.method), route.fulfill(json={"success": True})))
         settings_page.locator('button[data-section="notifications"]').click()
         settings_page.locator('#per-event-cooldowns .card-header').click()
         settings_page.locator('.notify-event-row[data-event="health_change"][data-severity="critical"] .toggle-slider').click()
         settings_page.locator('.notify-event-row[data-event="power_change"][data-severity="warning"] .notify-cooldown-input').fill('42')
+        notify_test = settings_page.locator("#notify-test")
+        send_test = settings_page.locator('[data-action="testNotifications"]')
+        send_test.click()
+        expect(notify_test).to_be_visible()
+        expect(notify_test).to_contain_text("Unsaved changes")
         with settings_page.expect_request("**/api/config"):
             settings_page.locator('#save-footer button[type="submit"]').click()
         cooldowns = payloads[0]["notify_cooldowns"].replace(" ", "")
         assert '"health_change:critical":0' in cooldowns
         assert '"power_change:warning":42' in cooldowns
         expect(settings_page.locator("#save-footer")).not_to_have_class(re.compile(r".*\bvisible\b.*"))
+        assert test_requests == []
+        send_test.click()
+        expect(notify_test).to_contain_text("Test notification sent")
+        assert test_requests == ["POST"]
 
     def test_rules_stay_unsaved_when_save_fails(self, settings_page):
         settings_page.route("**/api/config", lambda route: route.fulfill(status=500, json={"success": False, "error": "Save failed"}))
