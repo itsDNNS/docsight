@@ -181,9 +181,11 @@ def test_report_projects_historical_worst_values():
     text = _report_text(MOCK_SNAPSHOTS)
     assert "CRITICAL health: 1" in text
     assert "Total Measurements: 2" in text
-    assert "55.0 dBmV (threshold:" in text
+    assert "5.3 dBmV (threshold: -6.0 – 15.0 dBmV)" in text
+    assert "55.0 dBmV (threshold: 37.1 – 51.0 dBmV)" in text
     assert "22.0 dB (threshold:" in text
     assert "Uncorrectable Errors (max): 50,000" in text
+    assert "-8.0 – 16.0 dBmV" in text
 
 
 def test_report_projects_worst_channels():
@@ -203,8 +205,8 @@ def test_format_threshold_table_uses_real_values():
     # Check that values come from active thresholds, not hardcoded
     ds_256 = [r for r in rows if r["category"] == "DS Power" and r["variant"] == "256QAM"]
     assert len(ds_256) == 1
-    assert "-4.0" in ds_256[0]["good"]
-    assert "13.0" in ds_256[0]["good"]
+    assert ds_256[0]["good"] == "-4.0 – 13.0 dBmV"
+    assert ds_256[0]["tolerated"] == "-6.0 – 15.0 dBmV"
     # Upstream modulation thresholds
     us_mod = [r for r in rows if r["category"] == "US Modulation"]
     assert len(us_mod) == 1
@@ -220,7 +222,7 @@ def test_threshold_table_has_no_critical_lower_bound_for_upstream_power():
     # Low upstream power is rated at most marginal, so only the maximum is critical.
     assert us_rows["sc_qam"]["critical"] == "<= 53.0 dBmV"
     assert us_rows["ofdma"]["critical"] == "<= 50.0 dBmV"
-    assert ds_256["critical"] == "-8.0 to 16.0 dBmV"
+    assert ds_256["critical"] == "-8.0 – 16.0 dBmV"
 
 
 def test_threshold_table_names_no_lower_ofdma_bound_but_the_plausible_minimum():
@@ -228,25 +230,18 @@ def test_threshold_table_names_no_lower_ofdma_bound_but_the_plausible_minimum():
     rows = _format_threshold_table()
     us_rows = {r["variant"]: r for r in rows if r["category"] == "US Power"}
 
-    assert us_rows["ofdma"]["good"] == "17.0 to 47.0 dBmV"
-    assert us_rows["ofdma"]["tolerated"] == "17.0 to 48.0 dBmV"
-    assert us_rows["sc_qam"]["good"] == "41.1 to 47.0 dBmV"
-    assert us_rows["sc_qam"]["tolerated"] == "37.1 to 51.0 dBmV"
+    assert us_rows["ofdma"]["good"] == "17.0 – 47.0 dBmV"
+    assert us_rows["ofdma"]["tolerated"] == "17.0 – 48.0 dBmV"
+    assert us_rows["sc_qam"]["good"] == "41.1 – 47.0 dBmV"
+    assert us_rows["sc_qam"]["tolerated"] == "37.1 – 51.0 dBmV"
 
 
 def test_default_warn_thresholds():
-    warn = _default_warn_thresholds()
-    assert "ds_power" in warn
-    assert "us_power" in warn
-    assert "snr" in warn
-    # 256QAM warning: -6.0 to 15.0
-    assert "-6.0" in warn["ds_power"]
-    assert "15.0" in warn["ds_power"]
-    # VFKD SC-QAM upstream tolerated: 37.1 to 51.0 (DOCSight convention)
-    assert "37.1" in warn["us_power"]
-    assert "51.0" in warn["us_power"]
-    # SNR 256QAM warning_min: 31.0
-    assert "31.0" in warn["snr"]
+    assert _default_warn_thresholds() == {
+        "ds_power": "-6.0 – 15.0 dBmV",
+        "us_power": "37.1 – 51.0 dBmV",
+        "snr": ">= 31.0 dB",
+    }
 
 
 def test_generate_report_with_none_channel_values():
@@ -280,11 +275,11 @@ def test_generate_report_with_none_channel_values():
     assert "1 0.0" not in text
 
 
-def test_complaint_text_uses_real_thresholds():
-    text = generate_complaint_text(MOCK_SNAPSHOTS)
-    # Should contain real active threshold values
-    assert "-6.0 to 15.0 dBmV" in text
-    assert "37.1 to 51.0 dBmV" in text
+@pytest.mark.parametrize("lang", sorted(REPORT_STRINGS))
+def test_complaint_text_uses_real_thresholds(lang):
+    text = generate_complaint_text(MOCK_SNAPSHOTS, lang=lang)
+    assert "-6.0 – 15.0 dBmV" in text
+    assert "37.1 – 51.0 dBmV" in text
     assert ">= 31.0 dB" in text
 
 

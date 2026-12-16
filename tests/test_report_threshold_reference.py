@@ -126,8 +126,8 @@ def test_report_warning_ranges_follow_the_analyzer_for_the_active_profile(tmp_pa
         text = generate_complaint_text([_snapshot("2026-11-01T10:00:00")])
 
     # The profile has no 256QAM warning band, so the analyzer uses the good band.
-    assert "(threshold: -3.0 to 10.0 dBmV)" in text
-    assert "(threshold: 38.0 to 50.0 dBmV)" in text
+    assert "(threshold: -3.0 – 10.0 dBmV)" in text
+    assert "(threshold: 38.0 – 50.0 dBmV)" in text
     assert "(threshold: >= 34.0 dB)" in text
     assert "-5.9" not in text
     assert "18.0 dBmV" not in text
@@ -137,7 +137,7 @@ def test_threshold_table_tolerates_only_the_good_band_when_a_profile_has_no_warn
     with registered_community_profile(tmp_path):
         rows = {(row["category"], row["variant"]): row for row in _format_threshold_table()}
 
-    assert rows[("DS Power", "256QAM")]["tolerated"] == "-3.0 to 10.0 dBmV"
+    assert rows[("DS Power", "256QAM")]["tolerated"] == "-3.0 – 10.0 dBmV"
     assert rows[("SNR/MER", "256QAM")]["tolerated"] == ">= 34.0 dB"
 
 
@@ -150,7 +150,7 @@ def test_report_quotes_low_downstream_power_when_it_is_further_out_of_range():
     letter = generate_complaint_text(snapshots)
     report = _pdf_text(generate_report(snapshots))
 
-    assert "Worst downstream power: -9.0 dBmV (threshold: -6.0 to 15.0 dBmV)" in letter
+    assert "Worst downstream power: -9.0 dBmV (threshold: -6.0 – 15.0 dBmV)" in letter
     assert "DS Power (worst): -9.0 dBmV" in report
 
 
@@ -162,7 +162,7 @@ def test_report_does_not_present_low_upstream_power_as_the_worst_value():
     letter = generate_complaint_text(snapshots)
     report = _pdf_text(generate_report(snapshots))
 
-    assert "Worst upstream power: 44.0 dBmV (threshold: 37.1 to 51.0 dBmV)" in letter
+    assert "Worst upstream power: 44.0 dBmV (threshold: 37.1 – 51.0 dBmV)" in letter
     assert "US Power (worst max): 44.0 dBmV" in report
     assert "33.0 dBmV" not in letter
 
@@ -175,7 +175,7 @@ def test_report_quotes_low_downstream_power_next_to_hotter_snapshots():
 
     letter = generate_complaint_text(snapshots)
 
-    assert "Worst downstream power: -7.0 dBmV (threshold: -6.0 to 15.0 dBmV)" in letter
+    assert "Worst downstream power: -7.0 dBmV (threshold: -6.0 – 15.0 dBmV)" in letter
 
 
 def test_report_keeps_high_power_when_it_is_further_out_of_range():
