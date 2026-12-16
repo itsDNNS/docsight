@@ -165,12 +165,14 @@ def _handle_config_changed(config_mgr, storage, stop_polling, start_polling):
     """Reload config and apply runtime changes after a web UI save."""
     log.info("Configuration changed, restarting polling loop")
     stop_polling()
-    config_mgr.reload()
-    _apply_timezone(config_mgr)
-    storage.max_days = config_mgr.get("history_days", 7)
-    storage.set_timezone(get_tz_name(config_mgr))
-    if config_mgr.is_configured():
-        start_polling()
+    try:
+        config_mgr.reload()
+        _apply_timezone(config_mgr)
+        storage.max_days = config_mgr.get("history_days", 7)
+        storage.set_timezone(get_tz_name(config_mgr))
+    finally:
+        if config_mgr.is_configured():
+            start_polling()
 
 
 def _get_modem_config_key(config_mgr):
@@ -385,6 +387,13 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
                 if collector.name in ("modem", "demo"):
                     runtime.update_state(error=modem_diagnosis.public_message(e))
 
+    def _stop_collector(collector):
+        if hasattr(collector, "stop"):
+            try:
+                collector.stop()
+            except Exception as e:
+                log.warning("%s: stop failed: %s", collector.name, e)
+
     try:
         while not stop_event.is_set():
             _process_in_flight()
@@ -416,6 +425,7 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
                         log.error("Driver hot-swap failed (%s)", type(e).__name__)
                         runtime.update_state(error=modem_diagnosis.public_message(e))
                     else:
+                        _stop_collector(modem_collector)
                         collectors = [
                             new_modem if c is modem_collector else c
                             for c in collectors
@@ -475,11 +485,7 @@ def _run_collectors(config_mgr, storage, stop_event, runtime, config, mqtt_pub):
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
         for c in collectors:
-            if hasattr(c, "stop"):
-                try:
-                    c.stop()
-                except Exception as e:
-                    log.warning("%s: stop failed: %s", c.name, e)
+            _stop_collector(c)
 
 
 def main(server_lifecycle: ServerLifecycleController | None = None):

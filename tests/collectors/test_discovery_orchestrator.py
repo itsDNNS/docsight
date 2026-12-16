@@ -347,6 +347,7 @@ class TestPollingLoopOrchestrator:
                 self.success_recorded.set()
 
         old_collector = ControlledCollector()
+        old_collector.stop = MagicMock()
         replacement_collector = ControlledCollector()
         mock_discover.return_value = [old_collector]
         mock_modem_cls.return_value = replacement_collector
@@ -396,6 +397,7 @@ class TestPollingLoopOrchestrator:
                 modem_type = "tc4400"
             elif tick == 2:
                 assert submissions == [old_collector]
+                old_collector.stop.assert_called_once_with()
                 futures[old_collector].set_result(
                     (
                         old_collector,
@@ -415,6 +417,7 @@ class TestPollingLoopOrchestrator:
 
         assert old_collector.success_calls == 0
         assert replacement_collector.success_calls == 1
+        old_collector.stop.assert_called_once_with()
 
     @patch("app.drivers.driver_registry.load_driver")
     def test_orchestrator_calls_enabled_collectors(self, mock_load, mock_runtime, mock_storage):

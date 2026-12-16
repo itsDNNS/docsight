@@ -161,32 +161,38 @@ def api_restore_validate():
 @require_auth(session_only=True)
 def api_restore():
     """Restore a backup archive."""
-    _config_manager = current_runtime().config_manager
+    runtime = current_runtime()
+    _config_manager = runtime.config_manager
     if _config_manager is None:
         return jsonify({"error": "Not initialized"}), 500
     data, error = _read_upload()
     if error:
         return error
+    stopped_collector = False
     try:
         # No settings save may slip in between the restored config.json and the
         # reload of its encryption key.
         with _config_manager.locked():
+            collector = runtime.modem_collector
+            if hasattr(collector, "stop"):
+                collector.stop()
+                stopped_collector = True
             restored = []
             try:
                 result = restore_backup(data, _config_manager.data_dir, restored)
                 _config_manager.reload()
             finally:
                 # Cached storages migrated the replaced databases (a running request may still use one).
-                current_runtime().derived_storage.drop_storages({
+                runtime.derived_storage.drop_storages({
                     os.path.join(_config_manager.data_dir, name) for name in restored
                 })
         audit_log.info(
             "Backup restored: ip=%s files=%s",
             _get_client_ip(), result["restored_files"],
         )
-        _on_config_changed = current_runtime().on_config_changed
-        if _on_config_changed:
-            _on_config_changed()
+        if runtime.on_config_changed:
+            stopped_collector = False
+            runtime.on_config_changed()
         return jsonify({
             "success": True,
             "restored_files": result["restored_files"],
@@ -198,6 +204,12 @@ def api_restore():
     except Exception:
         log.exception("Restore failed")
         return jsonify({"error": "Restore failed. See the DOCSight log for details."}), 500
+    finally:
+        if stopped_collector and runtime.on_config_changed:
+            try:
+                runtime.on_config_changed()
+            except Exception:
+                log.exception("Failed to restart polling after restore error")
 
 
 @bp.route("/api/browse")

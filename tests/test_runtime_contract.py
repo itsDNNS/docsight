@@ -5,6 +5,8 @@ import sys
 import threading
 import types
 
+import pytest
+
 from app import main as app_main
 from app.server_lifecycle import ServerLifecycleController
 
@@ -198,3 +200,23 @@ def test_config_save_handler_stops_without_restart_when_unconfigured(monkeypatch
     )
 
     assert lifecycle_calls == ["stop"]
+
+
+def test_config_save_handler_restarts_configured_instance_when_reload_fails(monkeypatch):
+    lifecycle_calls = []
+    cfg = _Config(timezone="UTC", configured=True)
+
+    def fail_reload():
+        raise OSError("unreadable config key")
+
+    monkeypatch.setattr(cfg, "reload", fail_reload)
+
+    with pytest.raises(OSError, match="unreadable config key"):
+        app_main._handle_config_changed(
+            cfg,
+            _Storage(),
+            lambda: lifecycle_calls.append("stop"),
+            lambda: lifecycle_calls.append("start"),
+        )
+
+    assert lifecycle_calls == ["stop", "start"]
