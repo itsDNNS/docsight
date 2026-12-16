@@ -1,12 +1,21 @@
 /* ── FRITZ!Box Cable Segment Utilization ── */
 
 var _fritzCableRange = 'all';
+var _FRITZ_CABLE_CHARTS = ['fritz-cable-ds-chart', 'fritz-cable-us-chart'];
+
+function _fritzCableSetRange(range) {
+    if (range === _fritzCableRange) return;
+    _fritzCableRange = range;
+    _FRITZ_CABLE_CHARTS.forEach(function(id) {
+        if (charts[id]) charts[id]._zoomRange = null;
+    });
+}
 
 /* ── Range Tab Switching ── */
 var fritzCableTabs = document.querySelectorAll('#fritz-cable-range-tabs .segmented-option');
 fritzCableTabs.forEach(function(btn) {
     btn.addEventListener('click', function() {
-        _fritzCableRange = this.getAttribute('data-range');
+        _fritzCableSetRange(this.getAttribute('data-range'));
         syncSegments('fritz-cable-range-tabs', function(b) { return b.getAttribute('data-range') === _fritzCableRange; });
         docsightWriteViewState('segment-utilization', {range: _fritzCableRange});
         loadFritzCableData();
@@ -15,7 +24,7 @@ fritzCableTabs.forEach(function(btn) {
 
 function applyFritzCableViewState() {
     var range = docsightReadViewState('segment-utilization').range;
-    if (docsightSelectSegment('fritz-cable-range-tabs', 'data-range', range)) _fritzCableRange = range;
+    if (docsightSelectSegment('fritz-cable-range-tabs', 'data-range', range)) _fritzCableSetRange(range);
 }
 
 /* ── i18n helper ── */
@@ -306,16 +315,22 @@ function _fritzCableUpdateKPIs(data) {
 
 /* ── Chart Rendering via chart-engine (uPlot) ── */
 function _fritzCablePrepareAxis(samples) {
+    var range = _fritzCableRange;
     var stamps = samples.map(function(s) { return s.timestamp; });
     var times = docsightTimesFromStamps(stamps);
     var span = times[times.length - 1] - times[0];
     var tooltipTitles = docsightFormatXAxisLabels(stamps, '7d');
     return {
-        labels: _fritzCableRange === '7d' ? tooltipTitles : docsightFormatXAxisLabels(stamps, _fritzCableRange),
+        labels: range === '7d' ? tooltipTitles : docsightFormatXAxisLabels(stamps, range),
         times: times,
         // Avoid false gaps across 5-min (>7d) and 15-min (>30d) downsampled rollups.
         minGap: span > 30 * 86400 ? 2700 : span > 7 * 86400 ? 900 : 0,
-        tooltipTitles: tooltipTitles
+        tooltipTitles: tooltipTitles,
+        xValueCallback: function(ts, u) {
+            if (ts == null) return '';
+            var zr = u && u._zoomRange;
+            return docsightFormatXAxisLabel(ts, zr ? (zr.max - zr.min) / 3600 : range);
+        }
     };
 }
 
@@ -344,6 +359,9 @@ function _fritzCableRenderChart(containerId, samples, totalKey, ownKey, axis) {
         minGap: axis.minGap,
         tooltipTitles: axis.tooltipTitles,
         cursorPoints: true,
+        zoomable: true,
+        xValueCallback: axis.xValueCallback,
+        plugins: [zoomPlugin()],
         tooltipLabelCallback: function(ctx) {
             var val = ctx.parsed.y;
             if (val == null) return '';
