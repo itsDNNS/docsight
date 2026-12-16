@@ -288,7 +288,7 @@ class ModemCollector(AnalysisCollector):
             )
 
         if self._connection_info is None:
-            self._connection_info = self._driver.get_connection_info()
+            self._connection_info = self._driver.get_connection_info() or None
             if self._connection_info:
                 ds = (self._connection_info.get("max_downstream_kbps") or 0) // 1000
                 us = (self._connection_info.get("max_upstream_kbps") or 0) // 1000

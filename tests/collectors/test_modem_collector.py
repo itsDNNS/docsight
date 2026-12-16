@@ -96,6 +96,19 @@ class TestModemCollector:
         assert m.collector.collect().success is True
         m.web.update_state.assert_any_call(connection_info=info)
 
+    def test_empty_connection_info_is_retried_until_fetched(self):
+        m = _make_collector()
+        m.driver.get_connection_info.side_effect = [{}, DEFAULT]
+
+        m.collector.collect()
+        assert not any("connection_info" in call.kwargs for call in m.web.update_state.call_args_list)
+
+        m.collector.collect()
+        m.web.update_state.assert_any_call(connection_info=m.driver.get_connection_info.return_value)
+
+        m.collector.collect()
+        assert m.driver.get_connection_info.call_count == 2
+
     def test_collect_with_events(self):
         m = _make_collector()
         m.event_detector.check.return_value = [{"type": "power_change"}]
