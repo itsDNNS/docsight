@@ -6,6 +6,7 @@ integration, and JS error-free operation.
 """
 
 import re
+from datetime import datetime, timedelta
 
 import pytest
 from playwright.sync_api import expect
@@ -152,6 +153,49 @@ class TestSegmentRangeTabs:
         fritzbox_page.reload()
         fritzbox_page.wait_for_selector("#view-segment-utilization.active")
         expect(tab).to_have_attribute("aria-pressed", "true")
+
+    def test_hover_marker_and_tooltip_on_dense_spike_series(self, fritzbox_page):
+        """Real mouse hover on a dense series next to a spike aligns the cursor point and shows date+time+value."""
+        start = datetime(2026, 10, 7, 10, 0)
+        target_idx = 150
+        samples = [
+            {
+                "timestamp": (start + timedelta(minutes=i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "ds_total": 18.4 if i == target_idx else (97.0 if i == target_idx + 1 else 24.0),
+                "ds_own": 5.0, "us_total": 15.0, "us_own": 3.0,
+            }
+            for i in range(300)
+        ]
+        fritzbox_page.set_viewport_size({"width": 1440, "height": 900})
+        fritzbox_page.route(
+            re.compile(r".*/api/fritzbox/segment-utilization\?.*"),
+            lambda route: route.fulfill(json={"samples": samples}),
+        )
+        navigate_to_segment(fritzbox_page)
+        select_segment_range(fritzbox_page, "24h")
+        over = fritzbox_page.locator("#fritz-cable-ds-chart .u-over")
+        over.evaluate("el => el.scrollIntoView({block: 'center'})")
+        over_box = over.bounding_box()
+        probe = fritzbox_page.evaluate(
+            """([idx, ts]) => {
+                const u = charts['fritz-cable-ds-chart'];
+                return {
+                    x: u.valToPos(u.data[0][idx], 'x'),
+                    y: u.valToPos(18.4, 'y'),
+                    title: docsightFormatAxisTime(docsightParseTime(ts), 'monthday-time'),
+                };
+            }""",
+            [target_idx, samples[target_idx]["timestamp"]],
+        )
+        fritzbox_page.mouse.move(over_box["x"] + probe["x"], over_box["y"] + over_box["height"] / 2)
+        tooltip = fritzbox_page.locator("#fritz-cable-ds-chart .uplot-tooltip")
+        expect(tooltip).to_be_visible()
+        expect(tooltip.locator(".uplot-tooltip-time")).to_have_text(probe["title"])
+        expect(tooltip).to_contain_text("18.4%")
+        marker = fritzbox_page.locator("#fritz-cable-ds-chart .u-cursor-pt").first
+        expect(marker).to_be_visible()
+        marker_box = marker.bounding_box()
+        assert abs(marker_box["y"] + marker_box["height"] / 2 - (over_box["y"] + probe["y"])) <= 1
 
 
 # ── API Endpoints ──

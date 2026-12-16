@@ -769,13 +769,14 @@ function _medianInterval(times) {
 
 /* Inserts a null point into every series at each gap. Returns the new columns,
    the gaps, and the map from drawn points back to the caller's indices. */
-function docsightTimeSeries(labels, datasets, times, tempData) {
+function docsightTimeSeries(labels, datasets, times, tempData, minGap) {
     var interval = _medianInterval(times);
+    var threshold = Math.max(interval * GAP_FACTOR, minGap || 0);
     var out = {labels: [], times: [], data: datasets.map(function() { return []; }), temp: tempData ? [] : null,
         gaps: [], original: [], interval: interval};
     for (var i = 0; i < times.length; i++) {
         var gap = i > 0 && interval > 0 ? times[i] - times[i - 1] : 0;
-        if (gap > interval * GAP_FACTOR) {
+        if (gap > threshold) {
             out.gaps.push({start: times[i - 1], end: times[i]});
             out.labels.push(null);
             out.times.push(times[i - 1] + Math.min(interval, gap / 2));
@@ -979,7 +980,7 @@ function renderChart(canvasId, labels, datasets, type, zones, opts) {
 
     /* Time axis: points by time, gaps break the line (see docsightTimeSeries). */
     var timeSeries = opts && opts.times && opts.times.length === labels.length && opts.times.every(function(t) { return t != null; })
-        ? docsightTimeSeries(labels, datasets, opts.times, opts.tempData || null) : null;
+        ? docsightTimeSeries(labels, datasets, opts.times, opts.tempData || null, opts.minGap) : null;
     if (timeSeries) {
         labels = timeSeries.labels;
         datasets = datasets.map(function(ds, k) { return Object.assign({}, ds, {data: timeSeries.data[k]}); });
@@ -1241,7 +1242,7 @@ function renderChart(canvasId, labels, datasets, type, zones, opts) {
         show: true,
         x: true,
         y: false,
-        points: { show: false }
+        points: opts && opts.cursorPoints ? { size: 10, width: 2, stroke: 'var(--card)' } : { show: false }
     };
     if (isTrendChart) {
         cursor.sync = { key: 'docsight-trends', setSeries: false };

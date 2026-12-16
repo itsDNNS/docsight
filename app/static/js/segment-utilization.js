@@ -48,8 +48,9 @@ function loadFritzCableData() {
             }
             content.hidden = false;
             _fritzCableUpdateKPIs(data);
-            _fritzCableRenderChart('fritz-cable-ds-chart', data.samples, 'ds_total', 'ds_own');
-            _fritzCableRenderChart('fritz-cable-us-chart', data.samples, 'us_total', 'us_own');
+            var axis = _fritzCablePrepareAxis(data.samples);
+            _fritzCableRenderChart('fritz-cable-ds-chart', data.samples, 'ds_total', 'ds_own', axis);
+            _fritzCableRenderChart('fritz-cable-us-chart', data.samples, 'us_total', 'us_own', axis);
             _fritzCableLoadEvents();
         })
         .catch(function() {
@@ -304,11 +305,23 @@ function _fritzCableUpdateKPIs(data) {
 }
 
 /* ── Chart Rendering via chart-engine (uPlot) ── */
-function _fritzCableRenderChart(containerId, samples, totalKey, ownKey) {
+function _fritzCablePrepareAxis(samples) {
+    var stamps = samples.map(function(s) { return s.timestamp; });
+    var times = docsightTimesFromStamps(stamps);
+    var span = times[times.length - 1] - times[0];
+    var tooltipTitles = docsightFormatXAxisLabels(stamps, '7d');
+    return {
+        labels: _fritzCableRange === '7d' ? tooltipTitles : docsightFormatXAxisLabels(stamps, _fritzCableRange),
+        times: times,
+        // Avoid false gaps across 5-min (>7d) and 15-min (>30d) downsampled rollups.
+        minGap: span > 30 * 86400 ? 2700 : span > 7 * 86400 ? 900 : 0,
+        tooltipTitles: tooltipTitles
+    };
+}
+
+function _fritzCableRenderChart(containerId, samples, totalKey, ownKey, axis) {
     var container = document.getElementById(containerId);
     if (!container || typeof renderChart === 'undefined') return;
-
-    var labels = docsightFormatXAxisLabels(samples.map(function(s) { return s.timestamp; }), _fritzCableRange);
 
     var datasets = [
         {
@@ -324,9 +337,13 @@ function _fritzCableRenderChart(containerId, samples, totalKey, ownKey) {
         }
     ];
 
-    renderChart(containerId, labels, datasets, 'line', null, {
+    renderChart(containerId, axis.labels, datasets, 'line', null, {
         yMin: 0,
         yMax: 100,
+        times: axis.times,
+        minGap: axis.minGap,
+        tooltipTitles: axis.tooltipTitles,
+        cursorPoints: true,
         tooltipLabelCallback: function(ctx) {
             var val = ctx.parsed.y;
             if (val == null) return '';
