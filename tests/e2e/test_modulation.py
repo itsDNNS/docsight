@@ -249,6 +249,30 @@ class TestModulationControls:
         expect(self.page.locator("#modulation-intraday")).to_be_visible()
         expect(self.page.locator("#modulation-overview")).not_to_be_visible()
 
+    def test_keyboard_day_drilldown_and_focus_return(self):
+        day_select = self.page.locator("#view-modulation").get_by_label("Day", exact=True)
+        open_btn = self.page.locator("#mod-day-open-btn")
+        expect(day_select).to_be_visible()
+        options = day_select.locator("option").evaluate_all("nodes => nodes.map(n => n.value)")
+        assert len(options) >= 2 and options == sorted(set(options))
+        target = options[1]
+
+        open_btn.focus()
+        self.page.keyboard.press("Shift+Tab")
+        expect(day_select).to_be_focused()
+        self.page.keyboard.press("ArrowDown")
+        expect(day_select).to_have_value(target)
+
+        self.page.keyboard.press("Tab")
+        expect(open_btn).to_be_focused()
+        self.page.keyboard.press("Enter")
+        expect(self.page.locator("#mod-intraday-title")).to_contain_text(target)
+        expect(self.page.locator("#mod-back-btn")).to_be_focused()
+
+        self.page.keyboard.press("Enter")
+        expect(day_select).to_be_visible()
+        expect(day_select).to_be_focused()
+
     def test_capacity_panel_updates_for_selected_range_and_today(self):
         panel = self.page.locator("#modulation-capacity-panel")
         expect(panel).to_be_visible()

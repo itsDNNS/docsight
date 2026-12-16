@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "expected_total": 754,
+  "expected_total": 755,
   "baseline_cpu_seconds": 1767.127,
   "baseline_cases": 696,
   "baseline_calibration_seconds": 0.058163,
@@ -54,7 +54,7 @@
     },
     {
       "id": 4,
-      "collected_cases": 81,
+      "collected_cases": 82,
       "files": [
         "test_case_status_track.py",
         "test_case_steps.py",
