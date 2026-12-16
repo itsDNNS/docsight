@@ -10,7 +10,11 @@ import threading
 
 from flask import Blueprint, jsonify, request
 
-from app.module_download import download_github_directory, fetch_registry as fetch_module_registry
+from app.module_download import (
+    RegistryFetchError,
+    download_github_directory,
+    fetch_registry as fetch_module_registry,
+)
 from app.manifest_contract import ID_PATTERN
 from app.module_config_registry import evaluate_module_secret_ownership
 from app.module_contributions import _read_json_contribution, validate_theme
@@ -23,6 +27,11 @@ from app.web_auth import require_auth
 log = logging.getLogger("docsis.modules")
 
 modules_bp = Blueprint("modules_bp", __name__)
+
+
+@modules_bp.errorhandler(RegistryFetchError)
+def _handle_registry_fetch_error(_error):
+    return jsonify({"success": False, "error": "Failed to fetch registry"}), 502
 
 
 def _remove_downloaded_module(modules_dir, target_dir):

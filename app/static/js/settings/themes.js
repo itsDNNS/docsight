@@ -1,4 +1,15 @@
 'use strict';
+DOCSightSettings.fetchRegistry = function(path) {
+    return fetch(docsightUrl(path))
+        .then(function(r) {
+            if (r.ok === false) throw new Error();
+            return r.json();
+        })
+        .then(function(items) {
+            if (!Array.isArray(items)) throw new Error();
+            return items;
+        });
+};
 DOCSightSettings.themes = function({showToast, guardUnsaved, saveInstantly}) {
 /* ── Theme Toggle ── */
 function initThemeToggle() {
@@ -121,32 +132,30 @@ function loadThemeRegistryIfNeeded() {
     refreshRegistry();
 }
 
+function _renderRegistryMessage(gallery, text) {
+    gallery.textContent = '';
+    var box = document.createElement('div');
+    box.className = 'empty-state';
+    var msg = document.createElement('p');
+    msg.textContent = text;
+    box.appendChild(msg);
+    gallery.appendChild(box);
+}
+
 function refreshRegistry() {
     var gallery = document.getElementById('registry-gallery');
     if (!gallery || _themeRegistryFetching) return;
     _themeRegistryFetching = true;
-    gallery.textContent = '';
-    var p = document.createElement('p');
-    p.textContent = T.loading;
-    var loading = document.createElement('div');
-    loading.className = 'empty-state';
-    loading.appendChild(p);
-    gallery.appendChild(loading);
+    _renderRegistryMessage(gallery, T.loading);
 
-    fetch(docsightUrl('/api/themes/registry'))
-        .then(function(r) { return r.json(); })
+    DOCSightSettings.fetchRegistry('/api/themes/registry')
         .then(function(themes) {
-            gallery.textContent = '';
             _themeRegistryLoaded = true;
             if (!themes.length) {
-                var empty = document.createElement('div');
-                empty.className = 'empty-state';
-                var msg = document.createElement('p');
-                msg.textContent = T.themes_all_installed;
-                empty.appendChild(msg);
-                gallery.appendChild(empty);
+                _renderRegistryMessage(gallery, T.themes_all_installed);
                 return;
             }
+            gallery.textContent = '';
             themes.forEach(function(theme) {
                 var card = document.createElement('div');
                 card.className = 'theme-card glass';
@@ -189,14 +198,8 @@ function refreshRegistry() {
             lucide.createIcons({nodes: [gallery]});
         })
         .catch(function() {
-            gallery.textContent = '';
             _themeRegistryLoaded = false;
-            var err = document.createElement('div');
-            err.className = 'empty-state';
-            var msg = document.createElement('p');
-            msg.textContent = T.theme_registry_failed;
-            err.appendChild(msg);
-            gallery.appendChild(err);
+            _renderRegistryMessage(gallery, T.extensions_fetch_failed);
         })
         .finally(function() { _themeRegistryFetching = false; });
 }
@@ -210,6 +213,7 @@ function installTheme(themeId, downloadUrl) {
         .then(function(r) {
             return r.json().then(function(data) {
                 if (r.status === 409) data.error = T.theme_install_failed;
+                else if (r.status === 502 && data.error === 'Failed to fetch registry') data.error = T.theme_registry_failed;
                 return data;
             });
         })

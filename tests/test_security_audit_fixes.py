@@ -7,42 +7,28 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.module_download import fetch_registry
+from app.module_download import RegistryFetchError, fetch_registry
 from tests.conftest import OPEN_INSTANCE_ENVIRON
 
 
 # ── Finding 1: SSRF via registry URL ──
 
 
-def _fetch_untrusted(url):
-    with patch("app.module_download._open_trusted_url") as urlopen:
-        result = fetch_registry(url)
-    urlopen.assert_not_called()
-    return result
-
-
 class TestFetchRegistrySSRF:
     """fetch_registry must reject untrusted URLs."""
 
-    def test_rejects_http_url(self):
-        result = _fetch_untrusted("http://evil.com/registry.json")
-        assert result == []
-
-    def test_rejects_internal_url(self):
-        result = _fetch_untrusted("http://169.254.169.254/latest/meta-data/")
-        assert result == []
-
-    def test_rejects_file_url(self):
-        result = _fetch_untrusted("file:///etc/passwd")
-        assert result == []
-
-    def test_rejects_localhost(self):
-        result = _fetch_untrusted("http://localhost:8080/registry.json")
-        assert result == []
-
-    def test_rejects_untrusted_https(self):
-        result = _fetch_untrusted("https://evil.com/registry.json")
-        assert result == []
+    @pytest.mark.parametrize("url", [
+        "http://evil.com/registry.json",
+        "http://169.254.169.254/latest/meta-data/",
+        "file:///etc/passwd",
+        "http://localhost:8080/registry.json",
+        "https://evil.com/registry.json",
+    ])
+    def test_rejects_untrusted_urls(self, url):
+        with patch("app.module_download._open_trusted_url") as urlopen:
+            with pytest.raises(RegistryFetchError):
+                fetch_registry(url)
+        urlopen.assert_not_called()
 
     @patch("app.module_download._open_trusted_url")
     def test_allows_trusted_github_url(self, mock_urlopen):
