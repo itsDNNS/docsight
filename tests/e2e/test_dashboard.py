@@ -773,6 +773,39 @@ class TestCalmRefresh:
             for route in held:
                 route.continue_()
 
+    @pytest.mark.usefixtures("navigator_online")
+    @pytest.mark.parametrize("trigger", ["redirect", "401", "poll"])
+    def test_expired_session_redirects_to_login(self, page, path_prefix_servers, trigger):
+        login_url = f"{path_prefix_servers['app_url']}/login"
+        page.goto(login_url)
+        page.fill('input[name="password"]', path_prefix_servers["password"])
+        page.click('button[type="submit"]')
+        expect(page.locator("#view-dashboard")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+
+        if trigger == "401":
+            page.route(re.compile(r"[?&]fragment=dashboard\b"), lambda route: route.fulfill(status=401, body=""))
+        else:
+            page.context.clear_cookies()
+
+        if trigger == "poll":
+            page.locator(".hero-refresh-button").click()
+        else:
+            assert _check_for_new_data(page).status == (401 if trigger == "401" else 302)
+
+        page.wait_for_url(login_url, timeout=10000)
+        expect(page.locator('input[name="password"]')).to_be_visible()
+
+    def test_network_error_stays_on_dashboard(self, demo_page):
+        seg = _open_channel_day(demo_page)
+        url_before = demo_page.url
+        demo_page.route("**/?fragment=dashboard*", lambda route: route.abort("failed"))
+        with demo_page.expect_console_message(lambda m: m.type == "warning" and "Auto-refresh failed:" in m.text):
+            demo_page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        assert demo_page.url == url_before
+        expect(demo_page.locator("#view-dashboard")).to_be_visible()
+        expect(seg).to_have_attribute("aria-expanded", "true")
+
 
 class TestHomeOverview:
     """Calm Home: key figures, findings, recent events, and the source row."""

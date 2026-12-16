@@ -319,6 +319,14 @@ formatDocsightTimes(document);
         return url.toString();
     }
 
+    function redirectIfLoginRequired(r) {
+        var loginPath = docsightUrl('/login');
+        var target = r.redirected ? new URL(r.url) : null;
+        if (r.status !== 401 && (!target || target.origin !== window.location.origin || target.pathname !== loginPath)) return false;
+        window.location.assign(loginPath);
+        return true;
+    }
+
     /* force skips the ETag, for a refresh the user asked for; a routine check never cancels it. */
     var forcedRefresh = false;
     function refreshData(force) {
@@ -341,7 +349,10 @@ formatDocsightTimes(document);
                 }
                 if (r.status === 304) return null;  // Nothing Home shows has changed.
                 // An expired session redirects to the login page, which is no Home.
-                if (!r.ok || r.redirected) throw new Error('Dashboard refresh failed: ' + r.status);
+                if (!r.ok || r.redirected) {
+                    redirectIfLoginRequired(r);
+                    throw new Error('Dashboard refresh failed: ' + r.status);
+                }
                 newEtag = r.headers.get('ETag') || '';
                 return r.text();
             })
@@ -481,13 +492,14 @@ formatDocsightTimes(document);
             refreshBtn.disabled = true;
             refreshBtn.classList.add('spinning');
             fetch(docsightUrl('/api/poll'), {method: 'POST'})
-                .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
-                .then(function(res) {
-                    if (res.data.success) {
+                .then(function(r) { return redirectIfLoginRequired(r) ? null : r.json(); })
+                .then(function(data) {
+                    if (!data) return;
+                    if (data.success) {
                         showToast(T.refresh_success, 'success');
                         refreshData(true);
                     } else {
-                        showToast(res.data.error || 'Error', 'error');
+                        showToast(data.error || 'Error', 'error');
                     }
                 })
                 .catch(function() { showToast(T.network_error, 'error'); })
