@@ -446,7 +446,9 @@ class ConfigManager:
                     return parse_config_bool(val)
                 if key in INT_KEYS and (isinstance(val, bool) or not isinstance(val, int)):
                     if val == "" or val is None:
-                        return default if default is not None else 0
+                        if default is not None:
+                            return default
+                        return DEFAULTS[key] if key == "notify_cooldown" else 0
                     # Unreadable values (hand edits, older versions) use the key's default.
                     try:
                         return parse_config_int(val)
