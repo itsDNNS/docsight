@@ -462,7 +462,7 @@ def list_backups(backup_dir):
             {
                 "filename": fname,
                 "size": stat.st_size,
-                "modified": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                "modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
             },
         ))
 

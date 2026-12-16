@@ -927,17 +927,19 @@ class TestListAndCleanup:
         assert list_backups("/nonexistent/path") == []
 
     def test_list_returns_sorted(self, backup_dir):
-        import time
+        newest_iso = "2026-07-15T10:30:00+00:00"
+        newest_mtime = real_datetime.fromisoformat(newest_iso).timestamp()
         for i in range(3):
-            fname = f"docsight_backup_2026-01-0{i+1}_120000.tar.gz"
-            with open(os.path.join(backup_dir, fname), "wb") as f:
-                f.write(b"fake")
-            time.sleep(0.01)  # ensure different mtime
+            path = Path(backup_dir) / f"docsight_backup_2026-01-0{i+1}_120000.tar.gz"
+            path.write_bytes(b"fake")
+            mtime = newest_mtime - i * 60
+            os.utime(path, (mtime, mtime))
 
         result = list_backups(backup_dir)
         assert len(result) == 3
-        # Most recent first
-        assert result[0]["filename"] == "docsight_backup_2026-01-03_120000.tar.gz"
+        # Most recent mtime first, independent of filename
+        assert result[0]["filename"] == "docsight_backup_2026-01-01_120000.tar.gz"
+        assert result[0]["modified"] == newest_iso
 
     def test_list_ignores_non_backup_files(self, backup_dir):
         with open(os.path.join(backup_dir, "random.txt"), "w") as f:
