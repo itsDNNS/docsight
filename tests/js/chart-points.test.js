@@ -102,3 +102,13 @@ for (const mode of ['normal', 'zoom']) {
             {labels: ['35.08k', '35.10k', '35.12k'], gapBands: [[60, 0, 240, 100]]});
     });
 }
+
+for (const mode of ['normal', 'zoom']) {
+    test(`${mode}: cursorPoints opts in without setting show so uPlot uses its point factory`, () => {
+        const b = browser();
+        b.renderChart('chart', ['a', 'b'], [{label: 'x', data: [1, 2]}], 'line', null, {cursorPoints: true});
+        const points = shown(b, mode).options.cursor.points;
+        assert.equal('show' in points, false);
+        assert.ok(points.size > 0 && points.width > 0 && points.stroke);
+    });
+}

@@ -302,24 +302,52 @@ test('an axis on the right leaves less room, so the time labels spread out furth
     assert.ok(px.every((x, i) => i === 0 || x - px[i - 1] >= 78), `${px}`);
 });
 
-test('tooltip titles follow the caller points across a gap', () => {
-    const e = engine();
+function readTooltip(e, chart, idx) {
     const made = [];
     e.document.createElement = () => {
         const el = {style: {}, children: [], textContent: '', appendChild(c) { this.children.push(c); }};
         made.push(el);
         return el;
     };
+    const tooltip = chart.options.plugins[0].hooks;
+    const u = {over: {appendChild() {}, offsetWidth: 500, offsetHeight: 200}, series: chart.options.series,
+        data: chart.data, cursor: {idx, left: 10, top: 10}};
+    tooltip.init[0](u);
+    tooltip.setCursor[0](u);
+    return made;
+}
+
+test('tooltip titles follow the caller points across a gap', () => {
+    const e = engine();
     e.renderChart('chart', ['a', 'b', 'c', 'd'], [{label: 'x', data: [1, 2, 3, 4]}], null, null,
         {times: [0, 60, 120, 6000], tooltipTitles: ['first', 'second', 'third', 'fourth']});
     const chart = e.charts.chart;
     assert.deepEqual(Array.from(chart._docsightOriginal), [0, 1, 2, null, 3]);
-    const tooltip = chart.options.plugins[0].hooks;
-    const u = {over: {appendChild() {}, offsetWidth: 500, offsetHeight: 200}, series: chart.options.series,
-        data: chart.data, cursor: {idx: 4, left: 10, top: 10}};
-    tooltip.init[0](u);
-    tooltip.setCursor[0](u);
-    assert.equal(made.find(el => el.className === 'uplot-tooltip-time').textContent, 'fourth');
+    assert.equal(readTooltip(e, chart, 4).find(el => el.className === 'uplot-tooltip-time').textContent, 'fourth');
+});
+
+test('minGap raises the gap threshold strictly for mixed rollups while real gaps still break and map tooltips', () => {
+    const e = engine();
+    for (const [last, expected] of [[1020, []], [1021, [{start: 120, end: 1021}]]]) {
+        assert.deepEqual(JSON.parse(JSON.stringify(
+            e.docsightTimeSeries(['a', 'b', 'c', 'd'], [{data: [1, 2, 3, 4]}], [0, 60, 120, last], null, 900).gaps
+        )), expected);
+    }
+    // Mixed 15m (900s), 5m (300s) and 1m (60s) rollups under >30d minGap (2700s) plus a 1h gap (3600s).
+    const times = [0, 900, 1800, 2100, 2400, 2460, 2520, 2580, 2640, 2700, 2760, 6360, 6420];
+    const titles = times.map((_, i) => `t${i}`);
+    e.renderChart('chart', titles.map(() => 'x'), [{label: 'Total', data: times.map((_, i) => i + 1)}], 'line', null,
+        {times, minGap: 2700, tooltipTitles: titles});
+    const chart = e.charts.chart;
+    const x = Array.from(chart.data[0]);
+    assert.deepEqual([x[1] - x[0], x[3] - x[2], x[5] - x[4]], [900, 300, 60]);
+    const gapIdx = chart._docsightOriginal.indexOf(null);
+    assert.equal(gapIdx, 11);
+    assert.equal(chart._docsightOriginal.filter(v => v === null).length, 1);
+    assert.equal(chart.data[1][gapIdx], null);
+    const made = readTooltip(e, chart, gapIdx + 1);
+    assert.equal(made.find(el => el.className === 'uplot-tooltip-time').textContent, 't11');
+    assert.ok(made.some(el => el.textContent === 'Total: 12.00'));
 });
 
 test('tooltip stays inside the plot horizontally across cursor positions and narrow plots', () => {
