@@ -7,6 +7,7 @@ import logging
 from copy import deepcopy
 
 from .base import ModemDriver
+from ..modem_diagnosis import UnavailableDriverError
 from ..types import DriverHints
 
 log = logging.getLogger("docsis.drivers.registry")
@@ -15,8 +16,12 @@ log = logging.getLogger("docsis.drivers.registry")
 class UnavailableDriver(ModemDriver):
     """Keep polling fail-safe active while the configured driver is unavailable."""
 
+    def __init__(self, url: str, user: str, password: str, missing_driver: str | None = None):
+        super().__init__(url, user, password)
+        self._missing_driver = missing_driver
+
     def login(self):
-        raise RuntimeError("Configured modem driver is unavailable; check Extensions and restart")
+        raise UnavailableDriverError(self._missing_driver)
 
 
 class DriverRegistry:
@@ -84,7 +89,8 @@ class DriverRegistry:
         except Exception as exc:
             # Community driver messages may carry credentials or paths; log the type only.
             log.warning("Modem driver %s is unavailable (%s)", self.log_label(modem_type), type(exc).__name__)
-            return UnavailableDriver(url, user, password)
+            missing = modem_type if isinstance(modem_type, str) and not self.has_driver(modem_type) else None
+            return UnavailableDriver(url, user, password, missing)
 
     def log_label(self, modem_type) -> str:
         """Name a configured modem type in logs without echoing unregistered values."""

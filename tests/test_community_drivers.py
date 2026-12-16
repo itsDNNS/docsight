@@ -186,15 +186,19 @@ def test_unavailable_driver_preserves_config_and_fails_safely(tmp_path, mode):
     assert client.post("/api/config", json={"modem_type": DRIVER_ID, "modem_user": "tester"}).status_code == 200
     assert client.post("/api/config", json={"modem_type": "community.missing"}).status_code == 400
     assert client.post("/api/test-modem", json={"modem_type": DRIVER_ID}).json["success"] is False
-    from app import analyzer
+    from app import analyzer, modem_diagnosis
     from app.collectors import discover_collectors
     from app.event_detector import EventDetector
     from app.storage import SnapshotStorage
     storage = SnapshotStorage(str(tmp_path / "history.db"))
     collectors = discover_collectors(runtime.config_manager, storage, EventDetector(), None, runtime, analyzer)
     modem = next(c for c in collectors if c.name == "modem")
-    with pytest.raises(RuntimeError, match="Configured modem driver is unavailable"):
+    with pytest.raises(RuntimeError, match="Configured modem driver is unavailable") as raised:
         modem.collect()
+    assert modem_diagnosis.public_message(raised.value) == (
+        f"Modem driver '{DRIVER_ID}' is not installed or unavailable. Check Extensions and restart DOCSight."
+    )
+    assert DRIVER_ID not in str(raised.value)
     assert runtime.config_manager.get("modem_type") == DRIVER_ID
 
 
