@@ -25,7 +25,7 @@ bp = Blueprint("backup_bp", __name__)
 
 def _backup_too_large_response(action, exc):
     log.warning("%s: %s", action, exc)
-    return jsonify({"error": str(exc)}), 400
+    return jsonify({"error": "Backup exceeds maximum allowed size"}), 400
 
 
 def _read_upload():

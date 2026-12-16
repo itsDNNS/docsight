@@ -579,7 +579,7 @@ class TestBackupDownloadRoute:
             response = client.post(url)
 
         assert response.status_code == 400
-        assert response.get_json() == {"error": expected_msg}
+        assert response.get_json() == {"error": "Backup exceeds maximum allowed size"}
         assert expected_msg in caplog.text
         assert {p.name: p.read_bytes() for p in backups.iterdir()} == existing
         assert set(os.listdir(data_dir)) == data_before
