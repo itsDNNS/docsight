@@ -92,6 +92,14 @@
             </div>
         </div>
 
+        <div class="mod-controls" id="mod-day-picker" hidden>
+            <div class="view-page-actions">
+                <label class="form-label" for="mod-day-select">{{ t.day }}</label>
+                <select class="channel-select-styled" id="mod-day-select"></select>
+                <button type="button" class="btn btn-secondary btn-sm" id="mod-day-open-btn">{{ t['docsight.modulation.intraday_title'] }}</button>
+            </div>
+        </div>
+
         <!-- Protocol groups (dynamically populated by JS) -->
         <div id="modulation-protocol-groups"></div>
 

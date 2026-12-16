@@ -34,6 +34,7 @@ function browser(lang = 'en', translations = require('./english-catalog')()) {
             appendChild(e) { this.children.push(e); },
             addEventListener(k, fn) { listeners[k] = fn; },
             click(event = {}) { listeners.click.call(this, event); },
+            focus() {},
             getBoundingClientRect: () => ({left: 10, width: 400}),
         };
     }
@@ -194,6 +195,8 @@ function assertCleared(b, prevCharts) {
     assert.equal(b.ids.get('modulation-kpis').style.display, 'none');
     assert.equal(b.ids.get('modulation-protocol-groups').children.length, 0);
     assert.equal(b.ids.get('mod-click-hint').hidden, true);
+    assert.equal(b.ids.get('mod-day-picker').hidden, true);
+    assert.equal(b.ids.get('mod-day-select').children.length, 0);
     assert.equal(b.ids.get('mod-intraday-title').textContent, '');
     assert.equal(b.ids.get('modulation-intraday-content').children.length, 0);
     assert.equal(b.ids.get('modulation-capacity-panel').hidden, true);
@@ -253,7 +256,10 @@ for (const [name, staleDay, activeDay, start, next, active] of [
             assert.equal(b.ids.get('mod-cap-ds-current').textContent, '100.0 Mbps');
             assert.equal(b.ids.get('modulation-intraday').hidden, !activeDay);
             if (activeDay) assert.ok(b.ids.get('mod-intraday-title').textContent.includes('2026-03-02'));
-            else assert.equal(b.ids.get('modulation-protocol-groups').children[0].getAttribute('data-direction'), active.direction);
+            else {
+                assert.equal(b.ids.get('modulation-protocol-groups').children[0].getAttribute('data-direction'), active.direction);
+                assert.equal(b.ids.get('mod-day-select').children.length, active.protocol_groups[0].days.length);
+            }
         });
     }
 }
@@ -399,4 +405,36 @@ test('intraday stepped modulation curve has no persistent points', () => {
     assert.equal(chart.options.series[1].points.show, false);
     assert.equal(typeof chart.options.series[1].paths, 'function');
     assert.equal(chart.options.cursor.show, true);
+});
+
+test('day picker merges sorted unique days across groups and refreshes on switch', async () => {
+    const b = browser();
+    const group = (version, dates) => {
+        const base = overview('us', version, 1).protocol_groups[0];
+        return {...base, days: dates.map(date => ({...base.days[0], date}))};
+    };
+    b.init();
+    await b.reply({...overview('us', '3.1', 5), protocol_groups: [
+        group('3.0', ['2026-03-04', '2026-03-01']),
+        group('3.1', ['2026-03-02', '2026-03-04', '2026-03-06']),
+    ]});
+    const picker = b.ids.get('mod-day-picker');
+    const select = b.ids.get('mod-day-select');
+    assert.equal(picker.hidden, false);
+    assert.deepEqual(select.children.map(o => o.textContent), ['2026-03-01', '2026-03-02', '2026-03-04', '2026-03-06']);
+
+    select.value = '2026-03-04';
+    b.ids.get('mod-day-open-btn').click();
+    assert.equal(b.requests.at(-1).url, '/docsight/api/modulation/intraday?direction=us&date=2026-03-04');
+    assert.equal(picker.hidden, true);
+    assert.equal(select.children.length, 0);
+
+    b.directions[1].click();
+    await b.reply(overview('ds', '3.0', 2));
+    assert.deepEqual(select.children.map(o => o.textContent), ['2026-03-01', '2026-03-02']);
+
+    b.ranges[2].click();
+    await b.reply(overview('ds', '3.0', 0));
+    assert.equal(picker.hidden, true);
+    assert.equal(select.children.length, 0);
 });

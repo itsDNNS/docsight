@@ -150,6 +150,12 @@ rangeTabs.forEach(function(btn) {
     });
 });
 
+var dayOpenBtn = document.getElementById('mod-day-open-btn');
+if (dayOpenBtn) dayOpenBtn.addEventListener('click', function() {
+    var date = document.getElementById('mod-day-select').value;
+    if (date) modDrillIntoDay(date);
+});
+
 /* ── Init / Update ── */
 function _modWriteViewState() {
     docsightWriteViewState('modulation', {dir: _modDirection, days: _modDays});
@@ -192,6 +198,8 @@ function _clearModulationContent() {
     destroyIntradayCharts();
     document.getElementById('modulation-kpis').style.display = 'none';
     document.getElementById('modulation-protocol-groups').textContent = '';
+    document.getElementById('mod-day-picker').hidden = true;
+    document.getElementById('mod-day-select').textContent = '';
     document.getElementById('mod-click-hint').hidden = true;
     document.getElementById('mod-intraday-title').textContent = '';
     document.getElementById('modulation-intraday-content').textContent = '';
@@ -200,7 +208,7 @@ function _clearModulationContent() {
 }
 
 /* ── Shared Request Logic (overview + intraday) ── */
-function _fetchModulation(dir, days, dateStr) {
+function _fetchModulation(dir, days, dateStr, focusDaySelect) {
     var seq = ++_modRequestSeq;
     var isIntraday = days === 1;
     var noData = document.getElementById('modulation-no-data');
@@ -226,6 +234,9 @@ function _fetchModulation(dir, days, dateStr) {
                 document.getElementById('modulation-kpis').style.display = '';
                 updateOverviewKPIs(data);
                 renderProtocolGroups(data);
+                if (focusDaySelect && currentView === 'modulation' && !document.getElementById('mod-day-picker').hidden) {
+                    document.getElementById('mod-day-select').focus();
+                }
             }
             updateCapacityHistory(data, rangeLabelForCapacity(data));
             showDisclaimer(data.disclaimer);
@@ -365,7 +376,11 @@ function renderProtocolGroups(data) {
     var container = document.getElementById('modulation-protocol-groups');
     var groups = data.protocol_groups || [];
     var renderDirection = data.direction || _modDirection;
+    var dayDates = new Set();
     groups.forEach(function(pg, idx) {
+        (pg.days || []).forEach(function(d) {
+            if (d && d.date) dayDates.add(d.date);
+        });
         pg._direction = renderDirection;
         var section = _el('div', 'mod-protocol-group');
         section.setAttribute('data-direction', renderDirection);
@@ -424,6 +439,11 @@ function renderProtocolGroups(data) {
         renderGroupDistChart(pg, idx);
         renderGroupTrendChart(pg, idx);
     });
+
+    var dates = Array.from(dayDates).sort();
+    var daySelect = document.getElementById('mod-day-select');
+    dates.forEach(function(date) { daySelect.appendChild(_el('option', null, date)); });
+    document.getElementById('mod-day-picker').hidden = dates.length === 0;
 
     document.getElementById('mod-click-hint').hidden = groups.length === 0;
 }
@@ -631,6 +651,7 @@ function renderGroupTrendChart(pg, idx) {
 /* ── Intraday (single day) ── */
 function modDrillIntoDay(dateStr) {
     _fetchModulation(_modDirection, 1, dateStr);
+    document.getElementById('mod-back-btn').focus();
 }
 
 function modBackToOverview() {
@@ -639,7 +660,7 @@ function modBackToOverview() {
         syncSegments('modulation-range-tabs', function(b) { return parseInt(b.getAttribute('data-days'), 10) === _modDays; });
         _modWriteViewState();
     }
-    updateModulation();
+    _fetchModulation(_modDirection, _modDays, null, true);
 }
 
 function renderIntraday(data) {
