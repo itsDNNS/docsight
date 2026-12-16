@@ -3,6 +3,7 @@ import logging
 import pytest
 from app.drivers.registry import DriverRegistry, UnavailableDriver
 from app.drivers.base import ModemDriver
+from app.modem_diagnosis import UnavailableDriverError, public_message
 
 
 class FakeDriver(ModemDriver):
@@ -59,6 +60,12 @@ class TestDriverRegistry:
         driver = self.reg.load_for_polling(modem_type, "http://x", "u", "p")
         assert isinstance(driver, UnavailableDriver)
         assert caplog.record_tuples == [("docsis.drivers.registry", logging.WARNING, message)]
+        with pytest.raises(UnavailableDriverError) as raised:
+            driver.login()
+        raised.value.modem_stage = "login"
+        assert public_message(raised.value) == (
+            "Configured modem driver is unavailable. Check Extensions and the DOCSight log."
+        )
 
     def test_get_available_drivers_sorted(self):
         self.reg.register_builtin("bbb", "tests.test_driver_registry.FakeDriver", "BBB Modem")
