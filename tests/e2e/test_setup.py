@@ -120,11 +120,49 @@ class TestSetupRestore:
     def test_restore_file_is_checked_before_it_can_be_restored(self, setup_page):
         setup_page.route("**/api/restore/validate", lambda route: route.fulfill(json={"valid": True, "meta": {
             "app_version": "v2026-11-29.1", "timestamp": "2026-11-30T10:00:00Z", "tables": {"snapshots": 12}}}))
+        setup_page.evaluate("""() => {
+            const realValidate = DOCSightRestore.validate;
+            window.__validateResolvers = [];
+            DOCSightRestore.validate = (file) => new Promise((resolve) => {
+                window.__validateResolvers.push((result) => {
+                    resolve(result === undefined ? realValidate(file) : result);
+                });
+            });
+            DOCSightRestore.restore = () => new Promise((resolve) => {
+                window.__resolveRestore = resolve;
+            });
+        }""")
         setup_page.locator("#restore-action").click()
-        setup_page.locator("#restore-file").set_input_files(
-            {"name": "docsight_backup.tar.gz", "mimeType": "application/gzip", "buffer": b"backup"})
+        file_input = setup_page.locator("#restore-file")
+        confirm_btn = setup_page.locator("#restore-confirm-btn")
+        for name in ("old_backup.tar.gz", "docsight_backup.tar.gz"):
+            file_input.set_input_files({"name": name, "mimeType": "application/gzip", "buffer": b"backup"})
+
+        setup_page.evaluate(
+            "res => window.__validateResolvers[0](res)",
+            {"valid": True, "meta": {"tables": {"snapshots": 99}}},
+        )
+        expect(setup_page.locator("#restore-meta")).to_be_hidden()
+        expect(confirm_btn).to_be_hidden()
+        expect(setup_page.locator("#restore-meta-info")).not_to_contain_text("snapshots: 99")
+
+        setup_page.evaluate("() => window.__validateResolvers[1]()")
         expect(setup_page.locator("#restore-meta-info")).to_contain_text("snapshots: 12")
-        expect(setup_page.locator("#restore-confirm-btn")).to_be_visible()
+        expect(confirm_btn).to_be_visible()
+
+        confirm_btn.click()
+        expect(file_input).to_be_disabled()
+        expect(confirm_btn).to_be_disabled()
+        setup_page.locator("#restore-section button.btn-secondary", has_text="Back").click()
+        assert file_input.evaluate("el => el.files.length") == 1
+
+        setup_page.evaluate(
+            "res => window.__resolveRestore(res)",
+            {"success": False, "error": "Restore failed"},
+        )
+        expect(setup_page.locator("#restore-result")).to_contain_text("Restore failed")
+        expect(file_input).to_be_enabled()
+        expect(confirm_btn).to_be_enabled()
 
     def test_restore_back_to_start(self, setup_page):
         setup_page.locator("#restore-action").click()

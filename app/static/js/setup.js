@@ -593,12 +593,14 @@ function startRestore() {
 }
 
 function backToStart() {
+    var fileInput = document.getElementById('restore-file');
+    if (fileInput.disabled) return;
     document.getElementById('restore-section').hidden = true;
     document.getElementById('setup-stepper').hidden = true;
     document.getElementById('setup-form').hidden = true;
     document.getElementById('setup-start').hidden = false;
     document.getElementById('setup-start').classList.add('active');
-    document.getElementById('restore-file').value = '';
+    fileInput.value = '';
     document.getElementById('restore-meta').hidden = true;
     document.getElementById('restore-result').style.display = 'none';
 }
@@ -625,17 +627,19 @@ function _showResultError(resultDiv, msg) {
 
 async function validateRestoreFile() {
     var fileInput = document.getElementById('restore-file');
+    var file = fileInput.files[0];
     var metaDiv = document.getElementById('restore-meta');
     var resultDiv = document.getElementById('restore-result');
     metaDiv.hidden = true;
     resultDiv.style.display = 'none';
 
-    if (!fileInput.files.length) return;
+    if (!file) return;
 
     _showResultLoading(resultDiv, SETUP_T.restore_validating);
 
     try {
-        var res = await DOCSightRestore.validate(fileInput.files[0]);
+        var res = await DOCSightRestore.validate(file);
+        if (fileInput.files[0] !== file) return;
 
         if (res.valid) {
             resultDiv.style.display = 'none';
@@ -650,22 +654,24 @@ async function validateRestoreFile() {
             _showResultError(resultDiv, res.error || SETUP_T.invalid_backup);
         }
     } catch(err) {
+        if (fileInput.files[0] !== file) return;
         _showResultError(resultDiv, SETUP_T.network_error + ': ' + err.message);
     }
 }
 
 async function doRestore() {
     var fileInput = document.getElementById('restore-file');
+    var file = fileInput.files[0];
     var btn = document.getElementById('restore-confirm-btn');
     var resultDiv = document.getElementById('restore-result');
 
-    if (!fileInput.files.length) return;
+    if (!file || fileInput.disabled) return;
 
-    btn.disabled = true;
+    btn.disabled = fileInput.disabled = true;
     _showResultLoading(resultDiv, SETUP_T.restore_restoring);
 
     try {
-        var res = await DOCSightRestore.restore(fileInput.files[0]);
+        var res = await DOCSightRestore.restore(file);
 
         if (res.success) {
             resultDiv.className = 'test-result success';
@@ -681,10 +687,10 @@ async function doRestore() {
             }
         } else {
             _showResultError(resultDiv, res.error || SETUP_T.restore_failed);
-            btn.disabled = false;
+            btn.disabled = fileInput.disabled = false;
         }
     } catch(err) {
         _showResultError(resultDiv, SETUP_T.network_error + ': ' + err.message);
-        btn.disabled = false;
+        btn.disabled = fileInput.disabled = false;
     }
 }
