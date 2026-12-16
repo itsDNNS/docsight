@@ -14,7 +14,7 @@ from app.web_auth import require_auth
 
 log = logging.getLogger("docsis.web")
 
-_EVENTS_EXPORT_LIMIT = 10000
+_EVENTS_EXPORT_BATCH_SIZE = 1000
 _ACKNOWLEDGE_LIMIT = 1000
 # The navigation badge only counts what still needs a look: recent, unacknowledged
 # warnings and critical events. Info and operational events never raise it.
@@ -58,31 +58,46 @@ def _csv_cell(value):
     return text
 
 
-def _events_csv_response(events, truncated=False):
+def _iter_events_csv(batches):
     output = io.StringIO(newline="")
     fieldnames = ["timestamp", "severity", "event_type", "message", "acknowledged", "details"]
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
-    for event in events:
-        details = event.get("details")
-        details_text = json.dumps(details, ensure_ascii=False, sort_keys=True) if details else ""
-        writer.writerow({
-            "timestamp": _csv_cell(event.get("timestamp", "")),
-            "severity": _csv_cell(event.get("severity", "")),
-            "event_type": _csv_cell(event.get("event_type", "")),
-            "message": _csv_cell(event.get("message", "")),
-            "acknowledged": "true" if event.get("acknowledged") else "false",
-            "details": _csv_cell(details_text),
-        })
+    try:
+        batch = None if batches is None else next(batches, None)
+        # Prime before Response so initial DB failures still return HTTP 503 and close() cleans up.
+        yield
+        while batch:
+            for event in batch:
+                details = event.get("details")
+                details_text = json.dumps(details, ensure_ascii=False, sort_keys=True) if details else ""
+                writer.writerow({
+                    "timestamp": _csv_cell(event.get("timestamp", "")),
+                    "severity": _csv_cell(event.get("severity", "")),
+                    "event_type": _csv_cell(event.get("event_type", "")),
+                    "message": _csv_cell(event.get("message", "")),
+                    "acknowledged": "true" if event.get("acknowledged") else "false",
+                    "details": _csv_cell(details_text),
+                })
+            yield output.getvalue()
+            output.seek(0)
+            output.truncate(0)
+            batch = next(batches, None)
+        if output.tell():
+            yield output.getvalue()
+    finally:
+        if batches is not None:
+            batches.close()
+
+
+def _events_csv_response(batches=None):
+    stream = _iter_events_csv(batches)
+    next(stream)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
     return Response(
-        output.getvalue(),
+        stream,
         mimetype="text/csv",
-        headers={
-            "Content-Disposition": f"attachment; filename=docsight-events-{stamp}.csv",
-            "X-DOCSight-Export-Limit": str(_EVENTS_EXPORT_LIMIT),
-            "X-DOCSight-Export-Truncated": "true" if truncated else "false",
-        },
+        headers={"Content-Disposition": f"attachment; filename=docsight-events-{stamp}.csv"},
     )
 
 
@@ -118,14 +133,12 @@ def api_events_export_csv():
     """Export all events matching the current event-log filters as CSV."""
     _storage = current_runtime().storage
     if not _storage:
-        return _events_csv_response([])
+        return _events_csv_response()
     try:
         filters = _event_filters_from_request()
     except ValueError:
         return jsonify({"error": "Invalid acknowledged filter"}), 400
-    events = _storage.get_events(limit=_EVENTS_EXPORT_LIMIT + 1, offset=0, **filters)
-    truncated = len(events) > _EVENTS_EXPORT_LIMIT
-    return _events_csv_response(events[:_EVENTS_EXPORT_LIMIT], truncated=truncated)
+    return _events_csv_response(_storage.iter_event_batches(batch_size=_EVENTS_EXPORT_BATCH_SIZE, **filters))
 
 
 @events_bp.route("/api/events/count", methods=["GET"])

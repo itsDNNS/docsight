@@ -21,6 +21,10 @@ def decode_details(raw):
         return raw
 
 
+def _decode_events(rows) -> list[dict]:
+    return [{**r, "details": decode_details(r["details"])} for r in rows]
+
+
 def _like_prefix(prefix):
     """A LIKE pattern matching ``prefix`` literally; use with ESCAPE '\\'."""
     return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -82,8 +86,8 @@ class EventMethods:
                 e["_id"] = row_id
         return ids
 
-    def get_events(self, limit: int = 200, offset: int = 0, severity: str | None = None, event_type: str | None = None, acknowledged: bool | None = None, exclude_operational: bool = False, event_prefix: str | None = None) -> list[dict]:
-        """Return list of event dicts, newest first, with optional filters."""
+    @staticmethod
+    def _events_query(severity: str | None = None, event_type: str | None = None, acknowledged: bool | None = None, exclude_operational: bool = False, event_prefix: str | None = None) -> tuple[str, list]:
         query = "SELECT id, timestamp, severity, event_type, message, details, acknowledged FROM events"
         conditions = []
         params = []
@@ -103,11 +107,22 @@ class EventMethods:
             params.append(_like_prefix(event_prefix))
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
-        query += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?"
-        params.extend([limit, offset])
+        return query + " ORDER BY timestamp DESC, id DESC", params
+
+    def get_events(self, limit: int = 200, offset: int = 0, severity: str | None = None, event_type: str | None = None, acknowledged: bool | None = None, exclude_operational: bool = False, event_prefix: str | None = None) -> list[dict]:
+        """Return list of event dicts, newest first, with optional filters."""
+        query, params = self._events_query(severity, event_type, acknowledged, exclude_operational, event_prefix)
         with self._read() as conn:
-            rows = conn.execute(query, params).fetchall()
-        return [{**r, "details": decode_details(r["details"])} for r in rows]
+            rows = conn.execute(query + " LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
+        return _decode_events(rows)
+
+    def iter_event_batches(self, batch_size: int, **filters):
+        """Yield matching event batches, newest first, from one read cursor."""
+        query, params = self._events_query(**filters)
+        with self._read() as conn:
+            cursor = conn.execute(query, params)
+            while rows := cursor.fetchmany(batch_size):
+                yield _decode_events(rows)
 
     def get_event_count(self, acknowledged=None, exclude_operational: bool = False, event_prefix: str | None = None, severity: str | None = None, severities: tuple[str, ...] | None = None, since: str | None = None, event_type: str | None = None):
         """Return event count, optionally filtered by status, type, severity or a UTC lower time bound."""
@@ -180,7 +195,7 @@ class EventMethods:
                 "FROM events WHERE timestamp >= ? ORDER BY timestamp DESC",
                 (cutoff,),
             ).fetchall()
-        return [{**r, "details": decode_details(r["details"])} for r in rows]
+        return _decode_events(rows)
 
     def get_latest_spike_timestamp(self):
         """Return timestamp of the most recent error_spike event, or None."""
