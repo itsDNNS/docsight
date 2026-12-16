@@ -37,7 +37,7 @@ def _cache_new_results(storage, client, on_import):
         new_results = storage.save_speedtest_results(fetched)
         if new_results:
             log.info("Cached %d new speedtest results", len(new_results))
-        if new_results and on_import and cached_count:  # an empty cache is filled with past results
+        if new_results and on_import:
             on_import(new_results)
         if not (reread_done or failed):
             storage.set_meta("running_rows_reread", "1")
