@@ -144,6 +144,10 @@ function clearSpeedtestCache(btn) {
 }
 
 function testNotifications() {
+    if (document.querySelector('#save-footer.visible')) {
+        showTestResult(document.getElementById('notify-test'), 'warn', T.unsaved_changes);
+        return;
+    }
     runConnectionTest({
         id: 'notify-test', url: '/api/notifications/test', body: {},
         testingText: T.notify_test_sending,
