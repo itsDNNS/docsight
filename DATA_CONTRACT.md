@@ -34,7 +34,10 @@ rechecks the ids above the tenth newest cached row. It imports a result once it
 has finished, also after a newer test finished first, as long as fewer than ten
 newer rows are cached. It also fetches the cached rows without measurements in
 that range again, at most nine per sync, such as failed tests. A delta sync
-takes at most the 500 newest such results. This assumes that Speedtest Tracker
+pages through 500 results at a time until the last page or a page entirely at
+or below that tenth newest row. It deduplicates ids that shift between pages.
+On an error or an empty or last page that still links to more results, it
+imports nothing so the next sync can catch up. This assumes that Speedtest Tracker
 returns results in creation order, as it does today. When a result is fetched
 again, values it omits keep their stored value. Its time is the measurement
 timestamp or, when that is missing or empty, the creation time. Only in that
