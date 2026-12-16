@@ -4,15 +4,24 @@ import pytest
 from playwright.sync_api import expect
 
 
+CHARTS = {
+    "trends": ("#trends?range=7d", "#chart-ds-power", "#chart-ds-power .uplot-tooltip", ".uplot-tooltip-time"),
+    "dashboard": ("", "#hero-trend-chart", "body > .uplot-tooltip", "div"),
+}
+
+
 @pytest.fixture
-def phone(browser, live_server):
+def phone(browser, live_server, request):
+    route, chart, tooltip_sel, time_sel = CHARTS[getattr(request, "param", "trends")]
     context = browser.new_context(viewport={"width": 393, "height": 852}, has_touch=True, is_mobile=True)
     page = context.new_page()
-    page.goto(f"{live_server}/?lang=en#trends?range=7d", wait_until="networkidle")
-    expect(page.locator("#chart-ds-power .u-over")).to_be_visible()
-    page.locator("#chart-ds-power").scroll_into_view_if_needed()
+    page.goto(f"{live_server}/?lang=en{route}", wait_until="networkidle")
+    over = page.locator(f"{chart} .u-over")
+    expect(over).to_be_visible()
+    page.locator(chart).scroll_into_view_if_needed()
+    tooltip = page.locator(tooltip_sel)
     cdp = context.new_cdp_session(page)
-    yield page, cdp
+    yield page, cdp, over, tooltip, tooltip.locator(time_sel).first
     context.close()
 
 
@@ -21,34 +30,37 @@ def _touch(cdp, kind, x=None, y=None):
     cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
 
 
-def _plot(page):
-    box = page.locator("#chart-ds-power .u-over").bounding_box()
+def _plot(over):
+    box = over.bounding_box()
     return box["x"], box["y"] + box["height"] / 2, box["width"]
 
 
+@pytest.mark.parametrize("phone", CHARTS, indirect=True)
 def test_holding_a_finger_reads_values_and_sliding_follows_it(phone):
-    page, cdp = phone
-    x, y, width = _plot(page)
-    tooltip = page.locator("#chart-ds-power .uplot-tooltip")
+    page, cdp, over, tooltip, time = phone
+    x, y, width = _plot(over)
     scroll = page.evaluate("scrollY")
 
     _touch(cdp, "touchStart", x + width * 0.25, y)
     page.wait_for_timeout(500)
     expect(tooltip).to_be_visible()
-    first = tooltip.locator(".uplot-tooltip-time").inner_text()
+    first = time.inner_text()
+    assert first
 
     for step in range(1, 6):
         _touch(cdp, "touchMove", x + width * (0.25 + step * 0.1), y + step)
-    expect(tooltip.locator(".uplot-tooltip-time")).not_to_have_text(first)
+    expect(tooltip).to_be_visible()
+    expect(time).not_to_have_text(first)
     # Sliding reads values instead of scrolling the page.
     assert page.evaluate("scrollY") == scroll
     _touch(cdp, "touchEnd")
-    expect(page.locator("#chart-ds-power .u-over")).not_to_have_class("u-over is-scrubbing")
+    expect(over).not_to_have_class("u-over is-scrubbing")
 
 
+@pytest.mark.parametrize("phone", CHARTS, indirect=True)
 def test_a_quick_swipe_scrolls_the_page_without_a_tooltip(phone):
-    page, cdp = phone
-    x, y, width = _plot(page)
+    page, cdp, over, tooltip, _ = phone
+    x, y, width = _plot(over)
     scroll = page.evaluate("scrollY")
 
     _touch(cdp, "touchStart", x + width / 2, y)
@@ -57,16 +69,15 @@ def test_a_quick_swipe_scrolls_the_page_without_a_tooltip(phone):
     _touch(cdp, "touchEnd")
     page.wait_for_timeout(500)
 
-    expect(page.locator("#chart-ds-power .uplot-tooltip")).to_be_hidden()
+    expect(tooltip).to_be_hidden()
     assert page.evaluate("scrollY") > scroll
 
 
 def test_the_tooltip_follows_the_theme(phone):
-    page, cdp = phone
-    x, y, width = _plot(page)
+    page, cdp, over, tooltip, _ = phone
+    x, y, width = _plot(over)
     _touch(cdp, "touchStart", x + width / 2, y)
     page.wait_for_timeout(500)
-    tooltip = page.locator("#chart-ds-power .uplot-tooltip")
     expect(tooltip).to_be_visible()
     colors = tooltip.evaluate(
         """el => {
@@ -83,7 +94,7 @@ def test_the_tooltip_follows_the_theme(phone):
 
 
 def test_holding_a_finger_on_the_correlation_chart_reads_values(phone):
-    page, cdp = phone
+    page, cdp, *_ = phone
     page.goto(page.url.split("#", 1)[0] + "#correlation?range=7d", wait_until="networkidle")
     overlay = page.locator("#correlation-overlay")
     expect(overlay).to_be_visible()

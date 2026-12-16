@@ -227,7 +227,7 @@
             ],
             cursor: { show: true, x: true, y: false, points: { show: false } },
             legend: { show: true, live: false },
-            plugins: [heroTooltipPlugin(ts.labels), gapBandsPlugin(ts.gaps)]
+            plugins: [heroTooltipPlugin(ts.labels), gapBandsPlugin(ts.gaps), touchScrubPlugin()]
         };
 
         heroChartInstance = new uPlot(opts, [xData].concat(ts.data), container);
