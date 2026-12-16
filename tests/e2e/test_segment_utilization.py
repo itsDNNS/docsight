@@ -51,6 +51,97 @@ def wait_for_content(page, timeout=5000):
     page.wait_for_selector("#fritz-cable-content:not([hidden])", timeout=timeout)
 
 
+def segment_spike_samples():
+    """Dense 5-hour 1-minute series with a low reading at idx 150 and a 1-minute spike at idx 151."""
+    start = datetime(2026, 10, 7, 10, 0)
+    return [
+        {
+            "timestamp": (start + timedelta(minutes=i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ds_total": 18.4 if i == 150 else (97.0 if i == 151 else 24.0),
+            "ds_own": 5.0, "us_total": 15.0, "us_own": 3.0,
+        }
+        for i in range(300)
+    ]
+
+
+def route_segment_samples(page, samples):
+    """Serve fixed samples for segment utilization and open the view."""
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.route(
+        re.compile(r".*/api/fritzbox/segment-utilization\?.*"),
+        lambda route: route.fulfill(json={"samples": samples}),
+    )
+    navigate_to_segment(page)
+
+
+def hover_segment_point(page, idx, ts, expected_y):
+    """Hover a DS sample by real mouse move and assert aligned cursor point and date+time tooltip."""
+    over = page.locator("#fritz-cable-ds-chart .u-over")
+    over.evaluate("el => el.scrollIntoView({block: 'center'})")
+    over_box = over.bounding_box()
+    probe = page.evaluate(
+        """([idx, ts, yVal]) => {
+            const u = charts['fritz-cable-ds-chart'];
+            return {
+                x: u.valToPos(u.data[0][idx], 'x'),
+                y: u.valToPos(yVal, 'y'),
+                title: docsightFormatAxisTime(docsightParseTime(ts), 'monthday-time'),
+            };
+        }""",
+        [idx, ts, expected_y],
+    )
+    page.mouse.move(over_box["x"] + probe["x"], over_box["y"] + over_box["height"] / 2)
+    tooltip = page.locator("#fritz-cable-ds-chart .uplot-tooltip")
+    expect(tooltip).to_be_visible()
+    expect(tooltip.locator(".uplot-tooltip-time")).to_have_text(probe["title"])
+    expect(tooltip).to_contain_text(f"{expected_y:.1f}%")
+    marker = page.locator("#fritz-cable-ds-chart .u-cursor-pt").first
+    expect(marker).to_be_visible()
+    marker_box = marker.bounding_box()
+    assert abs(marker_box["y"] + marker_box["height"] / 2 - (over_box["y"] + probe["y"])) <= 1
+
+
+def drag_segment_chart(page, chart_id):
+    """Drag across the middle 20% of a segment chart plot to zoom into ~60 minutes around idx 150."""
+    over = page.locator(f"#{chart_id} .u-over")
+    over.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = over.bounding_box()
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(box["x"] + box["width"] * 0.40, y)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.60, y, steps=8)
+    page.mouse.up()
+    return over
+
+
+def read_segment_axis(page, chart_id, style):
+    """Read rendered x-axis ticks, expected labels for a style, and non-overlap boxes."""
+    return page.evaluate(
+        """([id, style]) => {
+            const u = charts[id], axis = u.axes[0], dpr = window.devicePixelRatio || 1;
+            const splits = Array.from(axis._splits || []);
+            const values = (axis._values || []).map(String);
+            const expected = splits.map(t => docsightFormatAxisTime(docsightParseTime(t), style));
+            u.ctx.save();
+            let boxes;
+            try {
+                u.ctx.font = axis.font[0];
+                boxes = splits.map((t, i) => {
+                    const cx = u.valToPos(t, 'x'), half = u.ctx.measureText(values[i] || '').width / dpr / 2;
+                    return [cx - half, cx + half];
+                });
+            } finally {
+                u.ctx.restore();
+            }
+            return {
+                zoom: u._zoomRange || null, min: u.scales.x.min, max: u.scales.x.max,
+                first: u.data[0][0], last: u.data[0][u.data[0].length - 1], splits, values, expected, boxes,
+            };
+        }""",
+        [chart_id, style],
+    )
+
+
 # ── Navigation & Visibility ──
 
 
@@ -156,46 +247,48 @@ class TestSegmentRangeTabs:
 
     def test_hover_marker_and_tooltip_on_dense_spike_series(self, fritzbox_page):
         """Real mouse hover on a dense series next to a spike aligns the cursor point and shows date+time+value."""
-        start = datetime(2026, 10, 7, 10, 0)
-        target_idx = 150
-        samples = [
-            {
-                "timestamp": (start + timedelta(minutes=i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "ds_total": 18.4 if i == target_idx else (97.0 if i == target_idx + 1 else 24.0),
-                "ds_own": 5.0, "us_total": 15.0, "us_own": 3.0,
-            }
-            for i in range(300)
-        ]
-        fritzbox_page.set_viewport_size({"width": 1440, "height": 900})
-        fritzbox_page.route(
-            re.compile(r".*/api/fritzbox/segment-utilization\?.*"),
-            lambda route: route.fulfill(json={"samples": samples}),
-        )
-        navigate_to_segment(fritzbox_page)
+        samples = segment_spike_samples()
+        route_segment_samples(fritzbox_page, samples)
         select_segment_range(fritzbox_page, "24h")
-        over = fritzbox_page.locator("#fritz-cable-ds-chart .u-over")
-        over.evaluate("el => el.scrollIntoView({block: 'center'})")
-        over_box = over.bounding_box()
-        probe = fritzbox_page.evaluate(
-            """([idx, ts]) => {
-                const u = charts['fritz-cable-ds-chart'];
-                return {
-                    x: u.valToPos(u.data[0][idx], 'x'),
-                    y: u.valToPos(18.4, 'y'),
-                    title: docsightFormatAxisTime(docsightParseTime(ts), 'monthday-time'),
-                };
-            }""",
-            [target_idx, samples[target_idx]["timestamp"]],
-        )
-        fritzbox_page.mouse.move(over_box["x"] + probe["x"], over_box["y"] + over_box["height"] / 2)
-        tooltip = fritzbox_page.locator("#fritz-cable-ds-chart .uplot-tooltip")
-        expect(tooltip).to_be_visible()
-        expect(tooltip.locator(".uplot-tooltip-time")).to_have_text(probe["title"])
-        expect(tooltip).to_contain_text("18.4%")
-        marker = fritzbox_page.locator("#fritz-cable-ds-chart .u-cursor-pt").first
-        expect(marker).to_be_visible()
-        marker_box = marker.bounding_box()
-        assert abs(marker_box["y"] + marker_box["height"] / 2 - (over_box["y"] + probe["y"])) <= 1
+        hover_segment_point(fritzbox_page, 150, samples[150]["timestamp"], 18.4)
+
+    def test_drag_zoom_isolates_minute_spike_updates_ticks_and_resets_on_range_switch(self, fritzbox_page):
+        """Drag-zoom in All and 7d isolates a 1-minute spike, updates ticks to clock times, and resets on dblclick/button/range switch."""
+        samples = segment_spike_samples()
+        route_segment_samples(fritzbox_page, samples)
+
+        ds_reset = fritzbox_page.locator("#fritz-cable-ds-chart .chart-zoom-reset")
+        us_reset = fritzbox_page.locator("#fritz-cable-us-chart .chart-zoom-reset")
+
+        for idx, (unzoomed_style, reset_via_button) in enumerate([("monthday", False), ("monthday-time", True)]):
+            if idx:
+                for chart_id in ("fritz-cable-ds-chart", "fritz-cable-us-chart"):
+                    drag_segment_chart(fritzbox_page, chart_id)
+                expect(ds_reset).to_be_visible()
+                expect(us_reset).to_be_visible()
+                select_segment_range(fritzbox_page, "7d")
+                expect(ds_reset).not_to_be_visible()
+                expect(us_reset).not_to_be_visible()
+                assert read_segment_axis(fritzbox_page, "fritz-cable-us-chart", unzoomed_style)["zoom"] is None
+
+            before = read_segment_axis(fritzbox_page, "fritz-cable-ds-chart", unzoomed_style)
+            assert before["zoom"] is None and before["splits"] and before["values"] == before["expected"]
+
+            ds_over = drag_segment_chart(fritzbox_page, "fritz-cable-ds-chart")
+            expect(ds_reset).to_be_visible()
+            zoomed = read_segment_axis(fritzbox_page, "fritz-cable-ds-chart", "time")
+            assert zoomed["zoom"] is not None
+            assert 0 < zoomed["max"] - zoomed["min"] < (before["max"] - before["min"]) / 4
+            assert len(zoomed["splits"]) >= 2 and all(zoomed["min"] <= t <= zoomed["max"] for t in zoomed["splits"])
+            assert zoomed["values"] == zoomed["expected"] and len(set(zoomed["values"])) == len(zoomed["values"])
+            assert all(zoomed["boxes"][i - 1][1] < zoomed["boxes"][i][0] for i in range(1, len(zoomed["boxes"])))
+            hover_segment_point(fritzbox_page, 151, samples[151]["timestamp"], 97.0)
+
+            ds_reset.click() if reset_via_button else ds_over.dblclick()
+            expect(ds_reset).not_to_be_visible()
+            after = read_segment_axis(fritzbox_page, "fritz-cable-ds-chart", unzoomed_style)
+            assert after["zoom"] is None and after["values"] == after["expected"]
+            assert after["min"] <= min(before["min"], after["first"]) and after["max"] >= max(before["max"], after["last"])
 
 
 # ── API Endpoints ──

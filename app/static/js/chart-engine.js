@@ -1162,13 +1162,16 @@ function renderChart(canvasId, labels, datasets, type, zones, opts) {
             splits: function(u, axisIdx, scaleMin, scaleMax) {
                 // A zoomed time axis labels what is in view.
                 if (timeSeries && zoomable && u._zoomRange) {
+                    var labelPx = opts && opts.xValueCallback
+                        ? estimateLongestLabelWidth([opts.xValueCallback(scaleMin, u), opts.xValueCallback(scaleMax, u)], 40)
+                        : estimateLongestLabelWidth(labels, 40);
                     return buildTimeSplits(xData, labels, [scaleMin, scaleMax],
-                        Math.max(u.bbox.width / (window.devicePixelRatio || 1), 1), estimateLongestLabelWidth(labels, 40));
+                        Math.max(u.bbox.width / (window.devicePixelRatio || 1), 1), labelPx);
                 }
                 return xSplits;
             },
             values: function(u, vals) {
-                if (opts && opts.xValueCallback) return vals.map(function(v) { return opts.xValueCallback(v); });
+                if (opts && opts.xValueCallback) return vals.map(function(v) { return opts.xValueCallback(v, u); });
                 return vals.map(function(v) { return xLabelMap[v] || ''; });
             },
             stroke: textColor,

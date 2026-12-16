@@ -412,3 +412,29 @@ test('bandPlugin reduces per pixel column, splits polygons at nulls, draws singl
         assert.deepEqual(rects, expectedRects, name);
     }
 });
+
+test('zoomed time splits pass plot to xValueCallback and size ticks in O(1) without overlap', () => {
+    const e = engine();
+    const times = Array.from({length: 400}, (_, i) => 1791000000 + i * 3600);
+    const wide = '10/07, 08:00 AM';
+    let calls = 0;
+    const cb = (v, u) => { calls++; return u && u._zoomRange ? wide : '10-07'; };
+    e.renderChart('chart', times.map(() => '10-07'), [{label: 'x', data: times.map(() => 1)}], 'line', null, {
+        times, zoomable: true, xValueCallback: cb,
+    });
+    const axis = e.charts.chart.options.axes[0];
+    const zoom = {min: times[10], max: times[10] + 3 * 86400};
+    const u = {bbox: {width: 500}, _zoomRange: zoom};
+    calls = 0;
+    const splits = Array.from(axis.splits(u, 0, zoom.min, zoom.max));
+    assert.ok(calls <= 4 && splits.length >= 2, `calls=${calls} splits=${splits.length}`);
+    const px = splits.map(t => (t - zoom.min) / (zoom.max - zoom.min) * 500);
+    const minGap = e.estimateLongestLabelWidth([wide], 40) + 18;
+    assert.ok(px.every((x, i) => i === 0 || x - px[i - 1] >= minGap), `overlapping zoomed ticks: ${px}`);
+    assert.deepEqual(Array.from(axis.values(u, splits)), splits.map(() => wide));
+    assert.deepEqual(Array.from(axis.values({_zoomRange: null}, [times[0]])), ['10-07']);
+    e.renderChart('bqm', ['a', 'b'], [{label: 'x', data: [1, 2]}], 'line', null, {
+        xData: [100, 200], zoomable: true, xValueCallback: v => `t:${v}`,
+    });
+    assert.deepEqual(Array.from(e.charts.bqm.options.axes[0].values({}, [100, 200])), ['t:100', 't:200']);
+});

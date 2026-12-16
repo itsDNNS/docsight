@@ -120,5 +120,52 @@ test('segment charts prepare time axis once for DS and US with span-based minGap
         assert.ok(ds.opts.tooltipTitles.every(t => /^\d{2}-\d{2} \d{2}:\d{2}$/.test(t)), range);
         assert.equal(ds.labels === ds.opts.tooltipTitles, range === '7d');
         assert.deepEqual([ds.opts.cursorPoints, us.opts.cursorPoints], [true, true]);
+        assert.deepEqual([ds.opts.zoomable, us.opts.zoomable], [true, true]);
+        assert.equal(ds.opts.xValueCallback, us.opts.xValueCallback);
+        assert.ok(ds.opts.plugins.some(p => p && p.hooks && p.hooks.setSelect));
+    }
+});
+
+test('segment x-axis tick formatting follows visible zoom span across 24h and 30d boundaries', () => {
+    const c = loadContext();
+    const ts = Math.floor(NOW / 1000);
+    const fmt = span => c.docsightFormatXAxisLabel(ts, span);
+    const DAY_S = 86400;
+
+    c._fritzCableRange = 'all';
+    const axisAll = c._fritzCablePrepareAxis([{timestamp: iso(0)}]);
+    assert.equal(axisAll.xValueCallback(null, {}), '');
+    assert.equal(axisAll.xValueCallback(ts, {_zoomRange: null}), fmt('all'));
+    for (const [spanSec, expectedStyle] of [
+        [600, '24h'], [DAY_S, '24h'], [DAY_S + 1, '7d'],
+        [7 * DAY_S, '7d'], [30 * DAY_S - 1, '7d'], [30 * DAY_S, '30d'], [45 * DAY_S, 'all'],
+    ]) {
+        assert.equal(axisAll.xValueCallback(ts, {_zoomRange: {min: ts - spanSec, max: ts}}), fmt(expectedStyle), `${spanSec}s`);
+    }
+
+    c._fritzCableRange = '7d';
+    const axis7d = c._fritzCablePrepareAxis([{timestamp: iso(0)}]);
+    assert.equal(axis7d.xValueCallback(ts, {}), fmt('7d'));
+    assert.equal(axis7d.xValueCallback(ts, {_zoomRange: {min: ts - 3600, max: ts}}), fmt('24h'));
+});
+
+test('changing segment range clears both zoom ranges via range helper and view state, while same range keeps them', () => {
+    const c = setup();
+    const segTabs = ['24h', '7d', '30d', 'all'].map(v => ({
+        getAttribute: a => a === 'data-range' ? v : null, setAttribute() {}, classList: {toggle() {}},
+    }));
+    c.URLSearchParams = URLSearchParams;
+    c.document.getElementById = id => id === 'fritz-cable-range-tabs' ? {querySelectorAll: () => segTabs} : null;
+    const zoom = {min: 1000, max: 2000};
+    for (const [apply, expected] of [
+        [() => c._fritzCableSetRange('all'), [zoom, zoom]],
+        [() => c._fritzCableSetRange('7d'), [null, null]],
+        [() => { c.location.hash = '#segment-utilization?range=7d'; c.applyFritzCableViewState(); }, [zoom, zoom]],
+        [() => { c.location.hash = '#segment-utilization?range=24h'; c.applyFritzCableViewState(); }, [null, null]],
+    ]) {
+        c.charts['fritz-cable-ds-chart'] = {_zoomRange: zoom};
+        c.charts['fritz-cable-us-chart'] = {_zoomRange: zoom};
+        apply();
+        assert.deepEqual([c.charts['fritz-cable-ds-chart']._zoomRange, c.charts['fritz-cable-us-chart']._zoomRange], expected);
     }
 });
