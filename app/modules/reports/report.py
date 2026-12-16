@@ -50,6 +50,11 @@ def _has_convention(sources):
     )
 
 
+def _format_power_range(low, high):
+    """Format a language-neutral dBmV threshold range."""
+    return f"{low} – {high} dBmV"
+
+
 def _format_threshold_table():
     """Build display-ready threshold rows from the active analyzer profile."""
     t = get_thresholds()
@@ -66,9 +71,9 @@ def _format_threshold_table():
         rows.append({
             "category": "DS Power",
             "variant": mod,
-            "good": f"{g[0]} to {g[1]} dBmV",
-            "tolerated": f"{w[0]} to {w[1]} dBmV",
-            "critical": f"{c[0]} to {c[1]} dBmV",
+            "good": _format_power_range(g[0], g[1]),
+            "tolerated": _format_power_range(w[0], w[1]),
+            "critical": _format_power_range(c[0], c[1]),
             "ref": reference,
             "convention": False,
         })
@@ -88,8 +93,8 @@ def _format_threshold_table():
         rows.append({
             "category": "US Power",
             "variant": key,
-            "good": f"{good_min} to {g[1]} dBmV",
-            "tolerated": f"{warn_min} to {w[1]} dBmV",
+            "good": _format_power_range(good_min, g[1]),
+            "tolerated": _format_power_range(warn_min, w[1]),
             "critical": f"<= {c[1]} dBmV",
             "ref": f"{reference} *" if convention else reference,
             "convention": convention,
@@ -139,10 +144,9 @@ def _warning_bands():
 def _default_warn_thresholds(ds_snr_warn_min=None):
     """Get default warning thresholds as display strings for report."""
     bands = _warning_bands()
-    ds_w, us_w = bands["ds_power"], bands["us_power"]
     return {
-        "ds_power": f"{ds_w[0]} to {ds_w[1]} dBmV",
-        "us_power": f"{us_w[0]} to {us_w[1]} dBmV",
+        "ds_power": _format_power_range(*bands["ds_power"]),
+        "us_power": _format_power_range(*bands["us_power"]),
         "snr": f">= {ds_snr_warn_min if ds_snr_warn_min is not None else bands['snr']} dB",
     }
 
