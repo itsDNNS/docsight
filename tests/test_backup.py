@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime as real_datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -95,6 +96,17 @@ def backup_path(data_dir, backup_dir):
 # ── TestCreateBackup ──
 
 
+class _FixedDatetime(real_datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return real_datetime(2026, 7, 28, 12, 34, 56, tzinfo=tz)
+
+
+def _archive_config(archive_path):
+    with tarfile.open(archive_path, mode="r:gz") as tar:
+        return json.loads(tar.extractfile("config.json").read())
+
+
 class TestCreateBackup:
     def test_creates_valid_archive(self, backup_path):
         with tarfile.open(backup_path, mode="r:gz") as tar:
@@ -177,17 +189,20 @@ class TestCreateBackup:
     def test_create_to_file_uses_atomic_file_backed_archive(
         self, data_dir, backup_dir, monkeypatch
     ):
-        """Scheduled backups build on disk and publish only a complete archive."""
+        """Scheduled backups build on disk and publish atomically without hardlinks."""
         real_replace = os.replace
         real_write_backup_archive = backup_module._write_backup_archive
         replace_calls = []
         work_dirs = []
+        no_hardlinks = MagicMock(side_effect=PermissionError("hardlinks unsupported"))
 
         def checked_replace(src, dst):
             src_path = Path(src)
             dst_path = Path(dst)
             assert src_path.parent == Path(backup_dir)
             assert dst_path.parent == Path(backup_dir)
+            assert dst_path.stat().st_size == 0
+            assert list_backups(backup_dir) == []
             assert tarfile.is_tarfile(src_path)
             replace_calls.append((src_path, dst_path))
             real_replace(src, dst)
@@ -198,6 +213,7 @@ class TestCreateBackup:
                 data_path, archive_target, work_dir=work_dir
             )
 
+        monkeypatch.setattr(backup_module.os, "link", no_hardlinks)
         monkeypatch.setattr(backup_module.os, "replace", checked_replace)
         monkeypatch.setattr(
             backup_module, "_write_backup_archive", checked_archive_write
@@ -206,6 +222,7 @@ class TestCreateBackup:
         filename = create_backup_to_file(data_dir, backup_dir)
         archive_path = Path(backup_dir) / filename
 
+        no_hardlinks.assert_not_called()
         assert len(replace_calls) == 1
         assert replace_calls[0][1] == archive_path
         assert work_dirs == [data_dir]
@@ -220,12 +237,6 @@ class TestCreateBackup:
         self, data_dir, backup_dir, monkeypatch
     ):
         """A failed archive write leaves an existing completed backup untouched."""
-
-        class FixedDatetime:
-            @classmethod
-            def now(cls, tz=None):
-                return real_datetime(2026, 7, 28, 12, 34, 56, tzinfo=tz)
-
         completed = Path(backup_dir) / "docsight_backup_2026-07-28_123456.tar.gz"
         completed.write_bytes(b"existing-complete-backup")
 
@@ -234,7 +245,7 @@ class TestCreateBackup:
             Path(archive_target).write_bytes(b"partial")
             raise RuntimeError("injected archive failure")
 
-        monkeypatch.setattr(backup_module, "datetime", FixedDatetime)
+        monkeypatch.setattr(backup_module, "datetime", _FixedDatetime)
         monkeypatch.setattr(
             backup_module, "_write_backup_archive", fail_archive_write, raising=False
         )
@@ -276,6 +287,115 @@ class TestCreateBackup:
             create_backup_to_file(data_dir, backup_dir)
 
         assert os.listdir(backup_dir) == []
+
+    def test_uncompressed_limit_includes_tar_padding(self, backup_dir, tmp_path, monkeypatch):
+        tiny_dir = tmp_path / "tiny"
+        tiny_dir.mkdir()
+        (tiny_dir / "config.json").write_text("{}")
+
+        monkeypatch.setattr(backup_module, "MAX_RESTORE_UNCOMPRESSED_BYTES", tarfile.RECORDSIZE)
+        published = create_backup_to_file(str(tiny_dir), backup_dir)
+        archive_bytes = (Path(backup_dir) / published).read_bytes()
+        assert len(gzip.decompress(archive_bytes)) == tarfile.RECORDSIZE
+        assert validate_backup(archive_bytes)["magic"] == MAGIC
+
+        monkeypatch.setattr(backup_module, "MAX_RESTORE_UNCOMPRESSED_BYTES", tarfile.RECORDSIZE - 1)
+        with pytest.raises(ValueError, match="Backup exceeds maximum uncompressed size"):
+            create_backup_to_file(str(tiny_dir), backup_dir)
+        with pytest.raises(ValueError, match="Backup exceeds maximum uncompressed size"):
+            validate_backup(archive_bytes)
+        assert os.listdir(backup_dir) == [published]
+        assert os.listdir(tiny_dir) == ["config.json"]
+
+    def test_upload_limit_is_shared_with_restore(self, data_dir, backup_path, monkeypatch):
+        from app.modules.backup import routes
+
+        assert routes.MAX_RESTORE_UPLOAD_BYTES == backup_module.MAX_RESTORE_UPLOAD_BYTES
+        archive_bytes = backup_path.read_bytes()
+        client = TestBackupDownloadRoute._app(data_dir, monkeypatch).test_client()
+
+        def post_archive():
+            return client.post(
+                "/api/restore/validate",
+                data={"file": (BytesIO(archive_bytes), backup_path.name)},
+                content_type="multipart/form-data",
+            )
+
+        monkeypatch.setattr(routes, "MAX_RESTORE_UPLOAD_BYTES", len(archive_bytes))
+        assert post_archive().status_code == 200
+
+        monkeypatch.setattr(routes, "MAX_RESTORE_UPLOAD_BYTES", len(archive_bytes) - 1)
+        resp = post_archive()
+        assert (resp.status_code, resp.get_json()) == (400, {"error": "File too large"})
+
+    def test_same_second_conflict_and_rotation(self, data_dir, backup_dir, monkeypatch):
+        monkeypatch.setattr(backup_module, "datetime", _FixedDatetime)
+        base = Path(backup_dir) / "docsight_backup_2026-07-28_123456.tar.gz"
+        real_open = os.open
+
+        def collide_once(path, *args, **kwargs):
+            if path == str(base) and not base.exists():
+                base.write_bytes(b"concurrent-winner")
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(backup_module.os, "open", collide_once)
+        second = create_backup_to_file(data_dir, backup_dir)
+
+        assert second == "docsight_backup_2026-07-28_123456_0001.tar.gz"
+        assert base.read_bytes() == b"concurrent-winner"
+        for p in Path(backup_dir).iterdir():
+            os.utime(p, (1700000000, 1700000000))
+        assert cleanup_old_backups(backup_dir, keep=1) == 1
+        assert [b["filename"] for b in list_backups(backup_dir)] == [second]
+        assert _archive_config(Path(backup_dir) / second)["modem_type"] == "fritzbox"
+
+    def test_twelve_concurrent_same_second_backups_are_all_preserved(
+        self, tmp_path, backup_dir, monkeypatch
+    ):
+        monkeypatch.setattr(backup_module, "datetime", _FixedDatetime)
+        sources = []
+        for i in range(12):
+            src = tmp_path / f"src_{i}"
+            src.mkdir()
+            (src / "config.json").write_text(json.dumps({"run": i}))
+            sources.append(str(src))
+
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            names = list(pool.map(lambda s: create_backup_to_file(s, backup_dir), sources))
+
+        assert len(set(names)) == 12
+        assert set(os.listdir(backup_dir)) == set(names)
+        assert [_archive_config(Path(backup_dir) / name)["run"] for name in names] == list(range(12))
+
+    @pytest.mark.parametrize("fail_at", ["close", "replace"])
+    def test_failure_after_reservation_cleans_placeholder_and_temp(
+        self, data_dir, backup_dir, monkeypatch, fail_at
+    ):
+        existing = Path(backup_dir) / "docsight_backup_2026-07-28_123456.tar.gz"
+        reserved = Path(backup_dir) / "docsight_backup_2026-07-28_123456_0001.tar.gz"
+        existing.write_bytes(b"keep")
+        monkeypatch.setattr(backup_module, "datetime", _FixedDatetime)
+
+        if fail_at == "close":
+            real_close = os.close
+
+            def fail_close(fd):
+                real_close(fd)
+                if reserved.exists() and reserved.stat().st_size == 0:
+                    raise OSError("injected close failure")
+
+            monkeypatch.setattr(backup_module.os, "close", fail_close)
+        else:
+            def fail_replace(_src, dst):
+                assert Path(dst) == reserved and reserved.stat().st_size == 0
+                raise OSError("injected replace failure")
+
+            monkeypatch.setattr(backup_module.os, "replace", fail_replace)
+
+        with pytest.raises(OSError, match="injected"):
+            create_backup_to_file(data_dir, backup_dir)
+
+        assert {p.name: p.read_bytes() for p in Path(backup_dir).iterdir()} == {existing.name: b"keep"}
 
 
 class TestBackupDownloadRoute:
@@ -428,6 +548,41 @@ class TestBackupDownloadRoute:
         response.close()
 
         assert close_events == ["iterable", "cleanup"]
+
+    @pytest.mark.parametrize("url", ["/api/backup", "/api/backup/scheduled"])
+    @pytest.mark.parametrize(
+        ("limit_attr", "expected_msg"),
+        [
+            ("MAX_RESTORE_UPLOAD_BYTES", "Backup exceeds maximum compressed size"),
+            ("MAX_RESTORE_UNCOMPRESSED_BYTES", "Backup exceeds maximum uncompressed size"),
+        ],
+    )
+    def test_manual_backup_routes_reject_oversized_backups(
+        self, data_dir, monkeypatch, caplog, url, limit_attr, expected_msg
+    ):
+        backups = Path(data_dir) / "backups"
+        backups.mkdir()
+        existing = {
+            "docsight_backup_2026-01-01_120000.tar.gz": b"keep-a",
+            "docsight_backup_2026-01-02_120000.tar.gz": b"keep-b",
+        }
+        for name, content in existing.items():
+            (backups / name).write_bytes(content)
+
+        monkeypatch.setattr(backup_module, limit_attr, 64)
+        data_before = set(os.listdir(data_dir))
+        client = self._app(
+            data_dir, monkeypatch, {"backup_path": str(backups), "backup_retention": 1}
+        ).test_client()
+
+        with caplog.at_level("WARNING"):
+            response = client.post(url)
+
+        assert response.status_code == 400
+        assert response.get_json() == {"error": expected_msg}
+        assert expected_msg in caplog.text
+        assert {p.name: p.read_bytes() for p in backups.iterdir()} == existing
+        assert set(os.listdir(data_dir)) == data_before
 
 
 # ── TestValidateBackup ──
