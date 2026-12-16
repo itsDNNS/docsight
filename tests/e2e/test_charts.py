@@ -1062,15 +1062,17 @@ class TestSignalLifecycle:
         assert page.locator('body > .uplot-tooltip').count() == 1
 
     def test_hero_filter_preserves_nulls_and_excludes_all_null_rows(self, page, live_server):
+        from datetime import datetime
         from tests.e2e.support.signal_trends import start, painted, rows
         data = rows()
+        times = [int(datetime.fromisoformat(row['timestamp']).timestamp()) for row in data]
         data[0]['ds_power_avg'] = 0
         data[1]['ds_power_avg'] = None
         data.insert(1, {'timestamp': data[0]['timestamp']})
         start(page, live_server, signal=lambda route: route.fulfill(json=data))
         painted(page)
         assert page.evaluate('dashboardTrendsProbe.charts.at(-1).data') == [
-            [0, 1, 2], [0, None, 3], [42, 43, 44], [36, 37, 38]]
+            times, [0, None, 3], [42, 43, 44], [36, 37, 38]]
 
     @pytest.mark.allow_browser_errors("the signal API answers 503 on purpose; the hero chart logs the handled failure")
     def test_failure_does_not_block_modules_and_public_refresh_recovers(self, page, live_server):

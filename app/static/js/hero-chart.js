@@ -96,13 +96,13 @@
         }
         function setCursor(u) {
             var idx = u.cursor.idx;
-            if (idx == null) { tooltip.style.display = 'none'; return; }
+            var ts = idx == null ? null : timestamps[idx];
+            if (!ts) { tooltip.style.display = 'none'; return; }
             var c = getThemeColors();
             tooltip.textContent = '';
             var header = document.createElement('div');
             header.style.cssText = 'font-weight:600;margin-bottom:4px;';
-            var ts = timestamps[idx];
-            header.textContent = ts ? formatHeroDate(ts) : '';
+            header.textContent = formatHeroDate(ts);
             tooltip.appendChild(header);
             var units = ['', 'dBmV', 'dBmV', 'dB'];
             for (var i = 1; i < u.series.length; i++) {
@@ -152,17 +152,13 @@
     function renderChart(container, data) {
         var c = getThemeColors();
         var timestamps = data.map(function(d) { return d.timestamp; });
-        var xData = [];
-        for (var i = 0; i < data.length; i++) xData.push(i);
-        var dsPower = data.map(function(d) { return d.ds_power_avg; });
-        var usPower = data.map(function(d) { return d.us_power_avg; });
-        var snr = data.map(function(d) { return d.ds_snr_avg; });
-        var n = data.length;
-
-        /* X-axis: show formatted time labels */
-        var xLabels = timestamps.map(function(ts) {
-            return docsightFormatAxisTime(docsightParseTime(ts), 'time');
-        });
+        var ts = docsightTimeSeries(timestamps, [
+            { data: data.map(function(d) { return d.ds_power_avg; }) },
+            { data: data.map(function(d) { return d.us_power_avg; }) },
+            { data: data.map(function(d) { return d.ds_snr_avg; }) }
+        ], docsightTimesFromStamps(timestamps));
+        var xData = ts.times;
+        var pad = (ts.interval || 1) * DENSE_X_EDGE_PADDING;
 
         var wrap = container.parentElement;
         var width = container.offsetWidth || (wrap ? wrap.offsetWidth : 400);
@@ -172,7 +168,7 @@
             width: width,
             height: height,
             scales: {
-                x: { time: false, range: function() { return [-0.5, n - 0.5]; } },
+                x: { time: false, range: function() { return [xData[0] - pad, xData[xData.length - 1] + pad]; } },
                 power: {},
                 snr: { range: [10, 50] }
             },
@@ -203,7 +199,7 @@
                 }
             ],
             series: [
-                { label: 'X', value: function(u, v) { return xLabels[v] || ''; } },
+                { label: 'X' },
                 {
                     label: T.chart_ds_power,
                     stroke: 'rgba(168,85,247,0.9)',
@@ -231,10 +227,10 @@
             ],
             cursor: { show: true, x: true, y: false, points: { show: false } },
             legend: { show: true, live: false },
-            plugins: [heroTooltipPlugin(timestamps)]
+            plugins: [heroTooltipPlugin(ts.labels), gapBandsPlugin(ts.gaps)]
         };
 
-        heroChartInstance = new uPlot(opts, [xData, dsPower, usPower, snr], container);
+        heroChartInstance = new uPlot(opts, [xData].concat(ts.data), container);
 
         heroResizeObs = new ResizeObserver(function(entries) {
             var w = Math.round(entries[0].contentRect.width);
