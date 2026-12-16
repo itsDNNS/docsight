@@ -25,6 +25,7 @@ New Speedtest results preserve missing download, upload, latency, jitter and
 packet-loss measurements as null, including storage and display. Real zero
 measurements remain 0. Failed or incomplete tests without both speeds show no
 contract share or success state and do not link Smart Capture executions.
+Smart Capture checks the configured time window even on the first import.
 Previously stored zeros cannot be distinguished from real zero measurements and
 are not rewritten.
 

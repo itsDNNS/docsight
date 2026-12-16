@@ -453,11 +453,9 @@ def _cache_as_running(cache, result_id):
     cache.save_speedtest_results([SpeedtestClient("http://stt", "t")._parse_result({**STARTED_RESULT, "id": result_id})])
 
 
-@pytest.mark.parametrize(("stt_sync", "empty"), [
-    ("collector", False), ("route", False), ("collector", True),
-], indirect=["stt_sync"], ids=["collector-filled-cache", "route-filled-cache", "collector-first-fill"])
+@pytest.mark.parametrize("empty", [False, True], ids=["filled-cache", "empty-cache"])
 def test_a_new_result_is_reported_once(stt_sync, empty):
-    """Smart Capture links each newly cached result once, whichever caller caches it; a first fill is history."""
+    """Both sync paths report each new result once, including on the first import."""
     sync, stt, cache, on_import = stt_sync
     if empty:
         cache.clear_cache()
@@ -470,7 +468,7 @@ def test_a_new_result_is_reported_once(stt_sync, empty):
         conn.execute("DROP TRIGGER fail")
     sync()
     sync()
-    assert _reported_ids(on_import) == [[51]]
+    assert _reported_ids(on_import) == ([[50], [51]] if empty else [[51]])
 
 
 def test_a_sync_during_a_scheduled_one(stt_sync):
