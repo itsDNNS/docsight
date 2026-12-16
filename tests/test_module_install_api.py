@@ -180,6 +180,32 @@ class TestModulesRegistry:
             data = json.loads(resp.data)
             assert isinstance(data, list)
 
+    @pytest.mark.parametrize("kind", ["modules", "themes"])
+    def test_registry_apis_distinguish_valid_empty_from_fetch_failure(self, client, kind):
+        route = f"/api/{kind}/registry"
+        with patch("app.module_download._open_trusted_url",
+                   return_value=BytesIO(json.dumps({kind: []}).encode())):
+            ok = client.get(route)
+        assert (ok.status_code, ok.get_json()) == (200, [])
+
+        with patch("app.module_download._open_trusted_url", side_effect=OSError("unreachable")):
+            err = client.get(route)
+        assert (err.status_code, err.get_json()) == (502, {"success": False, "error": "Failed to fetch registry"})
+
+    @pytest.mark.parametrize("route", ["/api/modules/install", "/api/themes/install", "/api/modules/update"])
+    def test_registry_mutating_endpoints_return_502_on_failure(self, client, tmp_path, monkeypatch, route):
+        modules_dir = tmp_path / "modules"
+        monkeypatch.setenv("MODULES_DIR", str(modules_dir))
+        if route == "/api/modules/update":
+            _write_manifest(modules_dir / "community.test", "1.0.0")
+        with patch("app.module_download._open_trusted_url", side_effect=OSError("unreachable")), \
+                patch("app.blueprints.modules_bp.download_github_directory") as dl_mod, \
+                patch("app.blueprints.modules_bp.download_theme") as dl_theme:
+            resp = client.post(route, json={"id": "community.test"})
+        assert (resp.status_code, resp.get_json()) == (502, {"success": False, "error": "Failed to fetch registry"})
+        dl_mod.assert_not_called()
+        dl_theme.assert_not_called()
+
 
 def _registry_entry(entry_id, download_url):
     return {"id": entry_id, "name": entry_id, "version": "1.0.0",

@@ -14,11 +14,10 @@ function refreshModuleRegistry() {
     if (empty) empty.hidden = true;
     gallery.hidden = true;
 
-    fetch(docsightUrl('/api/modules/registry'))
-        .then(function(r) { return r.json(); })
+    DOCSightSettings.fetchRegistry('/api/modules/registry')
         .then(function(modules) {
             if (loading) loading.hidden = true;
-            if (!modules || modules.length === 0) {
+            if (modules.length === 0) {
                 gallery.hidden = true;
                 if (empty) empty.hidden = false;
                 return;
@@ -32,8 +31,13 @@ function refreshModuleRegistry() {
         })
         .catch(function() {
             if (loading) loading.hidden = true;
-            gallery.hidden = true;
-            if (empty) empty.hidden = false;
+            if (empty) empty.hidden = true;
+            gallery.textContent = '';
+            var err = document.createElement('div');
+            err.className = 'registry-empty';
+            err.textContent = T.extensions_fetch_failed;
+            gallery.appendChild(err);
+            gallery.hidden = false;
             showToast(T.extensions_fetch_failed, false);
         })
         .finally(function() { _registryFetching = false; });
@@ -149,7 +153,14 @@ function _runModuleAction(e, mod, action) {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(payload),
     })
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+        return r.json().then(function(data) {
+            if (action !== 'uninstall' && r.status === 502 && data.error === 'Failed to fetch registry') {
+                data.error = T.extensions_fetch_failed;
+            }
+            return data;
+        });
+    })
     .then(function(data) {
         if (data.success) {
             showToast(T[_ACTIONS[action].done], true);

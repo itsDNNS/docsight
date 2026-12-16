@@ -81,6 +81,10 @@ def validate_registry_entry(entry: dict[str, str]) -> bool:
     return REQUIRED_ENTRY_FIELDS.issubset(entry.keys())
 
 
+class RegistryFetchError(RuntimeError):
+    """Raised when a remote registry cannot be fetched or parsed."""
+
+
 def fetch_registry(registry_url: str, key: str = "modules", timeout: int = 10) -> list[dict[str, str]]:
     """Fetch a registry index and return list of valid entries.
 
@@ -91,17 +95,19 @@ def fetch_registry(registry_url: str, key: str = "modules", timeout: int = 10) -
     """
     if not is_trusted_url(registry_url):
         log.error("Refusing registry fetch: untrusted endpoint %s", safe_url_label(registry_url))
-        return []
+        raise RegistryFetchError("Failed to fetch registry")
     try:
         with _open_trusted_url(registry_url, timeout=timeout) as resp:
-            data = json.loads(_read_limited(resp, MAX_REGISTRY_BYTES))
-        entries = data.get(key, [])
+            entries = json.loads(_read_limited(resp, MAX_REGISTRY_BYTES))[key]
         if not isinstance(entries, list):
             raise ValueError("Invalid registry")
-        return [e for e in entries if isinstance(e, dict) and validate_registry_entry(e)]
+        valid = [e for e in entries if isinstance(e, dict) and validate_registry_entry(e)]
+        if entries and not valid:
+            raise ValueError("Invalid registry")
+        return valid
     except Exception as e:
         log.warning("Failed to fetch registry from %s: %s", safe_url_label(registry_url), type(e).__name__)
-        return []
+        raise RegistryFetchError("Failed to fetch registry") from e
 
 
 def download_github_directory(download_url: str, target_dir: str, timeout: int = 30) -> bool:

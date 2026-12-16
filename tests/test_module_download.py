@@ -11,7 +11,8 @@ import pytest
 
 from app import module_download
 from app.module_download import (
-    download_github_directory, fetch_registry, is_trusted_url, safe_url_label, validate_registry_entry,
+    RegistryFetchError, download_github_directory, fetch_registry, is_trusted_url, safe_url_label,
+    validate_registry_entry,
 )
 
 LISTING_URL = "https://api.github.com/repos/example/modules/contents/mod"
@@ -54,9 +55,9 @@ class TestFetchRegistry:
     ENTRY = {"id": "community.test", "name": "Test", "version": "1.0.0",
              "download_url": LISTING_URL, "min_app_version": "2026.2"}
 
-    def test_returns_empty_on_invalid_url(self):
-        result = fetch_registry("https://invalid.example.com/nonexistent", key="modules")
-        assert result == []
+    def test_raises_on_untrusted_url(self):
+        with pytest.raises(RegistryFetchError):
+            fetch_registry("https://invalid.example.com/nonexistent", key="modules")
 
     def test_fetches_through_the_redirect_checked_opener(self, monkeypatch):
         opened = []
@@ -69,17 +70,26 @@ class TestFetchRegistry:
         assert fetch_registry(self.REGISTRY_URL, key="modules") == [self.ENTRY]
         assert opened == [(self.REGISTRY_URL, 10)]
 
-    @pytest.mark.parametrize("payload", [{"modules": {"id": "x"}}, ["x"]])
-    def test_malformed_registry_is_empty(self, monkeypatch, payload):
+    @pytest.mark.parametrize("payload", [
+        {},
+        {"themes": []},
+        {"modules": None},
+        {"modules": {"id": "x"}},
+        ["x"],
+        {"modules": ["junk", {"id": "incomplete"}]},
+    ])
+    def test_malformed_registry_raises(self, monkeypatch, payload):
         monkeypatch.setattr(module_download, "_open_trusted_url",
                             lambda url, timeout: BytesIO(json.dumps(payload).encode()))
-        assert fetch_registry(self.REGISTRY_URL, key="modules") == []
+        with pytest.raises(RegistryFetchError):
+            fetch_registry(self.REGISTRY_URL, key="modules")
 
     def test_oversized_registry_is_refused(self, monkeypatch):
         body = json.dumps({"modules": [self.ENTRY]}).encode()
         monkeypatch.setattr(module_download, "MAX_REGISTRY_BYTES", len(body) - 1)
         monkeypatch.setattr(module_download, "_open_trusted_url", lambda url, timeout: BytesIO(body))
-        assert fetch_registry(self.REGISTRY_URL, key="modules") == []
+        with pytest.raises(RegistryFetchError):
+            fetch_registry(self.REGISTRY_URL, key="modules")
 
 
 class TestRedirects:
