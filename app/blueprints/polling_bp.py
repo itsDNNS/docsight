@@ -9,7 +9,10 @@ import time
 from flask import Blueprint, request, jsonify
 
 from app.web_auth import require_auth
+from app.analyzer import analyze
+from app.collectors.modem import ensure_docsis_channels
 from app.config import PASSWORD_MASK, parse_config_bool, parse_config_int
+from app.drivers.generic import GenericDriver
 from app import modem_diagnosis
 from app.i18n import get_translations
 from app.modules.mqtt.publisher import create_client
@@ -93,6 +96,8 @@ def api_test_modem():
         driver.login()
         stage = "read"
         info = driver.get_device_info()
+        if not isinstance(driver, GenericDriver):
+            ensure_docsis_channels(driver, analyze(driver.get_docsis_data()))
         return jsonify({"success": True, "model": info.get("model", "OK")})
     except Exception as exc:
         # A login that failed against a silent address is a reachability problem,
@@ -102,6 +107,9 @@ def api_test_modem():
         else:
             reason = modem_diagnosis.classify_failure(exc, stage)
         log.warning("Modem test failed (%s)", reason)
+        if isinstance(exc, modem_diagnosis.NoDocsisChannelsError):
+            return jsonify({"success": False, "error": modem_diagnosis.NO_CHANNELS_MESSAGE,
+                            "help_url": modem_diagnosis.HELP_URLS[modem_diagnosis.UNEXPECTED]})
         error = ("Community modem connection failed" if not driver_registry.is_builtin(modem_type)
                  else "Modem connection failed")
         return jsonify({"success": False, "error": error, "reason": reason,
