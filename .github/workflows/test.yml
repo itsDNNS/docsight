@@ -311,10 +311,15 @@ jobs:
 
       # Audits production deps only; test deps (requirements-test.txt) are
       # hash-pinned and do not ship in the Docker image.
+      #
+      # CVE-2026-137940 (Pillow <= 13.0.0) crashes ImageMath divisions, which
+      # DOCSight never runs. The fix is planned for 13.1.0; remove both entries
+      # when updating to it.
       - name: Audit dependencies for known vulnerabilities
         uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
         with:
           inputs: requirements.txt
+          ignore-vulns: CVE-2026-137940
 
       # The Windows desktop build ships this lock. Its packages only install on
       # Windows, so audit the pinned versions without letting pip resolve them.
@@ -323,6 +328,7 @@ jobs:
         with:
           inputs: packaging/windows/requirements-runtime-windows.txt
           no-deps: true
+          ignore-vulns: CVE-2026-137940
           internal-be-careful-extra-flags: --disable-pip
 
   locks:
