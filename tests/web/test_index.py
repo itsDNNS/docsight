@@ -1484,7 +1484,7 @@ class TestIndexLineStatus:
         assert html.count('class="ls-seg ls-good') == 2
         assert "line-status-callout" not in html
         assert "No deviation" in html
-        assert '<details class="line-status-findings">' in html
+        assert "line-status-findings" not in html
 
     def test_segments_are_buttons_with_one_tab_stop_per_direction(self, client, sample_analysis):
         analysis = deepcopy(sample_analysis)
@@ -1532,8 +1532,9 @@ class TestIndexLineStatus:
         assert "Upstream · Channel 1 · SC-QAM" in html
         assert "dB below target" in html
         assert 'href="#channels?mode=timeline&amp;dir=us&amp;channel=1"' in html
+        assert html.count('class="home-findings-lead">') == 1
         assert 'class="home-findings-lead">Upstream power' in html
-        assert '<details class="line-status-findings">' in html
+        assert "line-status-findings" not in html
 
     def test_modulation_cause_is_named_with_its_target(self, client, sample_analysis):
         analysis = deepcopy(sample_analysis)
@@ -1701,7 +1702,7 @@ class TestHomeOverview:
 
         assert home.index('class="home-kpis"') < home.index('class="home-split"')
         assert 'class="home-findings-lead">All channels within healthy ranges' in home
-        assert '<details class="line-status-findings">' in home
+        assert "line-status-findings" not in home
         assert 'id="home-events-list" data-empty="No events yet."' in home
         assert 'href="#events"' in home
 
@@ -1760,6 +1761,41 @@ class TestHomeNoticePlacement:
         home = _dashboard_html(self._render(client, monkeypatch, no_docsis_analysis, severities=("info",)))
 
         assert home.index('data-notice-id="info-1"') < home.index('no-docsis-placeholder')
+
+
+class TestFindings:
+    """Each finding is told once: the most severe openly, further ones behind a count."""
+
+    def test_further_findings_follow_behind_a_count(self, client, sample_analysis):
+        from app.i18n import get_translations
+
+        t = get_translations("en")
+        analysis = deepcopy(sample_analysis)
+        analysis["summary"].update(
+            health="critical", health_issues=["ds_power_marginal", "us_power_marginal_low", "snr_critical"]
+        )
+        current_runtime().update_state(analysis=analysis)
+        html = unescape(_dashboard_html(client.get("/?lang=en").get_data(as_text=True)))
+
+        shown, further = html.split('<details class="line-status-findings">')
+        assert "<summary>+2 more</summary>" in further
+        assert t["insight_action_snr_critical"] in shown and t["insight_action_snr_critical"] not in further
+        for issue in ("us_power_marginal_low", "ds_power_marginal"):
+            assert html.count(t[f"insight_action_{issue}"]) == 1
+            assert t[f"issue_{issue}_desc"] in further
+
+    def test_a_tolerated_line_names_state_and_advice_once(self, client, sample_analysis):
+        from app.i18n import get_translations
+
+        t = get_translations("en")
+        analysis = deepcopy(sample_analysis)
+        analysis["summary"].update(health="tolerated", health_issues=["us_power_tolerated_high"])
+        current_runtime().update_state(analysis=analysis)
+        html = unescape(_dashboard_html(client.get("/?lang=en").get_data(as_text=True)))
+
+        assert '<div class="insight-card insight-tolerated">' in html
+        assert html.count(t["insights_tolerated"]) == 1
+        assert html.count(t["insight_action_tolerated"]) == 1
 
 
 class TestUpstreamPowerFindings:

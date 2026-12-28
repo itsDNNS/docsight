@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "expected_total": 761,
+  "expected_total": 770,
   "baseline_cpu_seconds": 1767.127,
   "baseline_cases": 696,
   "baseline_calibration_seconds": 0.058163,
   "shards": [
     {
       "id": 1,
-      "collected_cases": 105,
+      "collected_cases": 108,
       "files": [
         "test_accessibility_findings.py",
         "test_case_cards.py",
@@ -84,7 +84,7 @@
     },
     {
       "id": 6,
-      "collected_cases": 170,
+      "collected_cases": 176,
       "files": [
         "test_community_drivers.py",
         "test_comparison.py",

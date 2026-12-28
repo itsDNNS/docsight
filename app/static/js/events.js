@@ -70,7 +70,7 @@ function _healthDot(h) {
     var level = h === 'poor' ? 'critical' : h;
     var classes = {good: 'good', tolerated: 'tolerated', marginal: 'marginal', critical: 'poor'};
     var labels = {good: T.health_good, tolerated: T.health_tolerated, marginal: T.health_marginal, critical: T.health_critical};
-    return '<span class="health-dot ' + (classes[level] || 'unknown') + '"></span>' + escapeHtml(labels[level] || h);
+    return '<span class="ev-health"><span class="health-dot ' + (classes[level] || 'unknown') + '"></span>' + escapeHtml(labels[level] || h) + '</span>';
 }
 
 function _eventChannelMeta(c) {

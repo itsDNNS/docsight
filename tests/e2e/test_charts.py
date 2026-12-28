@@ -89,6 +89,18 @@ class TestHeroChart:
         # 3 data series + 1 X-axis series = 4 total, but X may be hidden
         assert series.count() >= 3
 
+    @pytest.mark.parametrize("width", [1280, 820, 390])
+    def test_hero_chart_legend_is_not_cut_off(self, demo_page, width):
+        demo_page.set_viewport_size({"width": width, "height": 900})
+        wait_for_uplot(demo_page, "hero-trend-chart")
+        demo_page.wait_for_function(
+            """() => {
+                const legend = document.querySelector('#hero-trend-chart .u-legend').getBoundingClientRect();
+                const wrap = document.querySelector('.hero-chart-wrap').getBoundingClientRect();
+                return legend.height > 0 && legend.bottom <= wrap.bottom + 1 && legend.right <= wrap.right + 1;
+            }"""
+        )
+
     def test_hero_chart_rerenders_on_theme_toggle(self, demo_page):
         """Hero chart should re-render when theme is toggled."""
         wait_for_uplot(demo_page, "hero-trend-chart")
