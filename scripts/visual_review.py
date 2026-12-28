@@ -61,7 +61,8 @@ READY_JS = """root => {
     const el = document.querySelector(root);
     if (!el) return false;
     const empty = [...el.querySelectorAll('.view-empty')].some(node => node.getClientRects().length);
-    return empty || el.innerText.trim().length > 40;
+    // The login page has little text of its own; its password field shows it is there.
+    return empty || !!el.querySelector('#login-password') || el.innerText.trim().length > 40;
 }"""
 
 STYLE_JS = """([props, root, shell]) => {
