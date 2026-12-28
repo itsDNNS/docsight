@@ -98,7 +98,7 @@
   "home_kpis_label": "Príomhfhigiúirí",
   "home_kpi_min_max": "Íos. / Uas.",
   "home_kpi_uncorrectable": "do-cheartaithe",
-  "home_kpi_error_counts": "{correctable} incheartaithe · {uncorrectable} do-cheartaithe",
+  "home_kpi_error_counts": "Iomlán: {correctable} incheartaithe · {uncorrectable} do-cheartaithe",
   "home_kpi_errors_unreported": "Ní thuairiscíonn an móideim seo é",
   "home_kpi_last_speedtest": "An tástáil luais is déanaí",
   "home_kpi_of_contract": "{pct}% den chonradh",

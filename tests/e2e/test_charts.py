@@ -1042,8 +1042,10 @@ class TestNonMigratedCharts:
         for row, meta in zip(rows.all(), demo_page.locator(".line-status-meta").all()):
             assert row.is_visible()
             for health in ("good", "tolerated", "warning", "critical"):
-                shown = int(meta.locator(f".ls-count.ls-{health}").inner_text().split()[0])
+                # A state without channels is left out instead of counting to zero.
+                shown = sum(int(text.split()[0]) for text in meta.locator(f".ls-count.ls-{health}").all_inner_texts())
                 assert row.locator(f".ls-seg.ls-{health}").count() == shown
+            assert not any(text.startswith("0 ") for text in meta.locator(".ls-count").all_inner_texts())
 
     def test_sparklines_still_render(self, demo_page):
         """Each channel-family sparkline canvas is present, visible and painted."""

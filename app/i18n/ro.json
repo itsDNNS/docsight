@@ -98,7 +98,7 @@
   "home_kpis_label": "Indicatori cheie",
   "home_kpi_min_max": "Min / Max",
   "home_kpi_uncorrectable": "necorectabile",
-  "home_kpi_error_counts": "{correctable} corectabile · {uncorrectable} necorectabile",
+  "home_kpi_error_counts": "Total: {correctable} corectabile · {uncorrectable} necorectabile",
   "home_kpi_errors_unreported": "Nu este raportat de acest modem",
   "home_kpi_last_speedtest": "Ultimul test de viteză",
   "home_kpi_of_contract": "{pct}% din contract",

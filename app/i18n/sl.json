@@ -98,7 +98,7 @@
   "home_kpis_label": "Ključni kazalniki",
   "home_kpi_min_max": "Min / Maks",
   "home_kpi_uncorrectable": "nepopravljive",
-  "home_kpi_error_counts": "{correctable} popravljive · {uncorrectable} nepopravljive",
+  "home_kpi_error_counts": "Skupaj: {correctable} popravljive · {uncorrectable} nepopravljive",
   "home_kpi_errors_unreported": "Ta modem tega ne sporoča",
   "home_kpi_last_speedtest": "Zadnji test hitrosti",
   "home_kpi_of_contract": "{pct} % pogodbe",

@@ -98,7 +98,7 @@
   "home_kpis_label": "Ключови показатели",
   "home_kpi_min_max": "Мин. / макс.",
   "home_kpi_uncorrectable": "некоригируеми",
-  "home_kpi_error_counts": "{correctable} коригируеми · {uncorrectable} некоригируеми",
+  "home_kpi_error_counts": "Общо: {correctable} коригируеми · {uncorrectable} некоригируеми",
   "home_kpi_errors_unreported": "Не се отчита от този модем",
   "home_kpi_last_speedtest": "Последен тест за скорост",
   "home_kpi_of_contract": "{pct}% от договора",

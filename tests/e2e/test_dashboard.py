@@ -1009,6 +1009,22 @@ class TestStatusFirst:
         assert layout["metaRows"] <= 4, layout
         assert layout["overflow"] is False
 
+    def test_touch_controls_are_large_enough(self, live_server, browser):
+        """On touch screens every control outside the channel strips is at least 44px tall."""
+        for width, height in ((390, 844), (820, 1180)):
+            context = browser.new_context(viewport={"width": width, "height": height}, has_touch=True, is_mobile=True)
+            page = context.new_page()
+            page.goto(live_server)
+            page.wait_for_load_state("networkidle")
+            small = page.evaluate(
+                """() => [...document.querySelectorAll('#view-dashboard :is(button, a[href], summary, [tabindex="0"]):not(.ls-seg)')]
+                    .map(el => [el.className, el.getBoundingClientRect()])
+                    .filter(([, r]) => r.width > 0 && (r.height < 43.5 || r.width < 24))
+                    .map(([name, r]) => `${name} ${Math.round(r.width)}x${Math.round(r.height)}`)"""
+            )
+            context.close()
+            assert small == [], (width, small)
+
     def test_order_is_status_figures_notices_chart(self, demo_page):
         order = demo_page.evaluate(
             """() => ['.dashboard-hero:not(.dashboard-trend)', '.home-kpis', '.notice-line', '.dashboard-trend']

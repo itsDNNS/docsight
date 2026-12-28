@@ -98,7 +98,7 @@
   "home_kpis_label": "Βασικοί δείκτες",
   "home_kpi_min_max": "Ελάχ. / Μέγ.",
   "home_kpi_uncorrectable": "μη διορθώσιμα",
-  "home_kpi_error_counts": "{correctable} διορθώσιμα · {uncorrectable} μη διορθώσιμα",
+  "home_kpi_error_counts": "Σύνολο: {correctable} διορθώσιμα · {uncorrectable} μη διορθώσιμα",
   "home_kpi_errors_unreported": "Δεν αναφέρεται από αυτό το μόντεμ",
   "home_kpi_last_speedtest": "Τελευταίο τεστ ταχύτητας",
   "home_kpi_of_contract": "{pct}% του συμβολαίου",

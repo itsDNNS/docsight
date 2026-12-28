@@ -98,7 +98,7 @@
   "home_kpis_label": "Kennzahlen",
   "home_kpi_min_max": "Min / Max",
   "home_kpi_uncorrectable": "unkorrigierbar",
-  "home_kpi_error_counts": "{correctable} korrigierbar · {uncorrectable} unkorrigierbar",
+  "home_kpi_error_counts": "Gesamt: {correctable} korrigierbar · {uncorrectable} unkorrigierbar",
   "home_kpi_errors_unreported": "Von diesem Modem nicht gemeldet",
   "home_kpi_last_speedtest": "Letzter Speedtest",
   "home_kpi_of_contract": "{pct} % des Vertrags",

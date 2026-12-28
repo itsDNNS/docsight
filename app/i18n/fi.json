@@ -98,7 +98,7 @@
   "home_kpis_label": "Tunnusluvut",
   "home_kpi_min_max": "Min / maks",
   "home_kpi_uncorrectable": "korjaamattomia",
-  "home_kpi_error_counts": "{correctable} korjattavia · {uncorrectable} korjaamattomia",
+  "home_kpi_error_counts": "Yhteensä: {correctable} korjattavia · {uncorrectable} korjaamattomia",
   "home_kpi_errors_unreported": "Tämä modeemi ei ilmoita",
   "home_kpi_last_speedtest": "Viimeisin nopeustesti",
   "home_kpi_of_contract": "{pct} % sopimuksesta",

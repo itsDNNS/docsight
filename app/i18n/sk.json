@@ -98,7 +98,7 @@
   "home_kpis_label": "Kľúčové ukazovatele",
   "home_kpi_min_max": "Min / Max",
   "home_kpi_uncorrectable": "neopraviteľné",
-  "home_kpi_error_counts": "{correctable} opraviteľné · {uncorrectable} neopraviteľné",
+  "home_kpi_error_counts": "Celkom: {correctable} opraviteľné · {uncorrectable} neopraviteľné",
   "home_kpi_errors_unreported": "Tento modem nehlási",
   "home_kpi_last_speedtest": "Posledný test rýchlosti",
   "home_kpi_of_contract": "{pct} % zmluvy",

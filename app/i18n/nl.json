@@ -98,7 +98,7 @@
   "home_kpis_label": "Kerncijfers",
   "home_kpi_min_max": "Min / Max",
   "home_kpi_uncorrectable": "niet-corrigeerbaar",
-  "home_kpi_error_counts": "{correctable} corrigeerbaar · {uncorrectable} niet-corrigeerbaar",
+  "home_kpi_error_counts": "Totaal: {correctable} corrigeerbaar · {uncorrectable} niet-corrigeerbaar",
   "home_kpi_errors_unreported": "Niet gemeld door dit modem",
   "home_kpi_last_speedtest": "Laatste snelheidstest",
   "home_kpi_of_contract": "{pct}% van het contract",
