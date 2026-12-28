@@ -4,8 +4,10 @@ PyYAML follows YAML 1.1 and may parse the unquoted GitHub Actions ``on`` key
 as boolean ``True``.  The loader below normalizes that quirk before assertions.
 """
 
+import os
 from pathlib import Path
 import re
+import subprocess
 
 import pytest
 
@@ -138,11 +140,18 @@ def test_docker_paths_tags_manual_and_concurrency_contract():
         "group": "docker-${{ github.ref }}",
         "cancel-in-progress": "${{ github.ref == 'refs/heads/main' }}",
     }
-    metadata_tags = next(
-        step["with"]["tags"]
+    metadata = next(
+        step["with"]
         for step in workflow["jobs"]["build-and-push"]["steps"]
         if step.get("id") == "meta"
     )
+    metadata_tags = metadata["tags"]
+    # The action's own default would add :latest to every tag build.
+    assert metadata["flavor"] == "latest=false"
+    assert (
+        "type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main'"
+        " || steps.release.outputs.main_tip == 'true' }}"
+    ) in metadata_tags
     assert "type=ref,event=tag" in metadata_tags
     assert "type=sha,enable=${{ github.event_name == 'workflow_dispatch'" in metadata_tags
     assert "type=raw,value=stable,enable=${{ steps.release.outputs.newest == 'true' }}" in metadata_tags
@@ -159,6 +168,41 @@ def test_docker_stable_tag_follows_only_the_newest_release():
     assert 'if [[ "$GITHUB_REF" == refs/tags/v* ]]; then' in release["run"]
     assert "git tag --list 'v*' --sort=-v:refname | head -n 1" in release["run"]
     assert 'echo "newest=$newest" >> "$GITHUB_OUTPUT"' in release["run"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The workflow step runs in bash on Linux")
+def test_release_builds_only_move_tags_they_are_current_for(tmp_path):
+    """Rebuilding an older release must not move :latest or :stable back."""
+    steps = load_workflow("docker.yml")["jobs"]["build-and-push"]["steps"]
+    script = next(step["run"] for step in steps if step.get("id") == "release")
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+
+    def git(*args, cwd=origin):
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false")
+        subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+
+    def outputs(ref):
+        output = tmp_path / "output"
+        output.write_text("")
+        git("checkout", "-q", ref.removeprefix("refs/tags/").replace("refs/heads/main", "origin/main"), cwd=clone)
+        environment = {**os.environ, "GITHUB_REF": ref, "GITHUB_OUTPUT": str(output)}
+        subprocess.run(["bash", "-e", "-c", script], cwd=clone, env=environment, check=True)
+        return dict(line.split("=") for line in output.read_text().splitlines())
+
+    origin.mkdir()
+    git("init", "-q", "-b", "main")
+    for tag in ("v2026-01-01.1", "v2026-01-02.1"):
+        git("commit", "-q", "--allow-empty", "-m", tag)
+        git("tag", tag)
+    git("clone", "-q", str(origin), str(clone), cwd=tmp_path)
+
+    assert outputs("refs/tags/v2026-01-02.1") == {"newest": "true", "main_tip": "true"}
+    assert outputs("refs/tags/v2026-01-01.1") == {"newest": "false", "main_tip": "false"}
+    assert outputs("refs/heads/main") == {"newest": "false", "main_tip": "false"}
+
+    # main moves on while the release is still building
+    git("commit", "-q", "--allow-empty", "-m", "next")
+    assert outputs("refs/tags/v2026-01-02.1") == {"newest": "true", "main_tip": "false"}
 
 
 def test_test_workflow_detector_schedule_and_output_contracts():

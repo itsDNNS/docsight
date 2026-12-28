@@ -47,25 +47,34 @@ jobs:
 
       # :stable follows releases only. A rebuild of an older release tag must
       # not move it backwards, so only the newest v* tag may set it.
-      - name: Check newest release tag
+      # :latest follows main, so a release may only set it while its commit is
+      # still the tip of main.
+      - name: Check which moving tags this release may set
         id: release
         run: |
           newest=false
+          main_tip=false
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             newest_tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
             if [[ "${GITHUB_REF#refs/tags/}" == "$newest_tag" ]]; then
               newest=true
             fi
+            if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$(git rev-parse HEAD)" ]]; then
+              main_tip=true
+            fi
           fi
           echo "newest=$newest" >> "$GITHUB_OUTPUT"
+          echo "main_tip=$main_tip" >> "$GITHUB_OUTPUT"
 
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Without this the action adds :latest to every tag build on its own.
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || steps.release.outputs.main_tip == 'true' }}
             type=raw,value=stable,enable=${{ steps.release.outputs.newest == 'true' }}
             type=ref,event=tag
             type=sha,enable=${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
