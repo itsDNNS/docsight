@@ -308,7 +308,6 @@
   "export_update": "Mise à jour (6h)",
   "export_no_data": "Aucune donnée disponible. Attendez la première interrogation.",
   "login_title": "Connexion",
-  "login_hint": "Entrez le mot de passe administrateur pour accéder à DOCSight.",
   "login_failed": "Mot de passe incorrect",
   "login_rate_limited": "Trop de tentatives. Veuillez reessayer plus tard.",
   "login_button": "Se connecter",

@@ -316,7 +316,6 @@
   "export_update": "Atjauninājums (6h)",
   "export_no_data": "Dati vēl nav pieejami. Gaidiet pirmo vaicājumu.",
   "login_title": "Pieteikties",
-  "login_hint": "Ievadiet administratora paroli, lai piekļūtu DOCSight.",
   "login_failed": "Nederīga parole",
   "login_rate_limited": "Pārāk daudz mēģinājumu. Lūdzu, vēlāk mēģiniet vēlreiz.",
   "login_button": "Pieteikties",

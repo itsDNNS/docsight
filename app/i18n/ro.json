@@ -316,7 +316,6 @@
   "export_update": "Actualizare (6 ore)",
   "export_no_data": "Nu există date disponibile încă. Așteptați prima interogare.",
   "login_title": "Conectați-vă",
-  "login_hint": "Introduceți parola de administrator pentru a accesa DOCSight.",
   "login_failed": "Parolă nevalidă",
   "login_rate_limited": "Prea multe încercări. Vă rugăm să încercați din nou mai târziu.",
   "login_button": "Conectați-vă",

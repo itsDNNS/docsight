@@ -316,7 +316,6 @@
   "export_update": "Frissítés (6 óra)",
   "export_no_data": "Még nem állnak rendelkezésre adatok. Várd meg az első lekérdezést.",
   "login_title": "Bejelentkezés",
-  "login_hint": "Adja meg az adminisztrátori jelszót a DOCSight eléréséhez.",
   "login_failed": "Érvénytelen jelszó",
   "login_rate_limited": "Túl sok próbálkozás. Kérjük, próbálja újra később.",
   "login_button": "Bejelentkezés",

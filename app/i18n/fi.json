@@ -316,7 +316,6 @@
   "export_update": "Päivitys (6h)",
   "export_no_data": "Tietoja ei ole vielä saatavilla. Odota ensimmäistä kyselyä.",
   "login_title": "Kirjaudu sisään",
-  "login_hint": "Anna järjestelmänvalvojan salasana päästäksesi DOCSight:ään.",
   "login_failed": "Virheellinen salasana",
   "login_rate_limited": "Liian monta yritystä. Yritä myöhemmin uudelleen.",
   "login_button": "Kirjaudu sisään",

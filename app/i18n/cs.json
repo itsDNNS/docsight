@@ -316,7 +316,6 @@
   "export_update": "Aktualizace (6h)",
   "export_no_data": "Zatím nejsou k dispozici žádná data. Počkejte na první dotaz.",
   "login_title": "Přihlaste se",
-  "login_hint": "Zadejte heslo správce pro přístup k DOCSight.",
   "login_failed": "Neplatné heslo",
   "login_rate_limited": "Příliš mnoho pokusů. Zkuste to znovu později.",
   "login_button": "Přihlaste se",
