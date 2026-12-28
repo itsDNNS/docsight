@@ -316,7 +316,6 @@
   "export_update": "Värskendus (6 h)",
   "export_no_data": "Andmed pole veel saadaval. Oodake esimest päringut.",
   "login_title": "Logi sisse",
-  "login_hint": "DOCSight juurdepääsuks sisestage administraatori parool.",
   "login_failed": "Vale parool",
   "login_rate_limited": "Liiga palju katseid. Proovige hiljem uuesti.",
   "login_button": "Logi sisse",

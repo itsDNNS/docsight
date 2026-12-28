@@ -316,7 +316,6 @@
   "export_update": "Aktualizacja (6h)",
   "export_no_data": "Brak jeszcze danych. Poczekaj na pierwsze odpytanie.",
   "login_title": "Zaloguj się",
-  "login_hint": "Wprowadź hasło administratora, aby uzyskać dostęp do DOCSight.",
   "login_failed": "Nieprawidłowe hasło",
   "login_rate_limited": "Zbyt wiele prób. Spróbuj ponownie później.",
   "login_button": "Zaloguj się",

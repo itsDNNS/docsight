@@ -316,7 +316,6 @@
   "export_update": "Atnaujinimas (6 val.)",
   "export_no_data": "Duomenų dar nėra. Palaukite pirmosios užklausos.",
   "login_title": "Prisijunkite",
-  "login_hint": "Įveskite administratoriaus slaptažodį, kad pasiektumėte DOCSight.",
   "login_failed": "Neteisingas slaptažodis",
   "login_rate_limited": "Per daug bandymų. Bandykite dar kartą vėliau.",
   "login_button": "Prisijunkite",

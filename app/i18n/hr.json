@@ -316,7 +316,6 @@
   "export_update": "Ažuriranje (6h)",
   "export_no_data": "Podaci još nisu dostupni. Pričekajte prvo očitavanje.",
   "login_title": "Prijava",
-  "login_hint": "Unesite administratorsku lozinku za pristup DOCSight.",
   "login_failed": "Nevažeća lozinka",
   "login_rate_limited": "Previše pokušaja. Pokušajte ponovno kasnije.",
   "login_button": "Prijava",

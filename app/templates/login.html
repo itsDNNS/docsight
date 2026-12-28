@@ -23,15 +23,12 @@
     <main class="login-layout">
         <section class="card login-card" aria-labelledby="login-title">
             <h1 class="login-title" id="login-title">{{ t.login_title }}</h1>
-            <p class="login-hint">{{ t.login_hint }}</p>
-            {% if error %}
-            <div class="login-error" role="alert">{{ error }}</div>
-            {% endif %}
-            <form method="POST" class="login-form">
+            <form method="POST" class="login-form login-form-signin">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <div class="form-field">
-                    <label class="form-label" for="login-password">{{ t.password }}</label>
-                    <input class="form-input" type="password" id="login-password" name="password" autocomplete="current-password" autofocus required>
+                    <label class="form-label" for="login-password">{{ t.admin_password }}</label>
+                    <input class="form-input" type="password" id="login-password" name="password" autocomplete="current-password"{% if error %} aria-describedby="login-message"{% endif %}{% if password_rejected %} aria-invalid="true"{% endif %} autofocus required>
+                    <div class="login-message" id="login-message"{% if error %} role="alert"{% endif %}>{{ error or '' }}</div>
                 </div>
                 <button type="submit" class="btn btn-primary login-submit">{{ t.login_button }}</button>
             </form>

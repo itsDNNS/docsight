@@ -316,7 +316,6 @@
   "export_update": "Posodobitev (6h)",
   "export_no_data": "Podatki še niso na voljo. Počakajte na prvo poizvedbo.",
   "login_title": "Prijava",
-  "login_hint": "Vnesite skrbniško geslo za dostop do DOCSight.",
   "login_failed": "Neveljavno geslo",
   "login_rate_limited": "Preveč poskusov. Poskusite znova pozneje.",
   "login_button": "Prijava",

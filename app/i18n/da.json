@@ -316,7 +316,6 @@
   "export_update": "Opdatering (6t)",
   "export_no_data": "Ingen data tilgængelige endnu. Vent på den første forespørgsel.",
   "login_title": "Log på",
-  "login_hint": "Indtast administratoradgangskoden for at få adgang til DOCSight.",
   "login_failed": "Ugyldig adgangskode",
   "login_rate_limited": "For mange forsøg. Prøv venligst igen senere.",
   "login_button": "Log på",

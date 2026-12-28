@@ -316,7 +316,6 @@
   "export_update": "Nuashonrú (6h)",
   "export_no_data": "Níl sonraí ar fáil go fóill. Fan leis an gcéad cheistiú.",
   "login_title": "Logáil isteach",
-  "login_hint": "Cuir isteach an pasfhocal riaracháin chun rochtain a fháil ar DOCSight.",
   "login_failed": "Pasfhocal neamhbhailí",
   "login_rate_limited": "An iomarca iarrachtaí. Bain triail eile as ar ball.",
   "login_button": "Logáil isteach",

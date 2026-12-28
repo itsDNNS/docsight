@@ -316,7 +316,6 @@
   "export_update": "Update (6u)",
   "export_no_data": "Nog geen gegevens beschikbaar. Wacht op de eerste opvraging.",
   "login_title": "Inloggen",
-  "login_hint": "Voer het beheerderswachtwoord in om toegang te krijgen tot DOCSight.",
   "login_failed": "Ongeldig wachtwoord",
   "login_rate_limited": "Te veel pogingen. Probeer het later opnieuw.",
   "login_button": "Inloggen",

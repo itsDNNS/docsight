@@ -316,7 +316,6 @@
   "export_update": "Atualização (6h)",
   "export_no_data": "Nenhum dado disponível ainda. Aguarde a primeira consulta.",
   "login_title": "Entrar",
-  "login_hint": "Digite a senha de administrador para acessar DOCSight.",
   "login_failed": "Senha inválida",
   "login_rate_limited": "Muitas tentativas. Por favor, tente novamente mais tarde.",
   "login_button": "Entrar",
