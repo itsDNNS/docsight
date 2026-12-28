@@ -228,6 +228,7 @@ def login():
     t = get_translations(lang)
     theme = current_runtime().config_manager.get_theme()
     error = None
+    error_key = None
     status = 200
     csrf_token = _get_login_csrf_token()
     if request.method == "POST":
@@ -239,7 +240,10 @@ def login():
             if error_key == "login_rate_limited" else "Invalid password"
         )
         error = t.get(error_key, fallback)
-    return render_template("login.html", t=t, lang=lang, theme=theme, error=error, csrf_token=csrf_token), status
+    return render_template(
+        "login.html", t=t, lang=lang, theme=theme, error=error, csrf_token=csrf_token,
+        password_rejected=error_key == "login_failed",
+    ), status
 
 
 def password_setup():

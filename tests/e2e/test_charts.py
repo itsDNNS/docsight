@@ -89,6 +89,18 @@ class TestHeroChart:
         # 3 data series + 1 X-axis series = 4 total, but X may be hidden
         assert series.count() >= 3
 
+    @pytest.mark.parametrize("width", [1280, 820, 390])
+    def test_hero_chart_legend_is_not_cut_off(self, demo_page, width):
+        demo_page.set_viewport_size({"width": width, "height": 900})
+        wait_for_uplot(demo_page, "hero-trend-chart")
+        demo_page.wait_for_function(
+            """() => {
+                const legend = document.querySelector('#hero-trend-chart .u-legend').getBoundingClientRect();
+                const wrap = document.querySelector('.hero-chart-wrap').getBoundingClientRect();
+                return legend.height > 0 && legend.bottom <= wrap.bottom + 1 && legend.right <= wrap.right + 1;
+            }"""
+        )
+
     def test_hero_chart_rerenders_on_theme_toggle(self, demo_page):
         """Hero chart should re-render when theme is toggled."""
         wait_for_uplot(demo_page, "hero-trend-chart")
@@ -1030,8 +1042,10 @@ class TestNonMigratedCharts:
         for row, meta in zip(rows.all(), demo_page.locator(".line-status-meta").all()):
             assert row.is_visible()
             for health in ("good", "tolerated", "warning", "critical"):
-                shown = int(meta.locator(f".ls-count.ls-{health}").inner_text().split()[0])
+                # A state without channels is left out instead of counting to zero.
+                shown = sum(int(text.split()[0]) for text in meta.locator(f".ls-count.ls-{health}").all_inner_texts())
                 assert row.locator(f".ls-seg.ls-{health}").count() == shown
+            assert not any(text.startswith("0 ") for text in meta.locator(".ls-count").all_inner_texts())
 
     def test_sparklines_still_render(self, demo_page):
         """Each channel-family sparkline canvas is present, visible and painted."""

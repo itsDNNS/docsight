@@ -910,12 +910,12 @@ textarea.form-input { min-height: 88px; padding: 10px 12px; line-height: 1.45; r
 }
 .demo-banner-copy strong {
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 .demo-banner-copy span {
   color: var(--text-secondary);
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
   line-height: 1.4;
 }
 .demo-banner-copy span::before {
@@ -1042,7 +1042,7 @@ textarea.form-input { min-height: 88px; padding: 10px 12px; line-height: 1.45; r
   border-radius: var(--radius-md);
   background: var(--info-muted);
   color: var(--text-secondary);
-  font-size: 0.88rem;
+  font-size: 0.875rem;
 }
 .notice-line > svg, .notice-line > i:where([data-lucide]) { flex: none; width: 16px; height: 16px; color: var(--info); }
 .notice-line.notice-warning { background: var(--warn-muted); }
