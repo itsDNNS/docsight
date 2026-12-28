@@ -832,12 +832,42 @@ class TestHomeOverview:
         demo_page.locator("#home-kpi-errors .home-kpi-link").click()
         expect(demo_page.locator("#view-trends")).to_be_visible()
 
-    def test_finding_details_expand_the_full_insights(self, demo_page):
-        details = demo_page.locator(".home-findings .line-status-findings")
-        expect(demo_page.locator(".home-findings-lead")).to_be_visible()
-        expect(details.locator(".insights-panel")).to_be_hidden()
-        details.locator("summary").click()
-        expect(details.locator(".insights-panel")).to_be_visible()
+    def test_the_finding_and_its_advice_show_without_a_click(self, demo_page):
+        finding = demo_page.locator(".home-findings .insight-card").first
+        expect(finding.locator(".home-findings-lead")).to_be_visible()
+        expect(finding.locator(".insight-action")).to_be_visible()
+
+    @pytest.mark.parametrize("width", [320, 360, 390])
+    def test_the_status_card_fits_narrow_phones(self, demo_page, width):
+        demo_page.set_viewport_size({"width": width, "height": 800})
+        outside = demo_page.evaluate(
+            """() => {
+                const right = document.querySelector('.dashboard-hero').getBoundingClientRect().right;
+                return [...document.querySelectorAll('.line-status *')]
+                    .filter(el => el.getClientRects().length && el.getBoundingClientRect().right > right + 1)
+                    .map(el => el.className);
+            }"""
+        )
+        assert outside == []
+
+    def test_four_key_figures_wrap_in_pairs(self, demo_page):
+        expect(demo_page.locator(".home-kpi")).to_have_count(4)
+        for width, rows in ((1280, 1), (820, 2), (390, 2)):
+            demo_page.set_viewport_size({"width": width, "height": 900})
+            tops = demo_page.evaluate("[...document.querySelectorAll('.home-kpi')].map(el => Math.round(el.getBoundingClientRect().top))")
+            assert len(set(tops)) == rows and tops.count(tops[0]) == 4 // rows, (width, tops)
+
+    def test_recent_event_texts_line_up(self, demo_page):
+        expect(demo_page.locator("#home-events-list .home-event-text")).to_have_count(3)
+        demo_page.evaluate("document.querySelector('.home-event-time').textContent = '12/08, 08:00 PM'")
+        lefts = demo_page.evaluate("[...document.querySelectorAll('.home-event-text')].map(el => el.getBoundingClientRect().left)")
+        assert len(set(lefts)) == 1, lefts
+
+    def test_recent_events_show_their_whole_text_on_phones(self, demo_page):
+        expect(demo_page.locator("#home-events-list .home-event-text")).to_have_count(3)
+        demo_page.set_viewport_size({"width": 390, "height": 844})
+        cut = demo_page.evaluate("[...document.querySelectorAll('.home-event-text')].filter(el => el.scrollWidth > el.clientWidth + 1).length")
+        assert cut == 0
 
     def test_home_has_no_metric_cards_and_stacks_without_overflow(self, demo_page):
         expect(demo_page.locator("#view-dashboard .metric-card")).to_have_count(0)

@@ -2,7 +2,7 @@
  * Hero Trend Chart - uPlot
  *
  * Displays inline SNR + Power trend in the hero card
- * Dual Y-axis chart with 24h history
+ * Power (dBmV) and SNR (dB) share one numeric axis; the legend names each unit
  */
 (function() {
     'use strict';
@@ -12,6 +12,7 @@
     var renderedData = null;
     var lastLoadFailed = false;
     var requestId = 0;
+    var fittedHeight = 0;
 
     function getThemeColors() {
         var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
@@ -169,8 +170,7 @@
             height: height,
             scales: {
                 x: { time: false, range: function() { return [xData[0] - pad, xData[xData.length - 1] + pad]; } },
-                power: {},
-                snr: { range: [10, 50] }
+                y: {}
             },
             axes: [
                 {
@@ -178,23 +178,13 @@
                     show: false
                 },
                 {
-                    scale: 'power',
+                    scale: 'y',
                     side: 3,
-                    stroke: 'rgba(168,85,247,0.9)',
+                    stroke: c.textMuted,
                     grid: { stroke: c.grid, width: 1 },
                     ticks: { stroke: c.grid, width: 1 },
                     font: '12px system-ui',
                     size: 42,
-                    gap: 2
-                },
-                {
-                    scale: 'snr',
-                    side: 1,
-                    stroke: 'rgba(59,130,246,0.9)',
-                    grid: { show: false },
-                    ticks: { stroke: 'rgba(59,130,246,0.2)', width: 1 },
-                    font: '12px system-ui',
-                    size: 36,
                     gap: 2
                 }
             ],
@@ -203,43 +193,50 @@
                 {
                     label: T.chart_ds_power,
                     stroke: 'rgba(168,85,247,0.9)',
-                    fill: 'rgba(168,85,247,0.15)',
                     width: 2,
-                    scale: 'power',
+                    scale: 'y',
                     points: { show: false }
                 },
                 {
                     label: T.chart_us_power,
+                    dash: [8, 4],
                     stroke: 'rgba(245,158,11,0.9)',
-                    fill: 'rgba(245,158,11,0.15)',
                     width: 2,
-                    scale: 'power',
+                    scale: 'y',
                     points: { show: false }
                 },
                 {
                     label: T.chart_snr,
+                    dash: [2, 3],
                     stroke: 'rgba(59,130,246,0.9)',
-                    fill: 'rgba(59,130,246,0.15)',
                     width: 2,
-                    scale: 'snr',
+                    scale: 'y',
                     points: { show: false }
                 }
             ],
             cursor: { show: true, x: true, y: false, points: { show: false } },
-            legend: { show: true, live: false },
+            legend: { show: true, live: false, markers: { dash: function(u, i) { return ['solid', 'solid', 'dashed', 'dotted'][i]; } } },
             plugins: [heroTooltipPlugin(ts.labels), gapBandsPlugin(ts.gaps), touchScrubPlugin()]
         };
 
         heroChartInstance = new uPlot(opts, [xData].concat(ts.data), container);
+        fitHeight(width, container.offsetHeight || height);
 
         heroResizeObs = new ResizeObserver(function(entries) {
             var w = Math.round(entries[0].contentRect.width);
             var h = Math.round(entries[0].contentRect.height);
-            if (heroChartInstance && w > 0 && h > 0 && (Math.abs(w - heroChartInstance.width) > 5 || Math.abs(h - heroChartInstance.height) > 5)) {
-                heroChartInstance.setSize({width: w, height: h});
+            if (heroChartInstance && w > 0 && h > 0 && (Math.abs(w - heroChartInstance.width) > 5 || Math.abs(h - fittedHeight) > 5)) {
+                fitHeight(w, h);
             }
         });
         heroResizeObs.observe(container);
+    }
+
+    // uPlot puts its legend below the plot, so the plot leaves room for it.
+    function fitHeight(width, available) {
+        var legend = heroChartInstance.root.querySelector('.u-legend');
+        fittedHeight = available;
+        heroChartInstance.setSize({ width: width, height: Math.max(80, available - (legend ? legend.offsetHeight : 0)) });
     }
 
     function renderEmptyChart(container, failed) {
