@@ -98,7 +98,7 @@
   "home_kpis_label": "Kulcsszámok",
   "home_kpi_min_max": "Min. / max.",
   "home_kpi_uncorrectable": "javíthatatlan",
-  "home_kpi_error_counts": "{correctable} javítható · {uncorrectable} javíthatatlan",
+  "home_kpi_error_counts": "Összesen: {correctable} javítható · {uncorrectable} javíthatatlan",
   "home_kpi_errors_unreported": "Ez a modem nem jelenti",
   "home_kpi_last_speedtest": "Utolsó sebességteszt",
   "home_kpi_of_contract": "A szerződés {pct}%-a",

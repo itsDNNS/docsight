@@ -98,7 +98,7 @@
   "home_kpis_label": "Klíčové ukazatele",
   "home_kpi_min_max": "Min / Max",
   "home_kpi_uncorrectable": "neopravitelné",
-  "home_kpi_error_counts": "{correctable} opravitelné · {uncorrectable} neopravitelné",
+  "home_kpi_error_counts": "Celkem: {correctable} opravitelné · {uncorrectable} neopravitelné",
   "home_kpi_errors_unreported": "Tento modem nehlásí",
   "home_kpi_last_speedtest": "Poslední test rychlosti",
   "home_kpi_of_contract": "{pct} % smlouvy",

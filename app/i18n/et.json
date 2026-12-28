@@ -98,7 +98,7 @@
   "home_kpis_label": "Põhinäitajad",
   "home_kpi_min_max": "Min / max",
   "home_kpi_uncorrectable": "parandamatud",
-  "home_kpi_error_counts": "{correctable} parandatavat · {uncorrectable} parandamatut",
+  "home_kpi_error_counts": "Kokku: {correctable} parandatavat · {uncorrectable} parandamatut",
   "home_kpi_errors_unreported": "See modem ei teata",
   "home_kpi_last_speedtest": "Viimane kiirustest",
   "home_kpi_of_contract": "{pct}% lepingust",

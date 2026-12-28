@@ -98,7 +98,7 @@
   "home_kpis_label": "Pagrindiniai rodikliai",
   "home_kpi_min_max": "Min. / maks.",
   "home_kpi_uncorrectable": "neištaisomos",
-  "home_kpi_error_counts": "{correctable} ištaisomos · {uncorrectable} neištaisomos",
+  "home_kpi_error_counts": "Iš viso: {correctable} ištaisomos · {uncorrectable} neištaisomos",
   "home_kpi_errors_unreported": "Šis modemas nepraneša",
   "home_kpi_last_speedtest": "Paskutinis greičio testas",
   "home_kpi_of_contract": "{pct} % sutarties",

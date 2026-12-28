@@ -98,7 +98,7 @@
   "home_kpis_label": "Indicadores-chave",
   "home_kpi_min_max": "Mín. / Máx.",
   "home_kpi_uncorrectable": "não corrigíveis",
-  "home_kpi_error_counts": "{correctable} corrigíveis · {uncorrectable} não corrigíveis",
+  "home_kpi_error_counts": "Total: {correctable} corrigíveis · {uncorrectable} não corrigíveis",
   "home_kpi_errors_unreported": "Não informado por este modem",
   "home_kpi_last_speedtest": "Último teste de velocidade",
   "home_kpi_of_contract": "{pct}% do contrato",

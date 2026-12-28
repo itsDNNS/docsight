@@ -98,7 +98,7 @@
   "home_kpis_label": "Nøkkeltall",
   "home_kpi_min_max": "Min / maks",
   "home_kpi_uncorrectable": "ukorrigerbare",
-  "home_kpi_error_counts": "{correctable} korrigerbare · {uncorrectable} ukorrigerbare",
+  "home_kpi_error_counts": "Totalt: {correctable} korrigerbare · {uncorrectable} ukorrigerbare",
   "home_kpi_errors_unreported": "Rapporteres ikke av dette modemet",
   "home_kpi_last_speedtest": "Siste hastighetstest",
   "home_kpi_of_contract": "{pct} % av avtalen",
