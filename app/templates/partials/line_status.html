@@ -45,7 +45,7 @@
     </div>
     <div class="ls-detail" id="ls-detail-{{ d.key }}" data-direction="{{ d.key }}" hidden></div>
     <div class="line-status-meta">
-        {% for state in ('good', 'tolerated', 'warning', 'critical') %}
+        {% for state in ('good', 'tolerated', 'warning', 'critical') if d.counts[state] %}
         <span class="ls-count ls-{{ state }}"><span class="ls-shape ls-shape-{{ state }}" aria-hidden="true"></span>{{ d.counts[state] }} {{ ls_word[state] }}</span>
         {% endfor %}
         <span class="ls-families">{% for family, count in d.families|dictsort %}{{ count }} {{ family }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span>
