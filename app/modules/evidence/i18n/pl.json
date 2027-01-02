@@ -1,8 +1,6 @@
 {
   "title": "Sprawdzenie dowodów",
-  "subtitle": "Przygotuj rzeczową sprawę dla pomocy technicznej z danych, które DOCSight już ma.",
   "window_title": "Okres problemu",
-  "window_help": "Wybierz sprawę, szybki zakres lub własny okres. DOCSight sprawdzi, jakie dowody są już dostępne.",
   "quick_ranges": "Szybkie zakresy",
   "range_last_24h": "Ostatnie 24 godziny",
   "range_yesterday_evening": "Wczoraj wieczorem (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Utwórz listę kontrolną",
   "demo_banner": "Tryb demo: ta lista kontrolna używa symulowanych danych przykładowych.",
   "placeholder": "Wybierz zdarzenie lub zakres czasu, aby zobaczyć, które dowody są dostępne, brakujące, nieaktualne, opcjonalne lub nie dotyczą.",
-  "summary": "Podsumowanie",
   "copy_summary": "Kopiuj podsumowanie dla pomocy technicznej",
   "copy_success": "Skopiowano",
   "copy_failed": "Nie udało się skopiować",

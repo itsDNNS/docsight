@@ -1,8 +1,6 @@
 {
   "title": "Verifica delle prove",
-  "subtitle": "Prepara un caso oggettivo per l’assistenza con i dati che DOCSight ha già.",
   "window_title": "Periodo del problema",
-  "window_help": "Scegli un caso, un intervallo rapido o un periodo personalizzato. DOCSight verifica quali prove sono già disponibili.",
   "quick_ranges": "Intervalli rapidi",
   "range_last_24h": "Ultime 24 ore",
   "range_yesterday_evening": "Ieri sera (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Crea checklist",
   "demo_banner": "Modalità demo: questa checklist usa dati di esempio simulati.",
   "placeholder": "Scegli un problema o un intervallo di tempo per vedere quali prove sono disponibili, mancanti, obsolete, facoltative o non applicabili.",
-  "summary": "Riepilogo",
   "copy_summary": "Copia il riepilogo per l’assistenza",
   "copy_success": "Copiato",
   "copy_failed": "Copia non riuscita",

@@ -1,8 +1,6 @@
 {
   "title": "Verificação de provas",
-  "subtitle": "Monte um caso objetivo para o suporte com os dados que o DOCSight já tem.",
   "window_title": "Período do problema",
-  "window_help": "Escolha um caso, um intervalo rápido ou o seu próprio período. O DOCSight verifica que provas já estão disponíveis.",
   "quick_ranges": "Intervalos rápidos",
   "range_last_24h": "Últimas 24 horas",
   "range_yesterday_evening": "Ontem à noite (18h–23h)",
@@ -14,7 +12,6 @@
   "build_checklist": "Criar lista de verificação",
   "demo_banner": "Modo de demonstração: esta lista de verificação usa dados de exemplo simulados.",
   "placeholder": "Escolha um incidente ou um intervalo de tempo para ver que provas estão disponíveis, em falta, desatualizadas, opcionais ou não aplicáveis.",
-  "summary": "Resumo",
   "copy_summary": "Copiar resumo para o suporte",
   "copy_success": "Copiado",
   "copy_failed": "Falha ao copiar",

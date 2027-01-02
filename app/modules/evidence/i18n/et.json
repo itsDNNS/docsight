@@ -1,8 +1,6 @@
 {
   "title": "Tõendite kontroll",
-  "subtitle": "Koosta tugiteenusele asjalik juhtum andmetest, mis DOCSightil juba on.",
   "window_title": "Probleemi ajavahemik",
-  "window_help": "Vali juhtum, kiirvahemik või oma ajavahemik. DOCSight kontrollib, millised tõendid on juba olemas.",
   "quick_ranges": "Kiirvahemikud",
   "range_last_24h": "Viimased 24 tundi",
   "range_yesterday_evening": "Eile õhtul (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Loo kontrollnimekiri",
   "demo_banner": "Demorežiim: see kontrollnimekiri kasutab simuleeritud näidisandmeid.",
   "placeholder": "Vali intsident või ajavahemik, et näha, millised tõendid on olemas, puuduvad, on aegunud, valikulised või ei kehti.",
-  "summary": "Kokkuvõte",
   "copy_summary": "Kopeeri kokkuvõte tugiteenusele",
   "copy_success": "Kopeeritud",
   "copy_failed": "Kopeerimine ebaõnnestus",

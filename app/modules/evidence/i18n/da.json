@@ -1,8 +1,6 @@
 {
   "title": "Dokumentationstjek",
-  "subtitle": "Saml en saglig sag til supporten ud fra de data, DOCSight allerede har.",
   "window_title": "Problemperiode",
-  "window_help": "Vælg en sag, et hurtigt interval eller din egen periode. DOCSight tjekker, hvilken dokumentation der allerede findes.",
   "quick_ranges": "Hurtige intervaller",
   "range_last_24h": "Seneste 24 timer",
   "range_yesterday_evening": "I går aftes (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Opret tjekliste",
   "demo_banner": "Demotilstand: denne tjekliste bruger simulerede eksempeldata.",
   "placeholder": "Vælg en hændelse eller et tidsinterval for at se, hvilken dokumentation der findes, mangler, er forældet, valgfri eller ikke relevant.",
-  "summary": "Oversigt",
   "copy_summary": "Kopiér oversigt til support",
   "copy_success": "Kopieret",
   "copy_failed": "Kopiering mislykkedes",

@@ -1,8 +1,6 @@
 {
   "title": "Bevisgjennomgang",
-  "subtitle": "Sett sammen en saklig sak til kundestøtten ut fra dataene DOCSight allerede har.",
   "window_title": "Problemperiode",
-  "window_help": "Velg en sak, et hurtigintervall eller en egen periode. DOCSight sjekker hvilke bevis som allerede finnes.",
   "quick_ranges": "Hurtigintervaller",
   "range_last_24h": "Siste 24 timer",
   "range_yesterday_evening": "I går kveld (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Lag sjekkliste",
   "demo_banner": "Demomodus: denne sjekklisten bruker simulerte eksempeldata.",
   "placeholder": "Velg en hendelse eller et tidsintervall for å se hvilke bevis som finnes, mangler, er utdatert, valgfrie eller ikke relevante.",
-  "summary": "Sammendrag",
   "copy_summary": "Kopier sammendrag til kundestøtte",
   "copy_success": "Kopiert",
   "copy_failed": "Kopiering mislyktes",

@@ -1,8 +1,6 @@
 {
   "title": "Nachweisprüfung",
-  "subtitle": "Stelle aus den Daten, die DOCSight schon hat, einen sachlichen Fall für den Support zusammen.",
   "window_title": "Problemzeitraum",
-  "window_help": "Wähle einen Fall, einen Schnellzeitraum oder einen eigenen Zeitraum. DOCSight prüft, welche Nachweise schon vorliegen.",
   "quick_ranges": "Schnellzeiträume",
   "range_last_24h": "Letzte 24 Stunden",
   "range_yesterday_evening": "Gestern Abend (18–23 Uhr)",
@@ -14,7 +12,6 @@
   "build_checklist": "Checkliste erstellen",
   "demo_banner": "Demomodus: Diese Checkliste verwendet simulierte Beispieldaten.",
   "placeholder": "Wähle einen Vorfall oder Zeitraum, um zu sehen, welche Nachweise vorliegen, fehlen, veraltet, optional oder nicht zutreffend sind.",
-  "summary": "Zusammenfassung",
   "copy_summary": "Zusammenfassung für den Support kopieren",
   "copy_success": "Kopiert",
   "copy_failed": "Kopieren fehlgeschlagen",

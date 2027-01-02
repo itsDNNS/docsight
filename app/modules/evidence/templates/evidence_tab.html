@@ -3,15 +3,11 @@
     <div class="view-page-header evidence-header">
         <div class="view-page-header-left">
             <h2 class="view-page-title">{{ t['docsight.evidence.title'] }}</h2>
-            <p class="evidence-subtitle">{{ t['docsight.evidence.subtitle'] }}</p>
         </div>
     </div>
 
     <div class="evidence-controls" aria-labelledby="evidence-window-title">
-        <div>
-            <h3 id="evidence-window-title">{{ t['docsight.evidence.window_title'] }}</h3>
-            <p>{{ t['docsight.evidence.window_help'] }}</p>
-        </div>
+        <h3 id="evidence-window-title">{{ t['docsight.evidence.window_title'] }}</h3>
         <div class="evidence-quick-ranges" role="group" aria-label="{{ t['docsight.evidence.quick_ranges'] }}">
             <button type="button" class="evidence-chip" data-evidence-range="last24h" aria-pressed="false">{{ t['docsight.evidence.range_last_24h'] }}</button>
             <button type="button" class="evidence-chip" data-evidence-range="yesterday_evening" aria-pressed="false">{{ t['docsight.evidence.range_yesterday_evening'] }}</button>
@@ -57,7 +53,6 @@
     <section id="evidence-results" class="evidence-results" hidden aria-live="polite">
         <div class="evidence-summary-card">
             <div>
-                <div class="evidence-kicker">{{ t['docsight.evidence.summary'] }}</div>
                 <h3 id="evidence-window-label"></h3>
                 <p id="evidence-window-range" class="evidence-muted"></p>
             </div>

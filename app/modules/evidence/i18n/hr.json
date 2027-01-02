@@ -1,8 +1,6 @@
 {
   "title": "Provjera dokaza",
-  "subtitle": "Iz podataka koje DOCSight već ima složite činjenični slučaj za podršku.",
   "window_title": "Razdoblje problema",
-  "window_help": "Odaberite slučaj, brzi raspon ili vlastito razdoblje. DOCSight provjerava koji su dokazi već dostupni.",
   "quick_ranges": "Brzi rasponi",
   "range_last_24h": "Zadnja 24 sata",
   "range_yesterday_evening": "Jučer navečer (18–23 h)",
@@ -14,7 +12,6 @@
   "build_checklist": "Izradi kontrolni popis",
   "demo_banner": "Demo način: ovaj kontrolni popis koristi simulirane ogledne podatke.",
   "placeholder": "Odaberite incident ili vremenski raspon da biste vidjeli koji su dokazi dostupni, nedostaju, zastarjeli, neobavezni ili nisu primjenjivi.",
-  "summary": "Sažetak",
   "copy_summary": "Kopiraj sažetak za podršku",
   "copy_success": "Kopirano",
   "copy_failed": "Kopiranje nije uspjelo",

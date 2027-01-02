@@ -1,8 +1,6 @@
 {
   "title": "Evidence Journey",
-  "subtitle": "Build a sober, support-ready case from the data DOCSight already has.",
   "window_title": "Problem window",
-  "window_help": "Pick a case, a quick range, or your own window. DOCSight checks which evidence it already has.",
   "quick_ranges": "Quick ranges",
   "range_last_24h": "Last 24 hours",
   "range_yesterday_evening": "Yesterday evening (6–11 pm)",
@@ -14,7 +12,6 @@
   "build_checklist": "Build checklist",
   "demo_banner": "Demo mode: this checklist uses simulated sample data.",
   "placeholder": "Choose an incident or time range to see which evidence is ready, missing, stale, optional, or not applicable.",
-  "summary": "Summary",
   "copy_summary": "Copy support summary",
   "copy_success": "Copied",
   "copy_failed": "Copy failed",

@@ -1,8 +1,6 @@
 {
   "title": "Bewijscontrole",
-  "subtitle": "Stel met de gegevens die DOCSight al heeft een zakelijk dossier samen voor de support.",
   "window_title": "Probleemperiode",
-  "window_help": "Kies een dossier, een snel bereik of een eigen periode. DOCSight controleert welk bewijs al beschikbaar is.",
   "quick_ranges": "Snelle bereiken",
   "range_last_24h": "Afgelopen 24 uur",
   "range_yesterday_evening": "Gisteravond (18–23 uur)",
@@ -14,7 +12,6 @@
   "build_checklist": "Checklist maken",
   "demo_banner": "Demomodus: deze checklist gebruikt gesimuleerde voorbeeldgegevens.",
   "placeholder": "Kies een incident of tijdsbereik om te zien welk bewijs beschikbaar, ontbrekend, verouderd, optioneel of niet van toepassing is.",
-  "summary": "Samenvatting",
   "copy_summary": "Samenvatting voor support kopiëren",
   "copy_success": "Gekopieerd",
   "copy_failed": "Kopiëren mislukt",

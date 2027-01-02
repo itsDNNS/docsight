@@ -1,8 +1,6 @@
 {
   "title": "Todisteiden tarkistus",
-  "subtitle": "Kokoa tukea varten asiallinen tapaus tiedoista, jotka DOCSightilla jo on.",
   "window_title": "Ongelmajakso",
-  "window_help": "Valitse tapaus, pikavalinta tai oma jakso. DOCSight tarkistaa, mitkä todisteet ovat jo saatavilla.",
   "quick_ranges": "Pikavalinnat",
   "range_last_24h": "Viimeiset 24 tuntia",
   "range_yesterday_evening": "Eilen illalla (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Luo tarkistuslista",
   "demo_banner": "Esittelytila: tämä tarkistuslista käyttää simuloituja esimerkkitietoja.",
   "placeholder": "Valitse häiriö tai aikaväli nähdäksesi, mitkä todisteet ovat saatavilla, puuttuvat, vanhentuneita, valinnaisia tai eivät koske tilannetta.",
-  "summary": "Yhteenveto",
   "copy_summary": "Kopioi yhteenveto tukea varten",
   "copy_success": "Kopioitu",
   "copy_failed": "Kopiointi epäonnistui",

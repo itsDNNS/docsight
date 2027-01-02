@@ -1,8 +1,6 @@
 {
   "title": "Įrodymų patikra",
-  "subtitle": "Iš duomenų, kuriuos DOCSight jau turi, parenkite dalykišką atvejį pagalbos tarnybai.",
   "window_title": "Problemos laikotarpis",
-  "window_help": "Pasirinkite atvejį, greitąjį intervalą arba savo laikotarpį. DOCSight patikrins, kokie įrodymai jau yra.",
   "quick_ranges": "Greitieji intervalai",
   "range_last_24h": "Paskutinės 24 valandos",
   "range_yesterday_evening": "Vakar vakare (18–23 val.)",
@@ -14,7 +12,6 @@
   "build_checklist": "Sudaryti kontrolinį sąrašą",
   "demo_banner": "Demonstracinis režimas: šiame kontroliniame sąraše naudojami imituoti pavyzdiniai duomenys.",
   "placeholder": "Pasirinkite incidentą arba laiko intervalą, kad pamatytumėte, kurie įrodymai yra, trūksta, pasenę, neprivalomi ar netaikomi.",
-  "summary": "Santrauka",
   "copy_summary": "Kopijuoti santrauką pagalbos tarnybai",
   "copy_success": "Nukopijuota",
   "copy_failed": "Nepavyko nukopijuoti",

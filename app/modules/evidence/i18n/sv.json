@@ -1,8 +1,6 @@
 {
   "title": "Bevisgranskning",
-  "subtitle": "Sammanställ ett sakligt ärende för supporten av data som DOCSight redan har.",
   "window_title": "Problemperiod",
-  "window_help": "Välj ett ärende, ett snabbintervall eller en egen period. DOCSight kontrollerar vilka bevis som redan finns.",
   "quick_ranges": "Snabbintervall",
   "range_last_24h": "Senaste 24 timmarna",
   "range_yesterday_evening": "I går kväll (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Skapa checklista",
   "demo_banner": "Demoläge: den här checklistan använder simulerade exempeldata.",
   "placeholder": "Välj en incident eller ett tidsintervall för att se vilka bevis som finns, saknas, är inaktuella, valfria eller inte tillämpliga.",
-  "summary": "Sammanfattning",
   "copy_summary": "Kopiera sammanfattning för supporten",
   "copy_success": "Kopierad",
   "copy_failed": "Kopieringen misslyckades",
