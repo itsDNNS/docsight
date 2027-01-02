@@ -23,7 +23,6 @@ from tests.drivers.driver_format_cases import (
 
 FAMILIES_WITHOUT_DOCSIS_31_CHANNELS = {
     "ch7465_xml",
-    "cm1000_javascript",
     "generic_no_docsis",
     "sb6141_transposed_html",
     "sb6183_html",
@@ -117,7 +116,6 @@ MALFORMED_ROWS = {
     "cm1000_html_table:header_without_channel": lambda n: (_cm1000(_cm1000_table("dsTable", "<tr><th>Lock Status</th><th>Frequency</th></tr>", f"<tr><td>Locked</td><td>{MARK}</td></tr>", n)), EMPTY_SPLIT),
     "cm1000_html_table:short_row": lambda n: (_cm1000(_cm1000_table("dsTable", CM1000_HEADER, f"<tr><td>1</td><td>Locked</td><td>{MARK}</td></tr>", n)), EMPTY_SPLIT),
     "cm1000_html_table:one_row_per_table": lambda n: (_cm1000("".join(_cm1000_table(table_id, CM1000_HEADER, CM1000_BAD_ID_ROW, 1) for table_id in ("dsTable", "d31dsTable")[:n])), EMPTY_SPLIT),
-    "cm1000_javascript": lambda n: (_cm1000(f"<script>function InitDsTableTagValue(){{var tagValueList='{n}|{f'1|Locked|256QAM|{MARK}|591000000|1|1|' * n}';}}</script>"), EMPTY_SPLIT),
     "cm3000_javascript": lambda n: (_cm3000(_cm3000_html(f"{n}|" + f"1|Locked|QAM256|{MARK}|591000000 Hz|x|y|z|q|" * n, "", "", "")), EMPTY_SPLIT),
     "cm3500_html": lambda n: (_cm3500(f"<h4>Downstream QAM</h4><table><tr></tr>{_tr('Downstream 1', 'inf', 1, 1, 1, MARK, 1, 1, 1) * n}</table>"), EMPTY_SPLIT),
     "cm3500_html:ofdm_frequency_edge": lambda n: (_cm3500(f"<h4>Downstream OFDM</h4><table><tbody>{_tr('Downstream 1', MARK, 190, 3800, 'inf', 324, 47, 40, 41) * n}</tbody></table>"), EMPTY_SPLIT),
@@ -152,12 +150,6 @@ def test_driver_poll_logs_one_payload_free_warning_per_diagnostic_and_keeps_pars
     assert [record.levelno for record in records] == [logging.WARNING]
     assert records[0].getMessage().endswith(f"rows={rows})")
     assert MARK not in caplog.text
-
-
-def test_cm1000_logs_tag_values_it_rejects_before_falling_back_to_the_table(caplog):
-    with caplog.at_level(logging.WARNING):
-        assert CASE_BY_ID["cm1000_javascript.malformed_row_width"].observe().output == EMPTY_SPLIT
-    assert "cm1000_javascript parser reported invalid_framing (direction=None, field=InitDsTableTagValue, rows=1)" in caplog.messages
 
 
 def test_healthy_fixtures_log_no_parser_warning():

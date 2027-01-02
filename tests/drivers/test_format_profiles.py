@@ -24,10 +24,7 @@ from app.drivers.formats.html_rows import (
     parse_tc4400_html,
 )
 from app.drivers.formats.html_transposed import parse_sb6141_transposed_html
-from app.drivers.formats.javascript import (
-    parse_cm1000_javascript,
-    parse_cm3000_javascript,
-)
+from app.drivers.formats.javascript import parse_cm3000_javascript
 from app.drivers.formats.sagemcom import (
     parse_f3896lg_rest_json,
     parse_sagemcom_xmo_json,
@@ -47,9 +44,6 @@ from tests.test_sb6190_driver import SAMPLE_STATUS_HTML as SB6190_HTML
 
 SUCCESS_PROFILES = {
     "cm1000_html_table": lambda: parse_cm1000_html_table(CM1000_TABLE_SUCCESS),
-    "cm1000_javascript": lambda: parse_cm1000_javascript(
-        open("tests/fixtures/cm1000/DocsisStatus.asp.html", encoding="utf-8").read()
-    ),
     "sb6183_html": lambda: parse_sb6183_html(SB6183_HTML),
     "sb6190_html": lambda: parse_sb6190_html(SB6190_HTML),
 }
@@ -68,7 +62,6 @@ EMPTY_OR_MISSING_PROFILES = {
     "cgm4981_columnar_html": lambda: parse_cgm4981_columnar_html(""),
     "ch7465_xml": lambda: parse_ch7465_xml("<root/>", "<root/>"),
     "cm1000_html_table": lambda: parse_cm1000_html_table(""),
-    "cm1000_javascript": lambda: parse_cm1000_javascript(""),
     "cm3000_javascript": lambda: parse_cm3000_javascript(""),
     "cm3500_html": lambda: parse_cm3500_html(""),
     "f3896lg_rest_json": lambda: parse_f3896lg_rest_json({}),
@@ -93,7 +86,6 @@ NULL_PROFILES = {
     "cgm4981_columnar_html": lambda: parse_cgm4981_columnar_html(None),
     "ch7465_xml": lambda: parse_ch7465_xml(None, None),
     "cm1000_html_table": lambda: parse_cm1000_html_table(None),
-    "cm1000_javascript": lambda: parse_cm1000_javascript(None),
     "cm3000_javascript": lambda: parse_cm3000_javascript(None),
     "cm3500_html": lambda: parse_cm3500_html(None),
     "f3896lg_rest_json": lambda: parse_f3896lg_rest_json(None),
@@ -136,7 +128,6 @@ MALFORMED_PROFILES = {
     "cgm4981_columnar_html": lambda: parse_cgm4981_columnar_html(">Downstream<<tr><th>Channel ID</th><td><div class=\"netWidth\">bad</div></td></tr>"),
     "ch7465_xml": lambda: parse_ch7465_xml("<root>", "<root/>"),
     "cm1000_html_table": lambda: parse_cm1000_html_table("<table id=dsTable><tr><td>bad</td></tr></table>"),
-    "cm1000_javascript": lambda: parse_cm1000_javascript("function InitDsTableTagValue(){var tagValueList='1|short';}"),
     "cm3000_javascript": lambda: parse_cm3000_javascript("function InitDsTableTagValue(){var tagValueList='1|1|Locked|QAM|bad|bad|bad|bad|bad|';}"),
     "cm3500_html": lambda: parse_cm3500_html("<h4>Downstream QAM</h4><table><tr><td>bad</td></tr></table>"),
     "f3896lg_rest_json": lambda: parse_f3896lg_rest_json({"downstream": [], "upstream": [{"lockStatus": True, "channelType": "ofdma", "power": "bad"}]}),

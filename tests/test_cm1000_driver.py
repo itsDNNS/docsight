@@ -1,14 +1,23 @@
-from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 import requests
+from bs4 import BeautifulSoup
 
 from app.drivers.cm1000 import CM1000Driver
 
-CM1000_JS_HTML = (
-    Path(__file__).parent / "fixtures" / "cm1000" / "DocsisStatus.asp.html"
-).read_text(encoding="utf-8")
+SAMPLE_SCRIPT = """
+<script>
+function InitDsTableTagValue() {
+    var tagValueList = '1|1|Locked|64QAM|99|453000000|-2.5|48.5';
+    return tagValueList.split('|');
+}
+function InitUsTableTagValue() {
+    var tagValueList = '1|1|Locked|TDMA|98|2560|33000000|34.8';
+    return tagValueList.split('|');
+}
+</script>
+"""
 
 STATUS_HTML = """
 <html><head><title>NETGEAR Cable Modem CM1000</title></head><body>
@@ -243,131 +252,41 @@ def test_parses_all_four_channel_families(driver):
     }]
 
 
-def test_real_javascript_fixture_is_recognized_and_parsed(driver):
-    assert driver._is_status_page(CM1000_JS_HTML)
-    driver._status_html = CM1000_JS_HTML
+def test_sample_script_without_status_tables_is_not_a_status_page(driver):
+    with pytest.raises(RuntimeError, match="did not return DocsisStatus.asp"):
+        driver._ensure_status_page(SAMPLE_SCRIPT)
 
+
+def test_live_tables_take_precedence_over_sample_script(driver):
+    driver._status_html = STATUS_HTML.replace("</head>", SAMPLE_SCRIPT + "</head>")
     data = driver.get_docsis_data()
 
-    assert data["channelDs"]["docsis30"] == [{
-        "channelID": 143,
-        "frequency": "453 MHz",
-        "powerLevel": -2.5,
-        "mer": 48.5,
-        "mse": -48.5,
-        "modulation": "64QAM",
-        "symbolRate": 5057,
-        "corrErrors": None,
-        "nonCorrErrors": None,
-    }]
-    assert data["channelUs"]["docsis30"] == [{
-        "channelID": 1,
-        "frequency": "33 MHz",
-        "powerLevel": 34.8,
-        "modulation": "TDMA",
-        "multiplex": "TDMA",
-        "symbolRate": 2560,
-    }]
-    assert data["channelDs"]["docsis31"] == []
-    assert data["channelUs"]["docsis31"] == []
-
-
-def test_javascript_families_take_precedence_and_docsis31_tables_remain_fallback(driver):
-    driver._status_html = CM1000_JS_HTML + STATUS_HTML
-
-    data = driver.get_docsis_data()
-
-    assert [channel["channelID"] for channel in data["channelDs"]["docsis30"]] == [143]
-    assert [channel["channelID"] for channel in data["channelUs"]["docsis30"]] == [1]
+    assert [channel["channelID"] for channel in data["channelDs"]["docsis30"]] == [7]
+    assert [channel["channelID"] for channel in data["channelUs"]["docsis30"]] == [3]
     assert [channel["channelID"] for channel in data["channelDs"]["docsis31"]] == [159]
     assert [channel["channelID"] for channel in data["channelUs"]["docsis31"]] == [41]
 
 
-def test_malformed_javascript_function_falls_back_to_downstream_table(driver):
-    driver._status_html = """
-    <script>
-    function InitDsTableTagValue()
-    {
-        /* var tagValueList = '1|comment-only'; */
-        return [];
-    }
-    </script>
-    """ + SIXTY_FOUR_QAM_HTML
+@pytest.mark.parametrize(("table", "lane", "other", "other_id"), [
+    ("dsTable", "channelDs", "channelUs", 3),
+    ("usTable", "channelUs", "channelDs", 7),
+])
+@pytest.mark.parametrize("missing", [False, True], ids=["unlocked", "missing"])
+def test_no_sample_fallback_for_unlocked_or_missing_table(driver, table, lane, other, other_id, missing):
+    soup = BeautifulSoup(STATUS_HTML, "html.parser")
+    rows = soup.find("table", id=table)
+    if missing:
+        rows.decompose()
+    else:
+        for cell in rows.find_all("td", string="Locked"):
+            cell.string = "Not Locked"
+    driver._status_html = SAMPLE_SCRIPT + str(soup)
+    data = driver.get_docsis_data()
 
-    channels = driver.get_docsis_data()["channelDs"]["docsis30"]
-
-    assert [channel["channelID"] for channel in channels] == [2]
-
-
-def test_empty_javascript_payload_falls_back_to_downstream_table(driver):
-    javascript = """
-    <script>
-    function InitDsTableTagValue()
-    {
-        var tagValueList = "";
-        return tagValueList.split("|");
-    }
-    </script>
-    """
-    assert not driver._is_status_page(javascript)
-    driver._status_html = javascript + SIXTY_FOUR_QAM_HTML
-
-    channels = driver.get_docsis_data()["channelDs"]["docsis30"]
-
-    assert [channel["channelID"] for channel in channels] == [2]
-
-
-def test_mismatched_javascript_count_falls_back_to_downstream_table(driver):
-    javascript = """
-    <script>
-    function InitDsTableTagValue()
-    {
-        var tagValueList = "2|1|Locked|256QAM|99|591000000|-2.5|40.0";
-        return tagValueList.split("|");
-    }
-    </script>
-    """
-    assert not driver._is_status_page(javascript)
-    driver._status_html = javascript + SIXTY_FOUR_QAM_HTML
-
-    channels = driver.get_docsis_data()["channelDs"]["docsis30"]
-
-    assert [channel["channelID"] for channel in channels] == [2]
-
-
-def test_valid_zero_row_javascript_payload_suppresses_table_fallback(driver):
-    javascript = """
-    <script>
-    function InitDsTableTagValue()
-    {
-        var tagValueList = "0";
-        return tagValueList.split("|");
-    }
-    </script>
-    """
-    assert driver._is_status_page(javascript)
-    driver._status_html = javascript + SIXTY_FOUR_QAM_HTML
-
-    channels = driver.get_docsis_data()["channelDs"]["docsis30"]
-
-    assert channels == []
-
-
-def test_line_commented_placeholder_is_ignored_before_live_assignment(driver):
-    driver._status_html = """
-    <script>
-    function InitDsTableTagValue()
-    {
-        // var tagValueList = "1|placeholder|Locked|256QAM|98|591000000|0|40";
-        var tagValueList = "1|http://modem/status|Locked|64QAM|99|453000000|-2.5|48.5";
-        return tagValueList.split("|");
-    }
-    </script>
-    """ + SIXTY_FOUR_QAM_HTML
-
-    channels = driver.get_docsis_data()["channelDs"]["docsis30"]
-
-    assert [channel["channelID"] for channel in channels] == [99]
+    assert data[lane]["docsis30"] == []
+    assert [channel["channelID"] for channel in data[other]["docsis30"]] == [other_id]
+    assert [channel["channelID"] for channel in data["channelDs"]["docsis31"]] == [159]
+    assert [channel["channelID"] for channel in data["channelUs"]["docsis31"]] == [41]
 
 
 def test_header_mapping_supports_layout_without_unerrored_column(driver):

@@ -1,23 +1,16 @@
-"""Explicit JavaScript tag-list profiles for Netgear modem payloads."""
+"""JavaScript tag-list format for Netgear CM3000 modem payloads."""
 
 from __future__ import annotations
 
 import re
 from types import MappingProxyType
-from typing import Literal
 
 from ...types import DocsisDataFritz, RawChannel
-from .contract import ParseDiagnostic, ParseResult, diagnostic, docsis_result, docsis_split, number_reader
-from .primitives import (
-    ANNEX_B_DOWNSTREAM_SYMBOL_RATES,
-    hz_to_mhz,
-    normalize_modulation,
-    parse_first_number,
-)
+from .contract import ParseDiagnostic, ParseResult, diagnostic, docsis_result, number_reader
+from .primitives import hz_to_mhz
 
 
 _FUNCTION_START = re.compile(r"function\s+(?P<name>\w+)\s*\(\)\s*\{")
-_CM1000_ASSIGNMENT = re.compile(r"\bvar\s+tagValueList\s*=\s*(?P<value>.*?);", re.DOTALL)
 _STRING_LITERAL = re.compile(
     r"'(?P<single>(?:\\.|[^'\\])*)'|\"(?P<double>(?:\\.|[^\"\\])*)\"",
     re.DOTALL,
@@ -25,7 +18,6 @@ _STRING_LITERAL = re.compile(
 _JS_ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)", re.DOTALL)
 _JS_SIMPLE_ESCAPES = MappingProxyType({"n": "\n", "r": "\r", "t": "\t"})
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-_CM1000_FIELDS = 7
 _CM3000_FIELDS = MappingProxyType({
     "InitDsTableTagValue": 9,
     "InitUsTableTagValue": 7,
@@ -50,143 +42,6 @@ def extract_function_body(source: str, function_name: str) -> str | None:
             index += 1
         return source[start:index - 1] if depth == 0 else None
     return None
-
-
-def strip_javascript_comments(source: str) -> str:
-    """Remove comments while preserving quoted content for the CM1000 grammar."""
-    result: list[str] = []
-    index = 0
-    quote: str | None = None
-    while index < len(source):
-        char = source[index]
-        if quote is not None:
-            result.append(char)
-            if char == "\\" and index + 1 < len(source):
-                index += 1
-                result.append(source[index])
-            elif char == quote:
-                quote = None
-            index += 1
-            continue
-        if char in {"'", '"'}:
-            quote = char
-            result.append(char)
-            index += 1
-            continue
-        if source.startswith("//", index):
-            newline = source.find("\n", index + 2)
-            if newline == -1:
-                break
-            result.append("\n")
-            index = newline + 1
-            continue
-        if source.startswith("/*", index):
-            end = source.find("*/", index + 2)
-            if end == -1:
-                break
-            result.append(" ")
-            index = end + 2
-            continue
-        result.append(char)
-        index += 1
-    return "".join(result)
-
-
-def split_cm1000_rows(raw: str) -> list[list[str]] | None:
-    parts = raw.split("|")
-    if not parts[0].strip().isdecimal():
-        return None
-    row_count = int(parts[0].strip())
-    values = parts[1:]
-    if values and not values[-1]:
-        values.pop()
-    if len(values) != row_count * _CM1000_FIELDS:
-        return None
-    return [values[index:index + _CM1000_FIELDS] for index in range(0, len(values), _CM1000_FIELDS)]
-
-
-def extract_cm1000_tag_value_list(html: str, function_name: str) -> ParseResult[str | None]:
-    body = extract_function_body(html, function_name)
-    if body is None:
-        return ParseResult(None)
-    assignment = _CM1000_ASSIGNMENT.search(strip_javascript_comments(body))
-    if assignment is None:
-        return ParseResult(None)
-    payload = "".join(
-        value.replace(r"\'", "'").replace(r'\"', '"').replace(r"\\", "\\")
-        for value in _string_literals(assignment.group("value"))
-    )
-    if not payload:
-        return ParseResult(None)
-    if split_cm1000_rows(payload) is None:
-        return ParseResult(None, (diagnostic(
-            "cm1000_javascript", "invalid_framing", family="javascript", field=function_name,
-        ),))
-    return ParseResult(payload)
-
-
-def _parse_cm1000_tag_values(
-    raw: str,
-    direction: Literal["downstream", "upstream"],
-) -> ParseResult[list[RawChannel]]:
-    rows = split_cm1000_rows(raw)
-    if rows is None:
-        return ParseResult([], (diagnostic(
-            "cm1000_javascript", "invalid_framing", family="javascript",
-            direction=direction,
-        ),))
-    result: list[RawChannel] = []
-    diagnostics: list[ParseDiagnostic] = []
-    for index, row in enumerate(rows):
-        if row[1].strip().lower() != "locked":
-            continue
-        channel_id = parse_first_number(row[3])
-        if channel_id is None:
-            diagnostics.append(diagnostic(
-                "cm1000_javascript", "invalid_channel", family="javascript", direction=direction, index=index,
-            ))
-            continue
-        modulation = normalize_modulation(row[2])
-        if direction == "downstream":
-            snr = parse_first_number(row[6])
-            channel: RawChannel = {
-                "channelID": int(channel_id), "frequency": hz_to_mhz(row[4]),
-                "powerLevel": parse_first_number(row[5]), "mer": snr,
-                "mse": -snr if snr is not None else None, "modulation": modulation,
-                "corrErrors": None, "nonCorrErrors": None,
-            }
-            symbol_rate = ANNEX_B_DOWNSTREAM_SYMBOL_RATES.get(modulation)
-        else:
-            channel = {
-                "channelID": int(channel_id), "frequency": hz_to_mhz(row[5]),
-                "powerLevel": parse_first_number(row[6]), "modulation": modulation,
-                "multiplex": modulation,
-            }
-            number = parse_first_number(row[4])
-            symbol_rate = int(number) if number is not None else None
-        if symbol_rate is not None:
-            channel["symbolRate"] = symbol_rate
-        result.append(channel)
-    return ParseResult(result, tuple(diagnostics))
-
-
-def parse_cm1000_downstream_tag_values(raw: str) -> ParseResult[list[RawChannel]]:
-    return _parse_cm1000_tag_values(raw, "downstream")
-
-
-def parse_cm1000_upstream_tag_values(raw: str) -> ParseResult[list[RawChannel]]:
-    return _parse_cm1000_tag_values(raw, "upstream")
-
-
-def parse_cm1000_javascript(html: str) -> ParseResult[DocsisDataFritz]:
-    downstream_raw = extract_cm1000_tag_value_list(html, "InitDsTableTagValue")
-    upstream_raw = extract_cm1000_tag_value_list(html, "InitUsTableTagValue")
-    downstream = parse_cm1000_downstream_tag_values(downstream_raw.value) if downstream_raw.value is not None else ParseResult([], downstream_raw.diagnostics)
-    upstream = parse_cm1000_upstream_tag_values(upstream_raw.value) if upstream_raw.value is not None else ParseResult([], upstream_raw.diagnostics)
-    return ParseResult(
-        docsis_split(downstream.value, [], upstream.value, []),
-        downstream.diagnostics + upstream.diagnostics,
-    )
 
 
 def _string_literals(expression: str) -> list[str]:

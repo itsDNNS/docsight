@@ -12,7 +12,6 @@ FORMAT_PROFILE_MODULES = MappingProxyType({
     "cgm4981_columnar_html": "app.drivers.formats.html_columnar",
     "ch7465_xml": "app.drivers.formats.xml_payloads",
     "cm1000_html_table": "app.drivers.formats.html_rows",
-    "cm1000_javascript": "app.drivers.formats.javascript",
     "cm3000_javascript": "app.drivers.formats.javascript",
     "cm3500_html": "app.drivers.formats.html_rows",
     "f3896lg_rest_json": "app.drivers.formats.sagemcom",

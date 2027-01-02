@@ -620,19 +620,11 @@ def _parse_cm1000_table(
     return ParseResult(result, tuple(diagnostics))
 
 
-def parse_cm1000_downstream_table(soup: BeautifulSoup, table_id: str, *, docsis31: bool) -> ParseResult[list[RawChannel]]:
-    return _parse_cm1000_table(soup, table_id, direction="downstream", docsis31=docsis31)
-
-
-def parse_cm1000_upstream_table(soup: BeautifulSoup, table_id: str, *, docsis31: bool) -> ParseResult[list[RawChannel]]:
-    return _parse_cm1000_table(soup, table_id, direction="upstream", docsis31=docsis31)
-
-
 def parse_cm1000_html_table(html: str | BeautifulSoup) -> ParseResult[DocsisDataFritz]:
     soup = html if isinstance(html, BeautifulSoup) else BeautifulSoup(html or "", "html.parser")
     return docsis_result(
-        parse_cm1000_downstream_table(soup, "dsTable", docsis31=False),
-        parse_cm1000_downstream_table(soup, "d31dsTable", docsis31=True),
-        parse_cm1000_upstream_table(soup, "usTable", docsis31=False),
-        parse_cm1000_upstream_table(soup, "d31usTable", docsis31=True),
+        _parse_cm1000_table(soup, "dsTable", direction="downstream", docsis31=False),
+        _parse_cm1000_table(soup, "d31dsTable", direction="downstream", docsis31=True),
+        _parse_cm1000_table(soup, "usTable", direction="upstream", docsis31=False),
+        _parse_cm1000_table(soup, "d31usTable", direction="upstream", docsis31=True),
     )

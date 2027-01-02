@@ -46,8 +46,6 @@ from app.drivers.ultrahub7 import UltraHub7Driver
 from app.drivers.vodafone_station import VodafoneStationDriver
 
 
-ROOT = Path(__file__).resolve().parents[2]
-
 EMPTY_SPLIT = {
     "channelDs": {"docsis30": [], "docsis31": []},
     "channelUs": {"docsis30": [], "docsis31": []},
@@ -494,17 +492,6 @@ def _cases() -> list[DriverFormatCase]:
     add("cm3000_javascript.success_all_lanes", "cm3000", "cm3000_javascript", "captured-subset", lambda: _cm3000(CM3000_SUCCESS), cm3000_expected)
     add("cm3000_javascript.empty_tag_values", "cm3000", "cm3000_javascript", "minimal-empty", lambda: _cm3000(_cm3000_html("", "", "", "")), EMPTY_SPLIT)
     add("cm3000_javascript.malformed_numeric", "cm3000", "cm3000_javascript", "minimal-synthetic-malformed", lambda: _cm3000(_cm3000_html("1|1|Locked|QAM256|bad|591000000 Hz|x|y|z|q|", "", "", "")), EMPTY_SPLIT)
-
-    cm1000_js = (ROOT / "tests/fixtures/cm1000/DocsisStatus.asp.html").read_text(encoding="utf-8")
-    cm1000_js_expected = _split(
-        [{"channelID": 143, "frequency": "453 MHz", "powerLevel": -2.5, "mer": 48.5, "mse": -48.5, "modulation": "64QAM", "corrErrors": None, "nonCorrErrors": None, "symbolRate": 5057}],
-        [],
-        [{"channelID": 1, "frequency": "33 MHz", "powerLevel": 34.8, "modulation": "TDMA", "multiplex": "TDMA", "symbolRate": 2560}],
-        [],
-    )
-    add("cm1000_javascript.success_captured_fixture", "cm1000", "cm1000_javascript", "captured-disk", lambda: _cm1000(cm1000_js), cm1000_js_expected)
-    add("cm1000_javascript.empty_tag_values", "cm1000", "cm1000_javascript", "minimal-empty", lambda: _cm1000("<script>function InitDsTableTagValue(){var tagValueList='';} function InitUsTableTagValue(){var tagValueList='';}</script>"), EMPTY_SPLIT)
-    add("cm1000_javascript.malformed_row_width", "cm1000", "cm1000_javascript", "minimal-synthetic-malformed", lambda: _cm1000("<script>function InitDsTableTagValue(){var tagValueList='1|short';} function InitUsTableTagValue(){var tagValueList='1|short';}</script>"), EMPTY_SPLIT)
 
     cm1000_table_expected = _split(
         [{"channelID": 7, "frequency": "591 MHz", "powerLevel": 0.0, "mer": 40.0, "mse": -40.0, "modulation": "256QAM", "corrErrors": 0, "nonCorrErrors": 5, "symbolRate": 5361}],
