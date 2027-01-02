@@ -3,8 +3,7 @@
 <div id="view-correlation" class="view">
     <div class="view-page-header">
         <div class="view-page-header-left">
-            <h2 class="view-page-title">{{ t.correlation_title }}</h2>
-            <span class="view-page-subtitle">{{ t.correlation_subtitle }}</span>
+            <h2 class="view-page-title">{{ t.correlation_analysis }}</h2>
         </div>
         <div class="view-page-actions">
             {% call window_shift('correlation') %}
@@ -30,42 +29,26 @@
 
     <!-- Signal Health Timeline Chart -->
     <div id="correlation-chart-container" hidden>
-        <!-- Phase 4.4: Modern card wrapper for correlation chart -->
         <div class="correlation-chart-card">
-            <div class="chart-card-header">
-                <div class="chart-header-content">
-                    <svg class="chart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M3 3v18h18"/>
-                        <path d="M18 17V9"/>
-                        <path d="M13 17V5"/>
-                        <path d="M8 17v-3"/>
-                    </svg>
-                    <div class="chart-label">{{ t.correlation_chart_title }}</div>
-                </div>
-                <div class="chart-export-buttons">
-                    <button class="chart-export-btn" data-action="_corrExportPNG" title="{{ t.chart_export_png }}">
-                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        PNG
-                    </button>
-                    <button class="chart-export-btn" data-action="_corrExportCSV" title="{{ t.chart_export_csv }}">
-                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        CSV
-                    </button>
-                    {% if has_evidence %}
-                    <button class="chart-export-btn" id="correlation-evidence-btn" type="button" data-action="_corrUseRangeAsEvidence"
-                            title="{{ t.correlation_use_as_evidence_hint }}">
-                        <i data-lucide="clipboard-check" aria-hidden="true"></i>
-                        {{ t.correlation_use_as_evidence }}
-                    </button>
-                    {% endif %}
-                    {% if modules|selectattr('id', 'equalto', 'docsight.journal')|list %}
-                    <button class="chart-export-btn" id="correlation-case-btn" type="button" data-action="_corrSaveRangeAsCase"
-                            title="{{ t.correlation_save_as_case_hint }}">
-                        <i data-lucide="folder-open" aria-hidden="true"></i>
-                        {{ t.correlation_save_as_case }}
-                    </button>
-                    {% endif %}
-                </div>
+            <div class="chart-export-buttons">
+                <button class="chart-export-btn" data-action="_corrExportPNG" title="{{ t.chart_export_png }}">
+                    PNG
+                </button>
+                <button class="chart-export-btn" data-action="_corrExportCSV" title="{{ t.chart_export_csv }}">
+                    CSV
+                </button>
+                {% if has_evidence %}
+                <button class="chart-export-btn" id="correlation-evidence-btn" type="button" data-action="_corrUseRangeAsEvidence"
+                        title="{{ t.correlation_use_as_evidence_hint }}">
+                    {{ t.correlation_use_as_evidence }}
+                </button>
+                {% endif %}
+                {% if modules|selectattr('id', 'equalto', 'docsight.journal')|list %}
+                <button class="chart-export-btn" id="correlation-case-btn" type="button" data-action="_corrSaveRangeAsCase"
+                        title="{{ t.correlation_save_as_case_hint }}">
+                    {{ t.correlation_save_as_case }}
+                </button>
+                {% endif %}
             </div>
             <div class="correlation-chart-wrap">
                 <canvas id="correlation-chart"></canvas>
@@ -93,9 +76,6 @@
     <div id="correlation-table-card" class="table-card" hidden>
         <div class="table-card-header">
             <div class="table-card-title">
-                <svg class="table-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-                </svg>
                 <span>{{ t.correlation_timeline }}</span>
             </div>
         </div>
