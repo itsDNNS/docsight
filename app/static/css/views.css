@@ -769,12 +769,13 @@ div.ev-main:not([data-toggle]) { cursor: default; }
 .chart-export-buttons {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 6px;
+    margin-bottom: var(--space-sm);
 }
 .chart-export-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
     background: transparent;
     border: 1px solid var(--card-border, var(--input-border));
     border-radius: var(--radius-sm);
@@ -783,11 +784,6 @@ div.ev-main:not([data-toggle]) { cursor: default; }
     color: var(--muted);
     cursor: pointer;
     transition: all 0.2s var(--ease-out-expo);
-}
-.chart-export-btn svg, .chart-export-btn i:where([data-lucide]) {
-    width: 14px;
-    height: 14px;
-    flex: none;
 }
 .chart-export-btn:hover {
     background: var(--amethyst-muted);
@@ -827,9 +823,8 @@ div.ev-main:not([data-toggle]) { cursor: default; }
 .correlation-chart-legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 8px;
-    justify-content: center;
-    padding: 12px 0 4px;
+    gap: 6px 4px;
+    padding: 8px 0 4px;
     font-size: max(var(--fs-min), 0.78em);
     color: var(--muted);
 }
@@ -839,9 +834,9 @@ div.ev-main:not([data-toggle]) { cursor: default; }
     cursor: pointer;
     transition: opacity 0.2s var(--ease-out-expo), filter 0.2s var(--ease-out-expo);
     user-select: none;
-    border: 1px solid var(--glass-border);
-    border-radius: 999px;
-    padding: 4px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 4px 3px;
     white-space: nowrap;
 }
 .correlation-chart-legend span[data-metric]:hover {
@@ -851,6 +846,7 @@ div.ev-main:not([data-toggle]) { cursor: default; }
 .correlation-chart-legend span[data-metric].disabled {
     /* Off, but still a control: muted text and a dashed outline instead of fading below readable contrast. */
     color: var(--muted);
+    border-color: var(--card-border, var(--input-border));
     border-style: dashed;
 }
 .correlation-chart-legend span[data-metric]:active {
@@ -862,12 +858,10 @@ div.ev-main:not([data-toggle]) { cursor: default; }
     outline-offset: 2px;
 }
 .correlation-speedtest-hint {
-    max-width: 760px;
-    margin: 2px auto 0;
+    margin: 2px 0 0;
     color: var(--muted);
     font-size: max(var(--fs-min), 0.74em);
     line-height: 1.45;
-    text-align: center;
 }
 
 .corr-legend-events {
@@ -1000,8 +994,6 @@ div.ev-main:not([data-toggle]) { cursor: default; }
     word-break: break-word;
 }
 
-/* (correlation-desc removed — replaced by inline subtitle in header) */
-
 /* Phase 4.4: Mobile responsive */
 @media (max-width: 768px) {
     .correlation-chart-card {
@@ -1015,10 +1007,11 @@ div.ev-main:not([data-toggle]) { cursor: default; }
         justify-content: flex-start;
         width: 100%;
     }
-    .correlation-chart-legend {
-        flex-wrap: wrap;
-        gap: var(--space-xs);
+    .chart-export-buttons {
         justify-content: flex-start;
+    }
+    .correlation-chart-legend {
+        gap: var(--space-xs);
         padding: var(--space-sm) 0;
     }
     .correlation-chart-legend span[data-metric] {
@@ -1026,9 +1019,11 @@ div.ev-main:not([data-toggle]) { cursor: default; }
         display: inline-flex;
         align-items: center;
         font-size: max(var(--fs-min), 0.82em);
-        padding: 6px 12px;
-        border: 1px solid var(--glass-border, var(--card-border));
-        border-radius: var(--radius-pill, 100px);
+        padding: 6px;
+    }
+    .corr-event-filter-btn {
+        min-width: 44px;
+        min-height: 44px;
     }
     #correlation-table-card.table-card,
     #correlation-table-wrap {
