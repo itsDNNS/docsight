@@ -1,8 +1,6 @@
 {
   "title": "Verificarea dovezilor",
-  "subtitle": "Alcătuiți un caz obiectiv pentru asistență din datele pe care DOCSight le are deja.",
   "window_title": "Perioada problemei",
-  "window_help": "Alegeți un caz, un interval rapid sau propria perioadă. DOCSight verifică ce dovezi sunt deja disponibile.",
   "quick_ranges": "Intervale rapide",
   "range_last_24h": "Ultimele 24 de ore",
   "range_yesterday_evening": "Aseară (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Creează lista de verificare",
   "demo_banner": "Mod demo: această listă de verificare folosește date de exemplu simulate.",
   "placeholder": "Alegeți un incident sau un interval de timp pentru a vedea ce dovezi sunt disponibile, lipsesc, sunt învechite, opționale sau nu se aplică.",
-  "summary": "Rezumat",
   "copy_summary": "Copiază rezumatul pentru asistență",
   "copy_success": "Copiat",
   "copy_failed": "Copierea a eșuat",

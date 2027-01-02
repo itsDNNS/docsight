@@ -1,8 +1,6 @@
 {
   "title": "Bizonyítékok ellenőrzése",
-  "subtitle": "Állítson össze tárgyszerű esetet az ügyfélszolgálatnak azokból az adatokból, amelyek a DOCSightban már megvannak.",
   "window_title": "Probléma időszaka",
-  "window_help": "Válasszon esetet, gyors tartományt vagy saját időszakot. A DOCSight ellenőrzi, mely bizonyítékok érhetők el már.",
   "quick_ranges": "Gyors tartományok",
   "range_last_24h": "Elmúlt 24 óra",
   "range_yesterday_evening": "Tegnap este (18–23 óra)",
@@ -14,7 +12,6 @@
   "build_checklist": "Ellenőrzőlista készítése",
   "demo_banner": "Demo mód: ez az ellenőrzőlista szimulált mintaadatokat használ.",
   "placeholder": "Válasszon incidenst vagy időtartományt, hogy lássa, mely bizonyítékok érhetők el, hiányoznak, elavultak, opcionálisak vagy nem relevánsak.",
-  "summary": "Összefoglaló",
   "copy_summary": "Összefoglaló másolása az ügyfélszolgálatnak",
   "copy_success": "Másolva",
   "copy_failed": "A másolás sikertelen",

@@ -1,8 +1,6 @@
 {
   "title": "Pierādījumu pārbaude",
-  "subtitle": "No datiem, kas DOCSight jau ir, sagatavojiet lietišķu gadījumu atbalsta dienestam.",
   "window_title": "Problēmas periods",
-  "window_help": "Izvēlieties gadījumu, ātro intervālu vai savu periodu. DOCSight pārbauda, kādi pierādījumi jau ir pieejami.",
   "quick_ranges": "Ātrie intervāli",
   "range_last_24h": "Pēdējās 24 stundas",
   "range_yesterday_evening": "Vakar vakarā (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Izveidot kontrolsarakstu",
   "demo_banner": "Demonstrācijas režīms: šajā kontrolsarakstā izmantoti simulēti parauga dati.",
   "placeholder": "Izvēlieties incidentu vai laika intervālu, lai redzētu, kuri pierādījumi ir pieejami, trūkst, ir novecojuši, neobligāti vai neattiecas.",
-  "summary": "Kopsavilkums",
   "copy_summary": "Kopēt kopsavilkumu atbalstam",
   "copy_success": "Nokopēts",
   "copy_failed": "Kopēšana neizdevās",

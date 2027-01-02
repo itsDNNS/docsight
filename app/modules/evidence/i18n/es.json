@@ -1,8 +1,6 @@
 {
   "title": "Revisión de pruebas",
-  "subtitle": "Prepara un caso objetivo para el soporte con los datos que DOCSight ya tiene.",
   "window_title": "Periodo del problema",
-  "window_help": "Elige un caso, un rango rápido o tu propio periodo. DOCSight comprueba qué pruebas ya están disponibles.",
   "quick_ranges": "Rangos rápidos",
   "range_last_24h": "Últimas 24 horas",
   "range_yesterday_evening": "Ayer por la tarde-noche (18–23 h)",
@@ -14,7 +12,6 @@
   "build_checklist": "Crear lista de comprobación",
   "demo_banner": "Modo demo: esta lista de comprobación usa datos de ejemplo simulados.",
   "placeholder": "Elige una incidencia o un rango de tiempo para ver qué pruebas están disponibles, faltan, están desactualizadas, son opcionales o no aplican.",
-  "summary": "Resumen",
   "copy_summary": "Copiar resumen para el soporte",
   "copy_success": "Copiado",
   "copy_failed": "No se pudo copiar",

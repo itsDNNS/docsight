@@ -69,6 +69,13 @@
             <button class="journal-search-clear" id="journal-search-clear" data-action="clearJournalSearch" hidden>&times;</button>
         </div>
         <span class="journal-search-count" id="journal-search-count"></span>
+        <button class="btn-bulk-toggle" id="btn-bulk-toggle" data-action="toggleBulkMode" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="9 11 12 14 22 4"/>
+                <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>
+            </svg>
+            <span id="btn-bulk-toggle-label">{{ t.bulk_select }}</span>
+        </button>
     </div>
     <div id="journal-loading" class="waiting" hidden>
         <div class="skeleton skel-row"></div>
@@ -80,22 +87,6 @@
 
     <!-- Phase 4.5: Card wrapper for journal table -->
     <div id="journal-table-card" class="table-card" hidden>
-        <div class="table-card-header">
-            <div class="table-card-title">
-                <svg class="table-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M19 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2z"/>
-                    <path d="M16 2v4M8 2v4M3 10h18"/>
-                </svg>
-                <span>{{ t.incident_journal }}</span>
-            </div>
-            <button class="btn-bulk-toggle" id="btn-bulk-toggle" data-action="toggleBulkMode" hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="9 11 12 14 22 4"/>
-                    <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>
-                </svg>
-                <span id="btn-bulk-toggle-label">{{ t.bulk_select }}</span>
-            </button>
-        </div>
         <table id="journal-table" class="data-table data-table-list">
             <thead><tr id="journal-thead-row">
                 <th class="journal-col-select"><span class="sr-only">{{ t.bulk_select }}</span></th>

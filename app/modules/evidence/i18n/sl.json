@@ -1,8 +1,6 @@
 {
   "title": "Preverjanje dokazov",
-  "subtitle": "Iz podatkov, ki jih DOCSight že ima, pripravite stvaren primer za podporo.",
   "window_title": "Obdobje težave",
-  "window_help": "Izberite primer, hitri razpon ali lastno obdobje. DOCSight preveri, kateri dokazi so že na voljo.",
   "quick_ranges": "Hitri razponi",
   "range_last_24h": "Zadnjih 24 ur",
   "range_yesterday_evening": "Včeraj zvečer (18–23)",
@@ -14,7 +12,6 @@
   "build_checklist": "Ustvari kontrolni seznam",
   "demo_banner": "Predstavitveni način: ta kontrolni seznam uporablja simulirane vzorčne podatke.",
   "placeholder": "Izberite incident ali časovni razpon in si oglejte, kateri dokazi so na voljo, manjkajo, so zastareli, neobvezni ali se ne nanašajo.",
-  "summary": "Povzetek",
   "copy_summary": "Kopiraj povzetek za podporo",
   "copy_success": "Kopirano",
   "copy_failed": "Kopiranje ni uspelo",

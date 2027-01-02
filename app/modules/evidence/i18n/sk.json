@@ -1,8 +1,6 @@
 {
   "title": "Kontrola dôkazov",
-  "subtitle": "Zostavte z údajov, ktoré už DOCSight má, vecný prípad pre podporu.",
   "window_title": "Obdobie problému",
-  "window_help": "Vyberte prípad, rýchly rozsah alebo vlastné obdobie. DOCSight skontroluje, aké dôkazy sú už k dispozícii.",
   "quick_ranges": "Rýchle rozsahy",
   "range_last_24h": "Posledných 24 hodín",
   "range_yesterday_evening": "Včera večer (18 – 23 h)",
@@ -14,7 +12,6 @@
   "build_checklist": "Vytvoriť kontrolný zoznam",
   "demo_banner": "Demo režim: tento kontrolný zoznam používa simulované ukážkové údaje.",
   "placeholder": "Vyberte incident alebo časový rozsah a uvidíte, ktoré dôkazy sú k dispozícii, chýbajú, sú zastarané, voliteľné alebo sa netýkajú.",
-  "summary": "Súhrn",
   "copy_summary": "Kopírovať súhrn pre podporu",
   "copy_success": "Skopírované",
   "copy_failed": "Kopírovanie zlyhalo",

@@ -1,8 +1,6 @@
 {
   "title": "Seiceáil fianaise",
-  "subtitle": "Cuir cás fíorasach le chéile don tacaíocht ó na sonraí atá ag DOCSight cheana.",
   "window_title": "Tréimhse na faidhbe",
-  "window_help": "Roghnaigh cás, raon tapa nó do thréimhse féin. Seiceálann DOCSight cén fhianaise atá ar fáil cheana.",
   "quick_ranges": "Raonta tapa",
   "range_last_24h": "Na 24 uair dheireanacha",
   "range_yesterday_evening": "Aréir (18:00–23:00)",
@@ -14,7 +12,6 @@
   "build_checklist": "Cruthaigh seicliosta",
   "demo_banner": "Mód taispeána: úsáideann an seicliosta seo sonraí samplacha insamhlaithe.",
   "placeholder": "Roghnaigh teagmhas nó raon ama le feiceáil cén fhianaise atá ar fáil, ar iarraidh, as dáta, roghnach nó nach mbaineann le hábhar.",
-  "summary": "Achoimre",
   "copy_summary": "Cóipeáil achoimre don tacaíocht",
   "copy_success": "Cóipeáilte",
   "copy_failed": "Theip ar an gcóipeáil",

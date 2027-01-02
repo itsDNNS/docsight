@@ -1,8 +1,6 @@
 {
   "title": "Vérification des preuves",
-  "subtitle": "Constituez un dossier factuel pour le support à partir des données que DOCSight possède déjà.",
   "window_title": "Période du problème",
-  "window_help": "Choisissez un dossier, une plage rapide ou votre propre période. DOCSight vérifie quelles preuves sont déjà disponibles.",
   "quick_ranges": "Plages rapides",
   "range_last_24h": "Dernières 24 heures",
   "range_yesterday_evening": "Hier soir (18 h – 23 h)",
@@ -14,7 +12,6 @@
   "build_checklist": "Créer la liste de contrôle",
   "demo_banner": "Mode démo : cette liste de contrôle utilise des données d’exemple simulées.",
   "placeholder": "Choisissez un incident ou une plage horaire pour voir quelles preuves sont disponibles, manquantes, obsolètes, facultatives ou non applicables.",
-  "summary": "Résumé",
   "copy_summary": "Copier le résumé pour le support",
   "copy_success": "Copié",
   "copy_failed": "Échec de la copie",
