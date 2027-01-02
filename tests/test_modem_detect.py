@@ -11,6 +11,7 @@ from urllib3.response import HTTPResponse
 from app import modem_detect
 from app.drivers import driver_registry
 from tests.conftest import OPEN_INSTANCE_ENVIRON
+from tests.test_cm1000_driver import STATUS_HTML as CM1000_STATUS_HTML
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -47,9 +48,8 @@ def fake_get(pages):
 
 def test_fixture_pages_suggest_their_driver():
     sb6183 = (FIXTURES / "sb6183" / "RgConnect.asp.html").read_text()
-    cm1000 = (FIXTURES / "cm1000" / "DocsisStatus.asp.html").read_text()
     assert modem_detect.match_drivers(sb6183) == ["sb6183"]
-    assert modem_detect.match_drivers(cm1000) == ["cm1000"]
+    assert modem_detect.match_drivers(CM1000_STATUS_HTML) == ["cm1000"]
 
 
 def test_matching_reads_visible_text_case_insensitively():

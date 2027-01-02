@@ -1,10 +1,9 @@
 """Netgear CM1000 driver for DOCSight.
 
-The CM1000 exposes DOCSIS channel data on ``/DocsisStatus.asp``. Firmware
-variants use either pipe-delimited JavaScript values or server-rendered
-tables, and authenticate with HTTP Basic auth or a Netgear Genie form login
-with a per-page ``webToken``. Table columns are mapped by header name so
-layouts with or without an ``Unerrored Codewords`` column remain compatible.
+The CM1000 exposes DOCSIS channel data in server-rendered tables on
+``/DocsisStatus.asp``. It authenticates with HTTP Basic auth or a Netgear
+Genie form login with a per-page ``webToken``. Header-based column mapping
+supports layouts with or without an ``Unerrored Codewords`` column.
 """
 
 from __future__ import annotations
@@ -18,16 +17,7 @@ from bs4 import BeautifulSoup
 from ..types import ConnectionInfo, DeviceInfo, DocsisData
 from .base import ModemDriver
 from .format_compat import unwrap
-from .formats.contract import ParseResult, docsis_result
-from .formats.html_rows import (
-    parse_cm1000_downstream_table,
-    parse_cm1000_upstream_table,
-)
-from .formats.javascript import (
-    extract_cm1000_tag_value_list,
-    parse_cm1000_downstream_tag_values,
-    parse_cm1000_upstream_tag_values,
-)
+from .formats.html_rows import parse_cm1000_html_table
 
 log = logging.getLogger("docsis.driver.cm1000")
 
@@ -35,14 +25,12 @@ _STATUS_PATH = "/DocsisStatus.asp"
 _LOGIN_PATH = "/GenieLogin.asp"
 _LOGIN_ACTION = "/goform/GenieLogin"
 _TABLE_IDS = ("dsTable", "usTable", "d31dsTable", "d31usTable")
-_DS_TAG_VALUE_FUNCTION = "InitDsTableTagValue"
-_US_TAG_VALUE_FUNCTION = "InitUsTableTagValue"
 
 
 class CM1000Driver(ModemDriver):
     """Driver for the Netgear CM1000 DOCSIS 3.1 cable modem."""
 
-    FORMAT_FAMILIES = ("cm1000_html_table", "cm1000_javascript")
+    FORMAT_FAMILIES = ("cm1000_html_table",)
 
     def __init__(self, url: str, user: str, password: str):
         super().__init__(url.rstrip("/"), user, password)
@@ -88,21 +76,9 @@ class CM1000Driver(ModemDriver):
         log.info("CM1000 auth OK via Genie form login")
 
     def get_docsis_data(self) -> DocsisData:
-        html = self._fetch_status_page()
-        soup = BeautifulSoup(html, "html.parser")
-
-        ds_tags = extract_cm1000_tag_value_list(html, _DS_TAG_VALUE_FUNCTION)
-        us_tags = extract_cm1000_tag_value_list(html, _US_TAG_VALUE_FUNCTION)
-        lanes = docsis_result(
-            parse_cm1000_downstream_tag_values(ds_tags.value) if ds_tags.value is not None
-            else parse_cm1000_downstream_table(soup, "dsTable", docsis31=False),
-            parse_cm1000_downstream_table(soup, "d31dsTable", docsis31=True),
-            parse_cm1000_upstream_tag_values(us_tags.value) if us_tags.value is not None
-            else parse_cm1000_upstream_table(soup, "usTable", docsis31=False),
-            parse_cm1000_upstream_table(soup, "d31usTable", docsis31=True),
-        )
-        # One unwrap per poll, so the same problem in several tables shares one log line.
-        data = unwrap(ParseResult(lanes.value, ds_tags.diagnostics + us_tags.diagnostics + lanes.diagnostics), log)
+        # The page can contain unused JavaScript sample values. Only the status
+        # tables represent measurements, even when a table has no locked rows.
+        data = unwrap(parse_cm1000_html_table(self._fetch_status_page()), log)
         if not any(channels for lane in data.values() for channels in lane.values()):
             log.warning("CM1000 parsed 0 locked channels from DocsisStatus.asp")
         return data
@@ -168,12 +144,7 @@ class CM1000Driver(ModemDriver):
         if not html:
             return False
         soup = BeautifulSoup(html, "html.parser")
-        if any(soup.find("table", id=table_id) is not None for table_id in _TABLE_IDS):
-            return True
-        return any(
-            extract_cm1000_tag_value_list(html, function_name).value is not None
-            for function_name in (_DS_TAG_VALUE_FUNCTION, _US_TAG_VALUE_FUNCTION)
-        )
+        return any(soup.find("table", id=table_id) is not None for table_id in _TABLE_IDS)
 
     @staticmethod
     def _ensure_status_page(html: str) -> None:
